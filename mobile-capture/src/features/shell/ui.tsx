@@ -24,6 +24,10 @@ type IconName = keyof typeof MaterialIcons.glyphMap;
 
 export interface IItemRow {
   icon: IconName;
+  /** Icon color (a directory's color); muted when unset. */
+  iconColor?: string;
+  /** Icon tile background; the card fill when unset. */
+  iconTint?: string;
   title: string;
   subtitle?: string;
   badge?: string;
@@ -35,6 +39,8 @@ export interface IItemRow {
 /** List row from the spec: icon tile, title, one-line subtitle, chevron or status badge. */
 export function ItemRow({
   icon,
+  iconColor,
+  iconTint,
   title,
   subtitle,
   badge,
@@ -51,11 +57,14 @@ export function ItemRow({
       disabled={!onPress}
       className="min-h-14 flex-row items-center gap-3 py-2.5 active:opacity-60"
     >
-      <View className="h-9 w-9 items-center justify-center rounded-xl bg-card">
+      <View
+        className="h-9 w-9 items-center justify-center rounded-xl bg-card"
+        style={iconTint ? { backgroundColor: iconTint } : undefined}
+      >
         <MaterialIcons
           name={icon}
           size={20}
-          color={mobileUiColors.mutedForeground}
+          color={iconColor ?? mobileUiColors.mutedForeground}
         />
       </View>
       <View className="flex-1">

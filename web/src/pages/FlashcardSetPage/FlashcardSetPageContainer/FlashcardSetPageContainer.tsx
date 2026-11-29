@@ -16,7 +16,7 @@ import {
 import { cn } from '../../../lib/utils';
 import { Spinner } from '../../../components/ui/Spinner';
 import { FlashcardHtmlContent } from './FlashcardHtmlContent';
-import { resolveFlashcardHtml } from './flashcardHtmlUtils';
+import { resolveFlashcardHtml } from '@shared-types';
 
 export const FlashcardSetPageContainer = () => {
   const { api, handlers } = useFlashcardSetPageContext();
