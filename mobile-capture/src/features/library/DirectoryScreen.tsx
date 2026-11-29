@@ -20,6 +20,7 @@ import { BackOrMenuButton } from '../shell/HeaderButtons';
 import { useShellStore } from '../shell/shellStore';
 import { Composer, ItemRow, OfflineBanner, SectionLabel } from '../shell/ui';
 import { getCallableErrorMessage } from '../../lib/api/studyforgeApi';
+import { directoryAppearance, directoryRowIcon } from './directoryAppearance';
 import { flattenTree, getBreadcrumbs } from './libraryUtils';
 import { useDirectoryItems, useLiveDirectoryTree } from './libraryData';
 import { LibraryItemRow } from './libraryRows';
@@ -46,7 +47,11 @@ export function DirectoryScreen() {
   const treeQuery = useDirectoryTreeQuery();
   useLiveDirectoryTree(user?.uid, focused);
   const itemsQuery = useDirectoryItems(user?.uid, directoryId, focused);
-  const threadsQuery = useDirectoryAgentThreads(user?.uid, directoryId, focused);
+  const threadsQuery = useDirectoryAgentThreads(
+    user?.uid,
+    directoryId,
+    focused,
+  );
   const openCapture = useShellStore((state) => state.openCapture);
   const openNewDirectory = useShellStore((state) => state.openNewDirectory);
   const [segment, setSegment] = useState<Segment | null>(null);
@@ -57,6 +62,7 @@ export function DirectoryScreen() {
   );
   const directory =
     directories.find((entry) => entry.id === directoryId) ?? null;
+  const appearance = directory ? directoryAppearance(directory) : null;
   const breadcrumbs = useMemo(
     () => getBreadcrumbs(directories, directoryId),
     [directories, directoryId],
@@ -196,11 +202,18 @@ export function DirectoryScreen() {
           </ScrollView>
 
           <View className="mt-3 mb-1 flex-row items-center gap-3">
-            <View className="h-12 w-12 items-center justify-center rounded-2xl bg-card">
+            <View
+              className="h-12 w-12 items-center justify-center rounded-2xl bg-card"
+              style={
+                appearance?.tint
+                  ? { backgroundColor: appearance.tint }
+                  : undefined
+              }
+            >
               <MaterialIcons
-                name="folder"
+                name={appearance?.icon ?? 'folder'}
                 size={24}
-                color={mobileUiColors.foreground}
+                color={appearance?.color ?? mobileUiColors.foreground}
               />
             </View>
             <View className="flex-1">
@@ -220,7 +233,7 @@ export function DirectoryScreen() {
               {children.map((child) => (
                 <ItemRow
                   key={child.id}
-                  icon="folder"
+                  {...directoryRowIcon(child)}
                   title={child.name}
                   subtitle={`${child.documentCount} documents`}
                   onPress={() =>
