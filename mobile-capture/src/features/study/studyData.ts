@@ -45,6 +45,9 @@ const flashcardSetSchema = z.object({
         term: z.string().optional(),
         explanation: z.string().optional(),
         description: z.string().optional(),
+        frontHtml: z.string().optional(),
+        backHtml: z.string().optional(),
+        descriptionHtml: z.string().optional(),
       }),
     )
     .default([]),

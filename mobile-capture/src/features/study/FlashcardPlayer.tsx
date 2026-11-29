@@ -1,7 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { Button, Heading, Text } from '@studyforge/mobile-ui';
-import type { FlashcardStudySessionCard } from '@shared-types';
+import {
+  resolveFlashcardHtml,
+  type FlashcardStudySessionCard,
+} from '@shared-types';
+import { FlashcardHtmlView } from './FlashcardHtmlView';
 import { telemetryOutbox } from './telemetry';
 import { useRecordOnLeave } from './useRecordOnLeave';
 import type { IMobileFlashcardSet } from './studyData';
@@ -22,6 +26,12 @@ export function FlashcardPlayer({
   const cards = set.flashcards;
   const card = cards[index];
   const finished = index >= cards.length;
+  const frontHtml = resolveFlashcardHtml(card?.frontHtml, card?.front);
+  const backHtml = resolveFlashcardHtml(card?.backHtml, card?.back);
+  const descriptionHtml = resolveFlashcardHtml(
+    card?.descriptionHtml,
+    card?.description,
+  );
   const marked = Object.keys(outcomes).length;
   const failed = useMemo(
     () =>
@@ -105,18 +115,14 @@ export function FlashcardPlayer({
         <Text variant="caption" tone="muted" className="mb-3">
           {flipped ? 'Answer' : 'Tap to flip'}
         </Text>
-        <Text
-          className={
-            flipped
-              ? 'text-center text-lg'
-              : 'text-center text-[22px] font-sans-semibold'
-          }
-        >
-          {flipped ? card.back : card.front}
-        </Text>
-        {flipped && (card.explanation || card.description) ? (
-          <Text tone="muted" className="mt-3 text-center">
-            {card.explanation ?? card.description}
+        <FlashcardHtmlView
+          key={`${card.id}-${flipped ? 'back' : 'front'}`}
+          html={flipped ? backHtml : frontHtml}
+          variant={flipped ? 'back' : 'front'}
+        />
+        {flipped && card.explanation ? (
+          <Text tone="muted" className="mt-3 self-stretch">
+            {card.explanation}
           </Text>
         ) : null}
       </Pressable>
@@ -132,6 +138,15 @@ export function FlashcardPlayer({
           <Button label="Got it" onPress={() => mark('learned')} />
         </View>
       </View>
+      {flipped && descriptionHtml ? (
+        <View className="rounded-[20px] border border-border bg-muted px-4 py-3">
+          <FlashcardHtmlView
+            key={`${card.id}-description`}
+            html={descriptionHtml}
+            variant="description"
+          />
+        </View>
+      ) : null}
     </View>
   );
 }
