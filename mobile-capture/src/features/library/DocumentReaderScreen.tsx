@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -47,9 +47,6 @@ import { getWebOrigin, itemIcon, itemKindLabel } from './itemNavigation';
 import { NarrationBar } from '../narration/NarrationBar';
 import { useDocumentNarration } from '../narration/useDocumentNarration';
 import { useNarrationPlayer } from '../narration/useNarrationPlayer';
-
-/** After the learner scrolls by hand, the reader stops following the narration for this long. */
-const FOLLOW_PAUSE_AFTER_SCROLL_MS = 8_000;
 
 type GenerateKind = 'quiz' | 'flashcards';
 
@@ -116,43 +113,6 @@ export function DocumentReaderScreen() {
   const activePart = narrationParts.find(
     (part) => part.index === player.currentPartIndex,
   );
-  const scrollRef = useRef<ScrollView>(null);
-  const blockOffsets = useRef(new Map<number, number>());
-  const lastManualScroll = useRef(0);
-  const followResumeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // Bumped when the pause after a manual scroll ends, so following picks up again.
-  const [followResumes, setFollowResumes] = useState(0);
-
-  const clearFollowResumeTimer = () => {
-    if (followResumeTimer.current) clearTimeout(followResumeTimer.current);
-    followResumeTimer.current = null;
-  };
-
-  const pauseFollowing = () => {
-    lastManualScroll.current = Date.now();
-    clearFollowResumeTimer();
-    followResumeTimer.current = setTimeout(() => {
-      followResumeTimer.current = null;
-      setFollowResumes((count) => count + 1);
-    }, FOLLOW_PAUSE_AFTER_SCROLL_MS);
-  };
-
-  useEffect(() => {
-    lastManualScroll.current = 0;
-    return clearFollowResumeTimer;
-  }, [documentId]);
-
-  useEffect(() => {
-    if (!activePart || player.status === 'idle' || player.status === 'ended')
-      return;
-    if (Date.now() - lastManualScroll.current < FOLLOW_PAUSE_AFTER_SCROLL_MS)
-      return;
-    const y = blockOffsets.current.get(activePart.blockStart);
-    if (y !== undefined) {
-      scrollRef.current?.scrollTo({ y: Math.max(0, y - 96), animated: true });
-    }
-  }, [activePart?.index, activePart?.blockStart, player.status, followResumes]);
-
   const entries = useMemo(
     () =>
       placeScratchPads(
@@ -235,10 +195,8 @@ export function DocumentReaderScreen() {
           }
         />
         <ScrollView
-          ref={scrollRef}
           className="flex-1"
           contentContainerStyle={{ paddingVertical: 12, paddingBottom: 32 }}
-          onScrollBeginDrag={pauseFollowing}
         >
           {document ? (
             <Heading level={1} className="mb-2">
@@ -292,15 +250,7 @@ export function DocumentReaderScreen() {
           {ready && documentId
             ? entries.map((entry, index) =>
                 entry.kind === 'block' ? (
-                  <View
-                    key={index}
-                    onLayout={(event) => {
-                      blockOffsets.current.set(
-                        entry.blockIndex,
-                        event.nativeEvent.layout.y,
-                      );
-                    }}
-                  >
+                  <View key={index}>
                     <ReaderBlock
                       block={entry.block}
                       textScale={textScale}
