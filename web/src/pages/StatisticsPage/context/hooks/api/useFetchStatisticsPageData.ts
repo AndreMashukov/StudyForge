@@ -21,7 +21,7 @@ import {
 export const useFetchStatisticsPageData = (): IStatisticsPageApi => {
   const params = useParams<'quizType' | 'quizId'>();
   const dispatch = useAppDispatch();
-  const { timeRange, quizType, attemptLimit } = useAppSelector(
+  const { timeRange, quizType, attemptLimit, activeTab } = useAppSelector(
     (state) => state.statisticsPage,
   );
   const request = useMemo(
@@ -38,14 +38,21 @@ export const useFetchStatisticsPageData = (): IStatisticsPageApi => {
     { ...request, attemptLimit },
     { skip: isDetailRoute },
   );
+  // Loaded only while its tab is open; the cache keeps it for 5 minutes.
   const performanceQuery = useGetStatisticsQuizPerformanceQuery(request, {
-    skip: isDetailRoute,
+    skip: isDetailRoute || activeTab !== 'performance',
   });
   const quizDetailQuery = useGetStatisticsQuizDetailQuery(
     quizDetailRequest ?? { ...request, quizId: '', quizType: 'quiz' },
     { skip: !quizDetailRequest },
   );
   const overviewData = overviewQuery.currentData;
+  // The queries the page is showing right now.
+  const activeQueries = isDetailRoute
+    ? [quizDetailQuery]
+    : activeTab === 'performance'
+      ? [overviewQuery, performanceQuery]
+      : [overviewQuery];
   return {
     filters: { timeRange, quizType },
     isDetailRoute,
@@ -55,18 +62,41 @@ export const useFetchStatisticsPageData = (): IStatisticsPageApi => {
       isLoading: overviewQuery.isFetching && !overviewData,
       error: overviewQuery.error,
       refetch: overviewQuery.refetch,
+      fulfilledAt: overviewQuery.fulfilledTimeStamp,
     },
     performance: {
       data: performanceQuery.currentData,
       isLoading: performanceQuery.isFetching && !performanceQuery.currentData,
       error: performanceQuery.error,
       refetch: performanceQuery.refetch,
+      fulfilledAt: performanceQuery.fulfilledTimeStamp,
     },
     quizDetail: {
       data: quizDetailQuery.currentData,
       isLoading: quizDetailQuery.isFetching && !quizDetailQuery.currentData,
       error: quizDetailQuery.error,
       refetch: quizDetailQuery.refetch,
+      fulfilledAt: quizDetailQuery.fulfilledTimeStamp,
+    },
+    isRefreshing: activeQueries.some(
+      (query) => query.isFetching && Boolean(query.currentData),
+    ),
+    refresh: () => {
+      for (const query of activeQueries) {
+        void query.refetch();
+      }
+    },
+    refreshIfOlderThan: (maxAgeMs) => {
+      const now = Date.now();
+      for (const query of activeQueries) {
+        if (
+          !query.isFetching &&
+          query.fulfilledTimeStamp &&
+          now - query.fulfilledTimeStamp > maxAgeMs
+        ) {
+          void query.refetch();
+        }
+      }
     },
     isLoadingMoreAttempts: Boolean(overviewData && overviewQuery.isFetching),
     loadMoreError:

@@ -14,6 +14,7 @@ import {
   startAfter,
   Timestamp,
   where,
+  type DocumentSnapshot,
   type QueryConstraint,
 } from 'firebase/firestore';
 import {
@@ -225,6 +226,53 @@ async function getQuizMetadata(
   };
   cache.set(cacheKey, metadata);
   return metadata;
+}
+
+/** Reads run in parallel in chunks this size. */
+const LOOKUP_CHUNK_SIZE = 20;
+
+async function inChunks<T>(
+  items: T[],
+  run: (item: T) => Promise<void>,
+): Promise<void> {
+  for (let index = 0; index < items.length; index += LOOKUP_CHUNK_SIZE) {
+    await Promise.all(items.slice(index, index + LOOKUP_CHUNK_SIZE).map(run));
+  }
+}
+
+/** Quiz and document lookups shared by one statistics read. */
+interface IStatisticsLookupCaches {
+  quizzes: Map<string, IQuizMetadata>;
+  documents: Map<string, StatisticsDocumentSummary>;
+}
+
+function createLookupCaches(): IStatisticsLookupCaches {
+  return { quizzes: new Map(), documents: new Map() };
+}
+
+/** Fetches every quiz and document not yet cached, in parallel. */
+async function prefetchLookups(
+  userId: string,
+  caches: IStatisticsLookupCaches,
+  quizzes: Array<{ quizType: QuizTelemetryType; quizId: string }>,
+  documentIds: string[],
+): Promise<void> {
+  const quizKeys = new Map<string, { quizType: QuizTelemetryType; quizId: string }>();
+  for (const quiz of quizzes) {
+    const key = `${quiz.quizType}:${quiz.quizId}`;
+    if (!caches.quizzes.has(key)) quizKeys.set(key, quiz);
+  }
+  const docIds = Array.from(new Set(documentIds.filter(Boolean))).filter(
+    (id) => !caches.documents.has(id),
+  );
+  await Promise.all([
+    inChunks(Array.from(quizKeys.values()), async (quiz) => {
+      await getQuizMetadata(userId, quiz.quizType, quiz.quizId, caches.quizzes);
+    }),
+    inChunks(docIds, async (docId) => {
+      await getDocumentSummaries(userId, [docId], caches.documents);
+    }),
+  ]);
 }
 
 function orderNewestFirst(
@@ -535,9 +583,10 @@ async function buildGroupedFailures(
   attempts: IStoredAttempt[],
   hiddenKeys: Set<string>,
   filter?: (answer: QuizAttemptAnswer, attempt: IStoredAttempt) => boolean,
+  caches: IStatisticsLookupCaches = createLookupCaches(),
 ): Promise<StatisticsRecentFailure[]> {
-  const quizCache = new Map<string, IQuizMetadata>();
-  const documentCache = new Map<string, StatisticsDocumentSummary>();
+  const quizCache = caches.quizzes;
+  const documentCache = caches.documents;
   const grouped = new Map<string, IGroupedFailureEntry>();
 
   for (const attempt of attempts) {
@@ -582,6 +631,15 @@ async function buildGroupedFailures(
   const sortedGroups = Array.from(grouped.entries()).sort(
     (left, right) =>
       right[1].occurredAt.getTime() - left[1].occurredAt.getTime(),
+  );
+
+  await prefetchLookups(
+    userId,
+    caches,
+    sortedGroups.map(([, failure]) => failure.attempt),
+    sortedGroups.flatMap(([, failure]) =>
+      sourceDocumentIds(failure.answer, failure.attempt),
+    ),
   );
 
   const result: StatisticsRecentFailure[] = [];
@@ -758,18 +816,37 @@ export async function buildGroupedFlashcardFailures(
     }
   }
 
-  const result: StatisticsFlashcardFailure[] = [];
-  for (const [groupKey, entry] of Array.from(grouped.entries()).sort(
+  const sortedGroups = Array.from(grouped.entries()).sort(
     (left, right) =>
       right[1].occurredAt.getTime() - left[1].occurredAt.getTime(),
-  )) {
+  );
+
+  // Fetch every set and document once, in parallel, before the loop below.
+  const setSnaps = new Map<string, DocumentSnapshot>();
+  await Promise.all([
+    inChunks(
+      Array.from(new Set(sortedGroups.map(([, entry]) => entry.session.flashcardSetId))),
+      async (setId) => {
+        setSnaps.set(setId, await getDoc(flashcardSetRef(userId, setId)));
+      },
+    ),
+    prefetchLookups(
+      userId,
+      { quizzes: new Map(), documents: documentCache },
+      [],
+      sortedGroups.flatMap(([, entry]) => entry.session.documentIds ?? []),
+    ),
+  ]);
+
+  const result: StatisticsFlashcardFailure[] = [];
+  for (const [groupKey, entry] of sortedGroups) {
     const { session, cardId, occurredAt } = entry;
     const cacheKey = session.flashcardSetId;
     let setMeta = setCache.get(cacheKey);
     if (!setMeta) {
-      const snap = await getDoc(
-        flashcardSetRef(userId, session.flashcardSetId),
-      );
+      const snap =
+        setSnaps.get(session.flashcardSetId) ??
+        (await getDoc(flashcardSetRef(userId, session.flashcardSetId)));
       const data = snap.exists() ? (snap.data() ?? {}) : {};
       const cards = new Map<
         string,
@@ -831,9 +908,10 @@ async function buildQuizPerformance(
   userId: string,
   attempts: IStoredAttempt[],
   hiddenKeys: Set<string> = new Set(),
+  caches: IStatisticsLookupCaches = createLookupCaches(),
 ): Promise<StatisticsQuizPerformanceItem[]> {
-  const quizCache = new Map<string, IQuizMetadata>();
-  const documentCache = new Map<string, StatisticsDocumentSummary>();
+  const quizCache = caches.quizzes;
+  const documentCache = caches.documents;
   const grouped = new Map<
     string,
     {
@@ -905,6 +983,13 @@ async function buildQuizPerformance(
 
     grouped.set(key, existing);
   }
+
+  await prefetchLookups(
+    userId,
+    caches,
+    Array.from(grouped.values()),
+    Array.from(grouped.values()).flatMap((group) => Array.from(group.documentIds)),
+  );
 
   const items: StatisticsQuizPerformanceItem[] = [];
   for (const [key, group] of grouped) {
@@ -1002,30 +1087,56 @@ export async function buildOverviewFromAttempts(
   };
 }
 
+/**
+ * The first `attemptLimit` attempts of a scan, as the page of attempts the
+ * overview lists. The scan is newest first and at most MAX_ATTEMPTS_TO_SCAN
+ * long, so one read serves both the metrics and the page.
+ */
+export function pageFromAttemptScan(
+  scan: { attempts: IStoredAttempt[]; hasMore: boolean },
+  attemptLimit: number,
+): {
+  attempts: IStoredAttempt[];
+  nextCursor?: StatisticsAttemptCursor;
+  hasMore: boolean;
+} {
+  const attempts = scan.attempts.slice(0, attemptLimit);
+  const hasMore = scan.attempts.length > attemptLimit || scan.hasMore;
+  const last = attempts.at(-1);
+  return {
+    attempts,
+    hasMore,
+    ...(hasMore && last
+      ? {
+          nextCursor: {
+            completedAt: last.completedAtDate.toISOString(),
+            attemptId: last.id,
+          },
+        }
+      : {}),
+  };
+}
+
 export async function getStatisticsOverviewFromFirestore(
   userId: string,
   range: StatisticsDateRangeRequest,
   scope?: StatisticsScopeOptions,
   attemptLimit = ATTEMPT_PAGE_SIZE,
 ): Promise<GetStatisticsOverviewResponse> {
-  const hiddenKeys = await getHiddenFailureGroupKeys(userId);
-  const attemptsPage = await fetchQuizAttemptsPage(
-    userId,
-    range,
-    scope,
-    undefined,
-    attemptLimit,
-  );
-  const allAttempts = await getAttemptsForStatisticsOverview(
-    userId,
-    range,
-    scope,
-  );
+  const [hiddenKeys, scan] = await Promise.all([
+    getHiddenFailureGroupKeys(userId),
+    fetchQuizAttemptsPage(userId, range, scope, undefined, MAX_ATTEMPTS_TO_SCAN),
+  ]);
+  // Up to the scan size, the listed page is a slice of the same read.
+  const attemptsPage =
+    attemptLimit <= MAX_ATTEMPTS_TO_SCAN
+      ? pageFromAttemptScan(scan, attemptLimit)
+      : await fetchQuizAttemptsPage(userId, range, scope, undefined, attemptLimit);
   const overview = await buildOverviewFromAttempts(
     userId,
     attemptsPage.attempts,
     hiddenKeys,
-    allAttempts,
+    scan.attempts,
   );
 
   return {
@@ -1038,16 +1149,22 @@ export async function getStatisticsOverviewFromFirestore(
   };
 }
 
+/**
+ * Per-quiz performance. `recentFailures` stays in the response shape but is
+ * not built here: the Progress page lists failures from the overview.
+ */
 export async function getStatisticsQuizPerformanceFromFirestore(
   userId: string,
   range: StatisticsDateRangeRequest,
   scope?: StatisticsScopeOptions,
 ): Promise<GetStatisticsQuizPerformanceResponse> {
-  const hiddenKeys = await getHiddenFailureGroupKeys(userId);
-  const attempts = await getAttemptsForStatisticsOverview(userId, range, scope);
+  const [hiddenKeys, attempts] = await Promise.all([
+    getHiddenFailureGroupKeys(userId),
+    getAttemptsForStatisticsOverview(userId, range, scope),
+  ]);
   return {
     quizzes: await buildQuizPerformance(userId, attempts, hiddenKeys),
-    recentFailures: await buildGroupedFailures(userId, attempts, hiddenKeys),
+    recentFailures: [],
   };
 }
 
@@ -1147,20 +1264,24 @@ export async function getStatisticsQuizDetailFromFirestore(
   data: GetStatisticsQuizDetailRequest,
   scope?: StatisticsScopeOptions,
 ): Promise<GetStatisticsQuizDetailResponse> {
-  const attempts = await getAttemptsForStatisticsOverview(
-    userId,
-    { ...data, quizType: data.quizType },
-    scope,
-    { quizId: data.quizId, quizType: data.quizType },
-  );
-  const hiddenKeys = await getHiddenFailureGroupKeys(userId);
-  const quizzes = await buildQuizPerformance(userId, attempts, hiddenKeys);
+  const [attempts, hiddenKeys] = await Promise.all([
+    getAttemptsForStatisticsOverview(
+      userId,
+      { ...data, quizType: data.quizType },
+      scope,
+      { quizId: data.quizId, quizType: data.quizType },
+    ),
+    getHiddenFailureGroupKeys(userId),
+  ]);
+  const caches = createLookupCaches();
+  const quizzes = await buildQuizPerformance(userId, attempts, hiddenKeys, caches);
   const failedQuestions = await buildGroupedFailures(
     userId,
     attempts,
     hiddenKeys,
     (_answer, attempt) =>
       attempt.quizId === data.quizId && attempt.quizType === data.quizType,
+    caches,
   );
   const detailAttempts: StatisticsQuizDetailAttempt[] = attempts.map(
     (attempt) => ({

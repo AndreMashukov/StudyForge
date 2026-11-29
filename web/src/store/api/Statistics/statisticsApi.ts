@@ -32,6 +32,9 @@ import {
   StatisticsFlashcardFailuresPageResponse,
 } from '@shared-types';
 
+/** How long Progress data stays cached after the page is left. */
+export const STATISTICS_CACHE_SECONDS = 300;
+
 function mutationError(error: unknown) {
   return customError(error instanceof Error ? error.message : 'Unknown error');
 }
@@ -42,6 +45,8 @@ export const statisticsApi = baseApi.injectEndpoints({
       GetStatisticsOverviewResponse,
       IStatisticsOverviewRequest
     >({
+      // Progress is cached like other pages; tags refresh it after a quiz.
+      keepUnusedDataFor: STATISTICS_CACHE_SECONDS,
       serializeQueryArgs: ({ endpointName, queryArgs }) => {
         const { attemptLimit: _attemptLimit, ...range } = queryArgs;
         return `${endpointName}(${JSON.stringify(range)})`;
@@ -70,6 +75,8 @@ export const statisticsApi = baseApi.injectEndpoints({
       GetStatisticsQuizPerformanceResponse,
       StatisticsDateRangeRequest
     >({
+      // Progress is cached like other pages; tags refresh it after a quiz.
+      keepUnusedDataFor: STATISTICS_CACHE_SECONDS,
       async queryFn(data) {
         const userId = auth.currentUser?.uid;
         if (!userId) return authRequiredError();
@@ -90,6 +97,8 @@ export const statisticsApi = baseApi.injectEndpoints({
       GetStatisticsLearningTimeResponse,
       StatisticsDateRangeRequest
     >({
+      // Progress is cached like other pages; tags refresh it after a quiz.
+      keepUnusedDataFor: STATISTICS_CACHE_SECONDS,
       async queryFn(data) {
         const userId = auth.currentUser?.uid;
         if (!userId) return authRequiredError();
@@ -110,6 +119,8 @@ export const statisticsApi = baseApi.injectEndpoints({
       GetStatisticsQuizDetailResponse,
       GetStatisticsQuizDetailRequest
     >({
+      // Progress is cached like other pages; tags refresh it after a quiz.
+      keepUnusedDataFor: STATISTICS_CACHE_SECONDS,
       async queryFn(data) {
         const userId = auth.currentUser?.uid;
         if (!userId) return authRequiredError();
