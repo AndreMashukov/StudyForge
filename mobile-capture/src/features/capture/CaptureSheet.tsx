@@ -26,6 +26,7 @@ import {
   getCallableErrorMessage,
 } from '../../lib/api/studyforgeApi';
 import { OFFLINE_MESSAGE, useIsOnline } from '../../lib/network/online';
+import { directoryAppearance } from '../library/directoryAppearance';
 import { directoryPath } from '../library/directoryPath';
 import { DirectoryPicker } from '../shell/DirectoryPicker';
 import { useShellStore } from '../shell/shellStore';
@@ -171,6 +172,12 @@ export function CaptureSheet() {
   const destinationName = destinationId
     ? directoryPath(directories, destinationId)
     : 'Not chosen';
+  const destination = directories.find(
+    (directory) => directory.id === destinationId,
+  );
+  const destinationAppearance = destination
+    ? directoryAppearance(destination)
+    : null;
 
   return (
     <Sheet
@@ -186,9 +193,11 @@ export function CaptureSheet() {
           className="mb-3 flex-row items-center gap-3 rounded-2xl bg-card px-4 py-3"
         >
           <MaterialIcons
-            name="folder"
+            name={destinationAppearance?.icon ?? 'folder'}
             size={20}
-            color={mobileUiColors.mutedForeground}
+            color={
+              destinationAppearance?.color ?? mobileUiColors.mutedForeground
+            }
           />
           <View className="flex-1">
             <Text variant="caption" tone="muted">

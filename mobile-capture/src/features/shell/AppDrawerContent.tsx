@@ -14,6 +14,7 @@ import {
 } from '../directories/api/directoryQueries';
 import { useAgentThreads } from '../assistant/useAgentChat';
 import { getRecentlyOpened } from '../../lib/storage/recentlyOpened';
+import { directoryAppearance } from '../library/directoryAppearance';
 import { itemHref, itemIcon } from '../library/itemNavigation';
 import { isAgentReferencedItemType } from '../library/libraryTypes';
 import { useShellStore } from './shellStore';
@@ -23,12 +24,15 @@ type IconName = keyof typeof MaterialIcons.glyphMap;
 
 function DrawerItem({
   icon,
+  iconColor,
   label,
   onPress,
   depth = 0,
   trailing,
 }: {
   icon: IconName;
+  /** A directory's color; muted when unset. */
+  iconColor?: string;
   label: string;
   onPress: () => void;
   depth?: number;
@@ -44,7 +48,7 @@ function DrawerItem({
       <MaterialIcons
         name={icon}
         size={20}
-        color={mobileUiColors.mutedForeground}
+        color={iconColor ?? mobileUiColors.mutedForeground}
       />
       <Text numberOfLines={1} className="flex-1">
         {label}
@@ -153,7 +157,8 @@ export function AppDrawerContent({ navigation }: DrawerContentComponentProps) {
             </Pressable>
             <View className="flex-1">
               <DrawerItem
-                icon="folder"
+                icon={directoryAppearance(directory).icon}
+                iconColor={directoryAppearance(directory).color}
                 label={directory.name}
                 onPress={() =>
                   go({ pathname: '/dir/[id]', params: { id: directory.id } })

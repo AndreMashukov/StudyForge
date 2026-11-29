@@ -2,6 +2,7 @@ import { Pressable, View } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { Text, mobileUiColors } from '@studyforge/mobile-ui';
 import type { IMobileDirectory } from '../directories/api/directoryQueries';
+import { directoryAppearance } from '../library/directoryAppearance';
 
 export interface IDirectoryPicker {
   directories: IMobileDirectory[];
@@ -36,7 +37,8 @@ export function DirectoryPicker({
         <PickerRow
           key={directory.id}
           label={directory.name}
-          icon="folder"
+          icon={directoryAppearance(directory).icon}
+          iconColor={directoryAppearance(directory).color}
           depth={directory.level}
           selected={directory.id === selectedId}
           onPress={() => onSelect(directory.id)}
@@ -54,12 +56,15 @@ export function DirectoryPicker({
 function PickerRow({
   label,
   icon,
+  iconColor,
   depth,
   selected,
   onPress,
 }: {
   label: string;
-  icon: 'folder' | 'library-books';
+  icon: keyof typeof MaterialIcons.glyphMap;
+  /** A directory's color; muted when unset. */
+  iconColor?: string;
   depth: number;
   selected: boolean;
   onPress: () => void;
@@ -75,7 +80,7 @@ function PickerRow({
       <MaterialIcons
         name={icon}
         size={20}
-        color={mobileUiColors.mutedForeground}
+        color={iconColor ?? mobileUiColors.mutedForeground}
       />
       <Text numberOfLines={1} className="flex-1">
         {label}

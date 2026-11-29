@@ -17,6 +17,7 @@ import { openLibraryItem } from '../assistant/ChatMessageView';
 import { BackOrMenuButton } from '../shell/HeaderButtons';
 import { useShellStore } from '../shell/shellStore';
 import { ItemRow, OfflineBanner, SectionLabel } from '../shell/ui';
+import { directoryRowIcon } from './directoryAppearance';
 import { flattenTree } from './libraryUtils';
 import { useLiveDirectoryTree } from './libraryData';
 import {
@@ -96,7 +97,7 @@ export function LibraryRootScreen() {
           {roots.map((directory) => (
             <ItemRow
               key={directory.id}
-              icon="folder"
+              {...directoryRowIcon(directory)}
               title={directory.name}
               subtitle={`${directory.childCount} directories · ${directory.documentCount} documents`}
               onPress={() =>
