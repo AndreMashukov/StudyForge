@@ -1,6 +1,7 @@
 import React from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
-import { useSelector, useDispatch } from 'react-redux';
+import { useSelector } from 'react-redux';
+import { useAppDispatch } from '../../hooks/redux';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { ChevronDown, CircleHelp, LogOut, X } from 'lucide-react';
 import {
@@ -32,6 +33,7 @@ import { CHROME_BELOW_MODAL_CLASS, useHasOpenModal } from '../ModalVisibility';
 import { useGetUsageSummaryQuery } from '../../store/api/Usage/usageApi';
 import { formatUsagePlanLabel } from '../../utils/usagePlanLabel';
 import { useSupportAppEntryUrl } from '../../hooks/useSupportAppEntryUrl';
+import { prefetchStatisticsOverview } from '../../pages/StatisticsPage/utils/prefetchStatistics';
 import { Button } from '../ui/Button';
 import {
   Dialog,
@@ -56,7 +58,7 @@ import {
 } from '../ui/Tooltip';
 
 export const Sidebar = ({ className }: ISidebar) => {
-  const dispatch = useDispatch();
+  const dispatch = useAppDispatch();
   const navigate = useNavigate();
   const location = useLocation();
   const { user } = useAuth();
@@ -99,6 +101,13 @@ export const Sidebar = ({ className }: ISidebar) => {
     }
   };
 
+  // Hovering or focusing Progress starts loading it before the click.
+  const handleNavItemIntent = (item: ISidebarNavigationItem) => {
+    if (item.id === 'progress') {
+      dispatch(prefetchStatisticsOverview());
+    }
+  };
+
   const handleAccountNavigate = (path: string) => {
     navigate(path);
     handleNavigate();
@@ -131,6 +140,8 @@ export const Sidebar = ({ className }: ISidebar) => {
             <Link
               to={item.path}
               onClick={handleNavigate}
+              onMouseEnter={() => handleNavItemIntent(item)}
+              onFocus={() => handleNavItemIntent(item)}
               aria-label={item.title}
               aria-current={isActive ? 'page' : undefined}
             >

@@ -2,6 +2,7 @@ import React, { ReactNode } from 'react';
 import { StatisticsPageContext } from './StatisticsPageContext';
 import { useFetchStatisticsPageData } from './hooks/api/useFetchStatisticsPageData';
 import { useStatisticsPageHandlers } from './hooks/useStatisticsPageHandlers';
+import { useStatisticsPageEffects } from './hooks/useStatisticsPageEffects';
 import { IStatisticsPageContext } from '../types/IStatisticsPageContext';
 
 interface IStatisticsPageProvider {
@@ -11,6 +12,7 @@ interface IStatisticsPageProvider {
 export const StatisticsPageProvider: React.FC<IStatisticsPageProvider> = ({ children }) => {
   const statisticsApi = useFetchStatisticsPageData();
   const handlers = useStatisticsPageHandlers(statisticsApi);
+  useStatisticsPageEffects(statisticsApi);
 
   const contextValue: IStatisticsPageContext = {
     statisticsApi,

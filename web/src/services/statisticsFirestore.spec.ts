@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   getStatisticsOverviewFromFirestore,
   getStatisticsQuizDetailFromFirestore,
+  getStatisticsQuizPerformanceFromFirestore,
+  pageFromAttemptScan,
 } from './statisticsFirestore';
 
 interface IRequest {
@@ -98,15 +100,16 @@ describe('Progress Firestore reads', () => {
     expect(reads.some((read) => /flashcard|interaction/i.test(read.path))).toBe(
       false,
     );
+    // One attempt scan serves both the metrics and the listed page.
+    const attemptReads = reads.filter((read) => read.path.endsWith('quizAttempts'));
+    expect(attemptReads).toHaveLength(1);
     expect(
-      reads.some((read) =>
-        read.constraints.some(
-          (constraint) =>
-            typeof constraint === 'object' &&
-            constraint !== null &&
-            'limit' in constraint &&
-            constraint.limit === 101,
-        ),
+      attemptReads[0].constraints.some(
+        (constraint) =>
+          typeof constraint === 'object' &&
+          constraint !== null &&
+          'limit' in constraint &&
+          constraint.limit === 501,
       ),
     ).toBe(true);
     const detail = await getStatisticsQuizDetailFromFirestore('u', {
@@ -158,5 +161,61 @@ describe('Progress Firestore reads', () => {
     expect(result.recentFailures[0].selectedAnswerLabel).toBe(
       'Answer text unavailable',
     );
+  });
+
+  it('pages the overview from the scan and fetches each quiz and document once, in parallel', async () => {
+    const rows = Array.from({ length: 5 }, (_, index) => ({
+      ...attempt,
+      quizId: `q${index % 2}`,
+      documentIds: [`d${index % 3}`],
+      completedAt: new Date(`2026-11-1${index}T10:00:00Z`),
+    }));
+    attempts(rows);
+    let inFlight = 0;
+    let maxInFlight = 0;
+    mocks.getDoc.mockImplementation(async () => {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      inFlight -= 1;
+      return { exists: () => true, data: () => ({ title: 'T', questions: [] }) };
+    });
+
+    const overview = await getStatisticsOverviewFromFirestore('u', range, undefined, 2);
+    expect(overview.attempts).toHaveLength(2);
+    expect(overview.hasMoreAttempts).toBe(true);
+    expect(overview.nextAttemptCursor?.attemptId).toBe(overview.attempts[1].id);
+
+    const fetched = mocks.getDoc.mock.calls.map((call) => String(call[0]));
+    expect(new Set(fetched).size).toBe(fetched.length);
+    expect(maxInFlight).toBeGreaterThan(1);
+  });
+
+  it('does not build failures for the Performance tab', async () => {
+    const performance = await getStatisticsQuizPerformanceFromFirestore('u', range);
+    expect(performance.recentFailures).toEqual([]);
+    expect(performance.quizzes).toHaveLength(1);
+  });
+});
+
+describe('pageFromAttemptScan', () => {
+  const stored = (id: string, day: number) => ({
+    id,
+    completedAtDate: new Date(`2026-11-${String(day).padStart(2, '0')}T10:00:00Z`),
+  });
+
+  it('slices the scan and points the cursor at the last listed attempt', () => {
+    const scan = { attempts: [stored('a', 3), stored('b', 2), stored('c', 1)], hasMore: false };
+    // The page helper only reads id and completedAtDate.
+    const page = pageFromAttemptScan(scan as never, 2);
+    expect(page.attempts.map((item) => item.id)).toEqual(['a', 'b']);
+    expect(page.hasMore).toBe(true);
+    expect(page.nextCursor).toEqual({ attemptId: 'b', completedAt: '2026-11-02T10:00:00.000Z' });
+    expect(pageFromAttemptScan(scan as never, 5)).toEqual({ attempts: scan.attempts, hasMore: false });
+  });
+
+  it('keeps hasMore when the scan itself was capped', () => {
+    const page = pageFromAttemptScan({ attempts: [stored('a', 1)], hasMore: true } as never, 1);
+    expect(page.hasMore).toBe(true);
   });
 });

@@ -7,10 +7,12 @@ import {
   Target,
   TrendingUp,
   ListChecks,
+  RotateCw,
 } from 'lucide-react';
 import { StatisticsQuizPerformanceItem } from '@shared-types';
 import { Badge } from '../../../components/ui/Badge';
 import { Button } from '../../../components/ui/Button';
+import { cn } from '../../../lib/utils';
 import {
   Card,
   CardContent,
@@ -267,7 +269,24 @@ export const StatisticsPageContainer: React.FC = () => {
                 </p>
               </div>
             </div>
-            {timeRangeControls}
+            <div className="flex flex-wrap items-center gap-2">
+              {timeRangeControls}
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={statisticsApi.refresh}
+                disabled={statisticsApi.isRefreshing}
+                aria-label="Refresh"
+                title="Refresh"
+              >
+                <RotateCw
+                  className={cn(
+                    'h-4 w-4',
+                    statisticsApi.isRefreshing && 'animate-spin',
+                  )}
+                />
+              </Button>
+            </div>
           </div>
         </div>
       </header>
