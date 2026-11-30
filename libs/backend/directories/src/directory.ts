@@ -494,6 +494,18 @@ export class DirectoryService {
     };
   }
 
+  async listChildDirectories(userId: string, parentId: string | null): Promise<Directory[]> {
+    const snapshot = await FirestorePaths.directories(userId)
+      .where('parentId', '==', parentId)
+      .orderBy('name', 'asc')
+      .get();
+
+    return sortFoldersForDisplay(snapshot.docs.map((doc) => ({
+      id: doc.id,
+      ...doc.data(),
+    }) as Directory));
+  }
+
   /**
    * Get directory contents (subdirectories and documents)
    */
@@ -516,21 +528,7 @@ export class DirectoryService {
       }
     }
 
-    // Get subdirectories
-    const subdirSnapshot = await FirestorePaths.directories(userId)
-      .where('parentId', '==', directoryId)
-      .orderBy('name', 'asc')
-      .get();
-
-    const subdirectories: Directory[] = sortFoldersForDisplay(
-      subdirSnapshot.docs.map(
-        (doc) =>
-          ({
-            id: doc.id,
-            ...doc.data(),
-          }) as Directory,
-      ),
-    );
+    const subdirectories = await this.listChildDirectories(userId, directoryId);
 
     // Get documents in this directory
     const docsSnapshot = await FirestorePaths.documents(userId)

@@ -58,6 +58,7 @@ export interface GenerationJob {
   recordId: string;
   payloadStoragePath: string;
   attempts: number;
+  externalSubmission?: boolean;
   /** Present when kind is artifactAgent — selects the pending record collection. */
   artifactKind?: ArtifactKind;
   /** Credit reservation created before the job was enqueued. */
@@ -184,6 +185,7 @@ export function parseGenerationJob(id: string, data: unknown): GenerationJob | n
     recordId: data.recordId,
     payloadStoragePath: data.payloadStoragePath,
     attempts: data.attempts,
+    ...(data.externalSubmission === true ? { externalSubmission: true } : {}),
     ...(artifactKind ? { artifactKind } : {}),
     ...(usageReservationId ? { usageReservationId } : {}),
     ...(dailySlideDeckReservationId ? { dailySlideDeckReservationId } : {}),
@@ -208,6 +210,24 @@ export interface CreateGenerationJobParams {
   artifactKind?: ArtifactKind;
   usageReservationId?: string;
   dailySlideDeckReservationId?: string;
+}
+
+export function buildQueuedJob(params: CreateGenerationJobParams): GenerationJob {
+  return {
+    id: params.jobId,
+    kind: params.kind,
+    status: 'queued',
+    userId: params.userId,
+    directoryId: params.directoryId,
+    recordId: params.recordId,
+    payloadStoragePath: params.payloadStoragePath,
+    attempts: 0,
+    ...(params.artifactKind ? { artifactKind: params.artifactKind } : {}),
+    ...(params.usageReservationId ? { usageReservationId: params.usageReservationId } : {}),
+    ...(params.dailySlideDeckReservationId
+      ? { dailySlideDeckReservationId: params.dailySlideDeckReservationId }
+      : {}),
+  };
 }
 
 export type ClaimJobForProcessingResult =
@@ -267,21 +287,7 @@ export class GenerationJobsService {
    * sweep so a late fail cannot race past an actively created job.
    */
   static async createJob(params: CreateGenerationJobParams): Promise<GenerationJob> {
-    const job: GenerationJob = {
-      id: params.jobId,
-      kind: params.kind,
-      status: 'queued',
-      userId: params.userId,
-      directoryId: params.directoryId,
-      recordId: params.recordId,
-      payloadStoragePath: params.payloadStoragePath,
-      attempts: 0,
-      ...(params.artifactKind ? { artifactKind: params.artifactKind } : {}),
-      ...(params.usageReservationId ? { usageReservationId: params.usageReservationId } : {}),
-      ...(params.dailySlideDeckReservationId
-        ? { dailySlideDeckReservationId: params.dailySlideDeckReservationId }
-        : {}),
-    };
+    const job = buildQueuedJob(params);
 
     const jobRef = FirestorePaths.generationJob(params.userId, params.jobId);
     const recordRef = recordRefForGenerationJob(

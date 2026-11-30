@@ -16,7 +16,7 @@ import {
   type IUserUsageSummary,
   type UsageLimitEventType,
 } from '@shared-types';
-import { FieldValue, getFirestore } from 'firebase-admin/firestore';
+import { FieldValue, getFirestore, type Transaction } from 'firebase-admin/firestore';
 import * as functions from 'firebase-functions';
 import {
   buildPayAsYouGoSummary,
@@ -513,6 +513,7 @@ export async function reserveUsageCredits(params: {
   maxCredits?: number;
   /** Make this action free; feature gates still apply. */
   waiver?: IUsageWaiver;
+  onReserve?: (transaction: Transaction, reservationId: string) => Promise<void>;
 }): Promise<IUsageReservation> {
   const generationKind = resolveUsageGenerationKind(params.generationKind);
   const context = await resolveUserUsageContext(params.userId);
@@ -606,6 +607,7 @@ export async function reserveUsageCredits(params: {
       }
 
       const now = new Date().toISOString();
+      await params.onReserve?.(transaction, reservationId);
       transaction.set(
         periodRef,
         {

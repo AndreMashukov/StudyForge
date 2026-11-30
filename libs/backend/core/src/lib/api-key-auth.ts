@@ -103,6 +103,14 @@ export async function validateExternalAuthFromRequest(req: Request): Promise<Ext
   }
 }
 
+export function validateBearerApiKey(authorization: string | undefined): Promise<ExternalAuthResult> {
+  const token = /^Bearer (sf-[^\s,]+)$/i.exec(authorization ?? '')?.[1];
+  if (!token) {
+    throw new Error('A StudyForge API key is required.');
+  }
+  return validateStoredApiKey(token);
+}
+
 async function validateStoredApiKey(rawKey: string): Promise<ExternalAuthResult> {
   const keyHash = hashApiKey(rawKey);
   const db = getFirestore();

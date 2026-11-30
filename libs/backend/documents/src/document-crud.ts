@@ -38,6 +38,21 @@ import {
   type IScratchPad,
 } from "@shared-types";
 
+interface IPendingDocumentInput {
+  directoryId: string;
+  title: string;
+  description?: string;
+  sourceType: DocumentSourceType;
+  sourceUrl?: string;
+  tags?: string[];
+}
+
+export class DocumentNotFoundError extends Error {
+  constructor() {
+    super('Failed to retrieve document: Document not found');
+  }
+}
+
 /**
  * Comprehensive Document CRUD Service
  * Manages documents across both Firestore (metadata) and Storage (content)
@@ -163,7 +178,7 @@ export class DocumentCrudService {
       const docSnap = await docRef.get();
 
       if (!docSnap.exists) {
-        throw new Error('Document not found');
+        throw new DocumentNotFoundError();
       }
 
       const document = docSnap.data() as Document;
@@ -186,6 +201,9 @@ export class DocumentCrudService {
         documentId,
         error: error instanceof Error ? error.message : String(error),
       });
+      if (error instanceof DocumentNotFoundError) {
+        throw error;
+      }
       throw new Error(`Failed to retrieve document: ${error instanceof Error ? error.message : 'Unknown error'}`);
     }
   }
@@ -871,22 +889,22 @@ export class DocumentCrudService {
    */
   static async createPendingDocument(
     userId: string,
-    params: {
-      directoryId: string;
-      title: string;
-      description?: string;
-      sourceType: DocumentSourceType;
-      sourceUrl?: string;
-      tags?: string[];
-    }
+    params: IPendingDocumentInput
   ): Promise<string> {
     await directoryService.validateDirectoryId(userId, params.directoryId);
 
     const docRef = FirestorePaths.documents(userId).doc();
+    await docRef.set(this.buildPendingDocument(userId, docRef.id, params));
+    logger.info('Pending document created', { userId, documentId: docRef.id, directoryId: params.directoryId });
+    await syncIndexSafely('createPendingDocument', () => syncDocumentDirectoryIndex(userId, docRef.id));
+    return docRef.id;
+  }
+
+  static buildPendingDocument(userId: string, documentId: string, params: IPendingDocumentInput): Document {
     const now = Timestamp.now();
 
-    await docRef.set({
-      id: docRef.id,
+    return {
+      id: documentId,
       userId,
       title: params.title,
       description: params.description || '',
@@ -898,15 +916,11 @@ export class DocumentCrudService {
       storagePath: '',
       tags: params.tags || [],
       directoryId: params.directoryId,
-      generationStatus: 'pending' as GenerationStatus,
+      generationStatus: 'pending',
       color: DocumentCrudService.pickRandomColor(),
       createdAt: now,
       updatedAt: now,
-    });
-
-    logger.info('Pending document created', { userId, documentId: docRef.id, directoryId: params.directoryId });
-    await syncIndexSafely('createPendingDocument', () => syncDocumentDirectoryIndex(userId, docRef.id));
-    return docRef.id;
+    };
   }
 
   /**

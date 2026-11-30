@@ -305,6 +305,12 @@ _Avoid_: plan payment (alone), Stripe plan (when meaning the StudyForge setup)
 Optional overage billing after included monthly credits are exhausted, billed separately from the subscription with a monthly cap.
 _Avoid_: PAYG (in user-facing copy), usage billing (when meaning overage only)
 
+## Integrations
+
+**StudyForge API key**:
+A revocable credential a learner creates in Settings → API Keys to let an external integration act on their behalf. Each key belongs to one StudyForge user and can access that user's library through the integration's available operations.
+_Avoid_: Firebase API key, Firebase ID token
+
 ## Release
 
 **Release plan**:

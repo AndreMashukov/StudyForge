@@ -83,6 +83,7 @@ export { generateFlashcards } from './endpoints/flashcards';
 export { generateSlideDeck } from './endpoints/slide-decks';
 
 export { api } from './endpoints/external-api';
+export { mcp } from './endpoints/mcp';
 
 export { agentMessageStream } from './endpoints/agent-message-stream';
 export {
