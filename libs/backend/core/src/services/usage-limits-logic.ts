@@ -296,7 +296,15 @@ export function resolveUsageGenerationKind(kind: string): GenerationKind {
 export function mapJobKindToUsageGenerationKind(
   jobKind: string,
   artifactKind?: string,
+  reservedGenerationKind?: unknown,
 ): GenerationKind {
+  if (jobKind === 'documentFromContent') {
+    // Content generation and pasted-text ingest share a worker but reserve
+    // different credit kinds.
+    return reservedGenerationKind === 'sourceDocumentEnhancement'
+      ? 'sourceDocumentEnhancement'
+      : 'documentFromPrompt';
+  }
   if (jobKind === 'artifactAgent') {
     if (artifactKind === 'flashcards') {
       return 'flashcards';

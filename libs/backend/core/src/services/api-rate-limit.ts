@@ -1,4 +1,4 @@
-import { FieldValue, getFirestore } from 'firebase-admin/firestore';
+import { FieldValue, getFirestore, type Transaction } from 'firebase-admin/firestore';
 import { GenerationKind } from '@shared-types';
 import { getGenerationRateLimitProfile } from './generation-rate-limit-profiles';
 import {
@@ -40,11 +40,10 @@ function uniqueLimiterKeys(limiterKeys: string[]): string[] {
   return [...new Set(limiterKeys)];
 }
 
-export async function enforceGenerationRateLimitMultiBucket({
-  userId,
-  limiterKeys,
-  generationKind,
-}: MultiBucketGenerationRateLimitParams): Promise<void> {
+export async function enforceGenerationRateLimitMultiBucket(
+  { userId, limiterKeys, generationKind }: MultiBucketGenerationRateLimitParams,
+  existingTransaction?: Transaction,
+): Promise<void> {
   const keys = uniqueLimiterKeys(limiterKeys);
   if (keys.length === 0) {
     return;
@@ -61,7 +60,7 @@ export async function enforceGenerationRateLimitMultiBucket({
       .doc(buildRateLimitDocId(generationKind, limiterKey)),
   }));
 
-  await db.runTransaction(async (transaction) => {
+  const enforce = async (transaction: Transaction) => {
     const now = Date.now();
     const snapshots = await Promise.all(refs.map(({ ref }) => transaction.get(ref)));
     const states = snapshots.map((snapshot) => snapshot.data() as IRateLimitState | undefined);
@@ -90,7 +89,12 @@ export async function enforceGenerationRateLimitMultiBucket({
         { merge: true }
       );
     });
-  });
+  };
+  if (existingTransaction) {
+    await enforce(existingTransaction);
+    return;
+  }
+  await db.runTransaction(enforce);
 }
 
 export async function enforceGenerationRateLimit({

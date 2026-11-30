@@ -31,6 +31,7 @@ import {
   settleJobUsageReservation,
 } from '@study-forge/backend-core/services/usage-limits-service';
 import { langsmithApiKey } from '../langsmith-secret';
+import { FirestorePaths } from '@study-forge/backend-core/lib/firestore-paths';
 
 const geminiApiKey = defineSecret('GEMINI_API_KEY');
 const llmSettingsEncryptionKey = defineSecret('LLM_SETTINGS_ENCRYPTION_KEY');
@@ -103,11 +104,15 @@ async function markCompletedThenSettle(job: GenerationJob): Promise<void> {
 }
 
 async function processJobWithProviderCostContext(job: GenerationJob): Promise<void> {
+  const reservation = job.kind === 'documentFromContent' && job.usageReservationId
+    ? await FirestorePaths.usageReservation(job.userId, job.usageReservationId).get()
+    : undefined;
   const context = buildProviderCostContext({
     userId: job.userId,
     generationKind: mapJobKindToUsageGenerationKind(
       job.kind,
       job.artifactKind,
+      reservation?.get('generationKind'),
     ),
     reservationId: job.usageReservationId,
     jobId: job.id,
