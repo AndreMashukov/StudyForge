@@ -26,7 +26,6 @@ import {
   staleCutoffTimestamp,
 } from './generation-stale';
 import { FirestorePaths } from '@study-forge/backend-core/lib/firestore-paths';
-import { refundUsageReservationSafe } from './generation-limits';
 import { GenerationJobPayloadStorage } from './generation-job-payload-storage';
 
 const SWEEP_PAGE_SIZE = 100;
@@ -127,7 +126,7 @@ async function failStaleGenerationJob(
       nowMs,
     );
   } catch (error) {
-    logger.error('Sweeper failed to mark generation job as failed', {
+    logger.error('Sweeper could not fail the stale generation job or refund its reservation', {
       userId,
       jobId,
       error: error instanceof Error ? error.message : String(error),
@@ -153,7 +152,6 @@ async function failStaleGenerationJob(
   });
 
   if (failedJob.externalSubmission) {
-    await refundUsageReservationSafe(userId, failedJob.usageReservationId);
     await GenerationJobPayloadStorage.delete(failedJob.payloadStoragePath).catch((error) => {
       logger.warn('Failed to remove expired external document payload', { userId, jobId, error });
     });
