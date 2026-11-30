@@ -4,6 +4,7 @@
 #   pull_request → main : plan only; posts the Release plan as a sticky PR comment
 #   push → main         : test → plan → deploy (unattended)
 #   workflow_dispatch   : same as push; deploy_all=true skips the LLM and ships everything
+#   mobile-only diff    : skip production planning and deploy
 name: Release
 
 on:
@@ -73,6 +74,7 @@ jobs:
       id-token: write      # WIF
       pull-requests: write # sticky plan comment
     outputs:
+      mobile_only: ${{ steps.scope.outputs.mobile_only }}
       web: ${{ steps.outputs.outputs.web }}
       rules: ${{ steps.outputs.outputs.rules }}
       functions: ${{ steps.outputs.outputs.functions }}
@@ -85,11 +87,6 @@ jobs:
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: 'yarn'
-
       # push/dispatch: base = commit of the last successful Release run on main (so a failed
       # release is re-planned next time). pull_request: base = merge base with main.
       - uses: nrwl/nx-set-shas@v4
@@ -99,31 +96,66 @@ jobs:
           # With no successful Release run on record, dispatch with deploy_all=true instead.
           error-on-no-successful-workflow: true
 
-      - run: yarn install --frozen-lockfile --ignore-engines
+      - name: Check release scope
+        id: scope
+        shell: bash
+        env:
+          DEPLOY_ALL: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_all && 'true' || 'false' }}
+        run: |
+          if [[ "$DEPLOY_ALL" == 'true' ]]; then
+            echo 'mobile_only=false' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
 
-      - run: yarn install --frozen-lockfile --ignore-engines
+          changed=$(git diff --name-only --no-renames "$NX_BASE...$NX_HEAD")
+          non_mobile=$(git diff --name-only --no-renames "$NX_BASE...$NX_HEAD" -- . ':(exclude)mobile-capture/' ':(exclude)libs/mobile-ui/')
+          if [[ -n "$changed" && -z "$non_mobile" ]]; then
+            echo 'mobile_only=true' >> "$GITHUB_OUTPUT"
+            mkdir -p .release
+            echo 'Production release skipped because all changes are mobile-only.' > .release/plan.md
+          else
+            echo 'mobile_only=false' >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-node@v4
+        if: steps.scope.outputs.mobile_only == 'false'
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'yarn'
+
+      - if: steps.scope.outputs.mobile_only == 'false'
+        run: yarn install --frozen-lockfile --ignore-engines
+
+      - if: steps.scope.outputs.mobile_only == 'false'
+        run: yarn install --frozen-lockfile --ignore-engines
         working-directory: functions
 
       - name: Check release pipeline code
+        if: steps.scope.outputs.mobile_only == 'false'
         run: yarn release:typecheck && yarn release:test
 
       - name: Build functions bundle (for export discovery)
+        if: steps.scope.outputs.mobile_only == 'false'
         run: yarn nx run functions:build
 
       # The plan job is read-only for every event: preview SA (functions list, ledger, secret names).
       - uses: google-github-actions/auth@v2
+        if: steps.scope.outputs.mobile_only == 'false'
         with:
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
           service_account: ${{ vars.GCP_RELEASE_PREVIEW_SA }}
 
       - uses: google-github-actions/setup-gcloud@v2
+        if: steps.scope.outputs.mobile_only == 'false'
 
       - name: Collect release facts
+        if: steps.scope.outputs.mobile_only == 'false'
         env:
           DEPLOY_ALL: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_all && '--deploy-all' || '' }}
         run: yarn tsx scripts/release/facts.ts --base "$NX_BASE" --head "$NX_HEAD" --out .release/facts.json $DEPLOY_ALL
 
       - name: Plan release (Together AI · MiniMax M3.1 Flash)
+        if: steps.scope.outputs.mobile_only == 'false'
         env:
           TOGETHER_API_KEY: ${{ secrets.TOGETHER_API_KEY }}
           PREVIEW: ${{ github.event_name == 'pull_request' && '--preview' || '' }}
@@ -141,7 +173,7 @@ jobs:
           path: .release/plan.md
 
       - id: outputs
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && steps.scope.outputs.mobile_only == 'false'
         run: yarn --silent tsx scripts/release/execute.ts outputs --plan .release/plan.json
 
       - uses: actions/upload-artifact@v4
@@ -157,7 +189,11 @@ jobs:
 
   deploy:
     needs: [test, plan]
-    if: github.event_name != 'pull_request' && needs.test.result == 'success' && needs.plan.result == 'success'
+    if: >-
+      github.event_name != 'pull_request' &&
+      needs.test.result == 'success' &&
+      needs.plan.result == 'success' &&
+      needs.plan.outputs.mobile_only == 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     environment: production
