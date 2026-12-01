@@ -4,7 +4,6 @@ import { HttpsError } from 'firebase-functions/v2/https';
 import { FirestorePaths } from '@study-forge/backend-core/lib/firestore-paths';
 import {
   reserveUsageCredits,
-  settleJobUsageReservation,
   resolveUserUsageLimitsContext,
 } from '@study-forge/backend-core/services/usage-limits-service';
 import { prepareDailySlideDeckReservation } from '@study-forge/backend-core/services/usage-quota-service';
@@ -166,15 +165,4 @@ export async function submitMcpGeneration(options: {
   );
   await enqueueGenerationJobTask({ userId, jobId }, true);
   return { recordId, jobId };
-}
-
-export async function settleMcpSlideImageReservation(
-  userId: string,
-  jobId: string,
-  succeeded: boolean,
-): Promise<void> {
-  const job = await FirestorePaths.generationJob(userId, jobId).get();
-  const reservationId: unknown = job.get('slideImageUsageReservationId');
-  if (typeof reservationId !== 'string') return;
-  await settleJobUsageReservation({ userId, reservationId, succeeded });
 }

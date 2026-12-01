@@ -31,6 +31,8 @@ Deletion and Workspace agent chats are outside this release. The [External API i
 | `prompt-attachment` | Plain text or Markdown in UTF-8 | 5 MiB, up to five attachments |
 | `slide-image` | PNG, JPEG, WebP, GIF | 5 MiB |
 
+Direct and direct-with-repair AI Prompt generation can use up to 800,000 characters across all attachments. MCP checks this limit before claiming the uploads.
+
 ## Client setup
 
 Use environment references for the endpoint and key. The deployed function URL is `https://asia-east1-<project-id>.cloudfunctions.net/mcp`. The emulator URL is `http://127.0.0.1:5001/<project-id>/asia-east1/mcp` and uses a key from the emulator's Firestore. Launch Claude Code with both variables set and verify the connection in `/mcp`. [Claude Code MCP configuration](https://code.claude.com/docs/en/mcp#environment-variable-expansion-in-mcpjson)

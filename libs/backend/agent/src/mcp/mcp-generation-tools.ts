@@ -20,6 +20,7 @@ import {
 } from '@study-forge/backend-directories/directory-item-index';
 import { DocumentCrudService } from '@study-forge/backend-documents/document-crud';
 import { validateContentForArtifactGeneration } from '@study-forge/backend-llm/llm';
+import { LlmSetupRepository } from '@study-forge/backend-llm/llm/llm-setup-repository';
 import {
   assertDirectoryExists,
   mcpId,
@@ -173,6 +174,13 @@ export function registerMcpGenerationTools(
               sourceKind: 'prompt',
             };
             const title = input.title ?? input.prompt.slice(0, 50);
+            const routing = attachmentUploadIds
+              ? await LlmSetupRepository.resolveUserRoutingContext(userId)
+              : undefined;
+            const workflow =
+              routing?.setup.generationRoutes.documentFromPrompt?.workflow;
+            const enforceContextLimit =
+              workflow === 'direct' || workflow === 'directWithRepair';
             return {
               kind: 'documentFromPrompt',
               creditKind: 'documentFromPrompt',
@@ -196,6 +204,7 @@ export function registerMcpGenerationTools(
                     attachmentUploadIds,
                     'prompt-attachment',
                     jobId,
+                    { enforceContextLimit },
                   )),
             };
           },

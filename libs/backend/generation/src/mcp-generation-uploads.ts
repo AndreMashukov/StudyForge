@@ -4,6 +4,7 @@ import { getStorage } from 'firebase-admin/storage';
 import { logger } from 'firebase-functions/v2';
 import { HttpsError } from 'firebase-functions/v2/https';
 import { FirestorePaths } from '@study-forge/backend-core/lib/firestore-paths';
+import { validateContextCharacterCount } from '@study-forge/backend-llm/gemini/prompt-builder/withContextFiles';
 import type { ExternalAuthResult } from '@study-forge/backend-core/lib/api-key-auth';
 
 export const uploadPurposes = [
@@ -17,7 +18,7 @@ const uploadTtlMs = 30 * 60 * 1000;
 const claimedTtlMs = 24 * 60 * 60 * 1000;
 const imageTypes = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
 const textTypes = ['text/plain', 'text/markdown'];
-const utf8 = new TextDecoder('utf-8', { fatal: true });
+const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 const tokenHash = (token: string) =>
   createHash('sha256').update(token).digest('hex');
 const uploads = () => getFirestore().collection('mcpGenerationUploads');
@@ -35,14 +36,14 @@ function validateBytes(
   purpose: UploadPurpose,
   mime: string,
   body: Buffer,
-): void {
+): number | undefined {
   let valid = false;
   if (purpose === 'prompt-attachment') {
     try {
       const text = utf8.decode(body);
-      valid = Boolean(text.trim() && !text.includes('\0'));
+      if (text.trim() && !text.includes('\0')) return text.length;
     } catch {
-      valid = false;
+      // An invalid UTF-8 attachment has the same error as any invalid file type.
     }
   } else {
     switch (mime) {
@@ -171,7 +172,7 @@ export async function receiveGenerationUpload(
       'The file size or Content-Type differs from the prepared upload.',
     );
   }
-  validateBytes(data.purpose, mime, body);
+  const characterCount = validateBytes(data.purpose, mime, body);
   const file = uploadFile(id);
   const digest = createHash('sha256').update(body).digest('hex');
   try {
@@ -210,7 +211,12 @@ export async function receiveGenerationUpload(
     ) {
       return false;
     }
-    if (status === 'awaiting') transaction.update(ref, { status: 'ready' });
+    if (status === 'awaiting') {
+      transaction.update(ref, {
+        status: 'ready',
+        ...(characterCount === undefined ? {} : { characterCount }),
+      });
+    }
     return true;
   });
   if (!published) {
@@ -225,9 +231,11 @@ export async function prepareUploadClaims(
   ids: string[],
   purpose: UploadPurpose,
   jobId: string,
+  options?: { enforceContextLimit?: boolean },
 ): Promise<() => void> {
   const refs = ids.map((id) => uploads().doc(id));
   const snapshots = await transaction.getAll(...refs);
+  let totalCharacters = 0;
   for (const snapshot of snapshots) {
     const data = snapshot.data();
     if (
@@ -242,6 +250,29 @@ export async function prepareUploadClaims(
         'failed-precondition',
         'An upload is missing, expired, already used, or for a different purpose.',
       );
+    }
+    if (options?.enforceContextLimit) {
+      const count: unknown = data.characterCount;
+      if (
+        typeof count !== 'number' ||
+        !Number.isSafeInteger(count) ||
+        count < 1
+      ) {
+        throw new HttpsError(
+          'failed-precondition',
+          'Prepare and upload this attachment again.',
+        );
+      }
+      totalCharacters += count;
+    }
+  }
+  if (options?.enforceContextLimit) {
+    try {
+      validateContextCharacterCount(totalCharacters);
+    } catch (error) {
+      if (error instanceof Error)
+        throw new HttpsError('invalid-argument', error.message);
+      throw error;
     }
   }
   return () => {

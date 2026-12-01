@@ -5,6 +5,7 @@ import type { GenerateSlideDeckRequest, Slide } from '@shared-types';
 import { RuleApplicability } from '@shared-types';
 import { DocumentCrudService } from '@study-forge/backend-documents/document-crud';
 import { completePendingSlideDeck } from '@study-forge/backend-artifacts/artifact-generation-records';
+import { trackMcpSlideImageReservation } from '../mcp-slide-image-settlement';
 import { readGenerationUpload } from '../mcp-generation-uploads';
 import { FirestorePaths } from '@study-forge/backend-core/lib/firestore-paths';
 import { GenerationJob } from '../generation-jobs';
@@ -302,6 +303,7 @@ async function reserveGeneratedSlideImages(
         slideImageUsageReservationId: reservationId,
         reservedSlideImageCount: slideCount,
       });
+      trackMcpSlideImageReservation(transaction, job, reservationId);
     },
   });
 }

@@ -27,7 +27,7 @@ import {
 } from './generation-stale';
 import { FirestorePaths } from '@study-forge/backend-core/lib/firestore-paths';
 import { refundDailySlideDeckReservationSafe } from '@study-forge/backend-core/services/usage-quota-service';
-import { settleMcpSlideImageReservation } from './mcp-generation-submission';
+import { settleMcpSlideImageReservation } from './mcp-slide-image-settlement';
 import { cleanGenerationUploads } from './mcp-generation-uploads';
 import { GenerationJobPayloadStorage } from './generation-job-payload-storage';
 
@@ -160,7 +160,7 @@ async function failStaleGenerationJob(
         userId,
         failedJob.dailySlideDeckReservationId,
       );
-      await settleMcpSlideImageReservation(userId, jobId, false).catch(() => {
+      await settleMcpSlideImageReservation(jobId, false).catch(() => {
         logger.error(
           'Could not refund the expired slide image credit reservation',
           { jobId },
