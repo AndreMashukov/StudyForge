@@ -623,7 +623,11 @@ export function createAgentToolDefinitions(
           kind: 'search_knowledge',
           summary: `Retrieved ${results.length} knowledge chunks`,
         });
-        return results;
+        return results.map(({ text, sourceTitle, score }) => ({
+          text,
+          sourceTitle,
+          score,
+        }));
       },
     },
     {

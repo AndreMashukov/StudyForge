@@ -21,6 +21,9 @@ import { QuizGenerationProcessor } from '@study-forge/backend-generation/generat
 import { SequenceQuizGenerationProcessor } from '@study-forge/backend-generation/generation-processors/sequence-quiz';
 import { MatchQuizGenerationProcessor } from '@study-forge/backend-generation/generation-processors/match-quiz';
 import { SlideDeckGenerationProcessor } from '@study-forge/backend-generation/generation-processors/slide-deck';
+import { settleMcpSlideImageReservation } from '@study-forge/backend-generation/mcp-generation-submission';
+import { GenerationJobPayloadStorage } from '@study-forge/backend-generation/generation-job-payload-storage';
+import { cleanGenerationUploads } from '@study-forge/backend-generation/mcp-generation-uploads';
 import { ProcessGenerationJobTaskPayload } from '@study-forge/backend-generation/generation-task-queue';
 import {
   buildProviderCostContext,
@@ -46,6 +49,34 @@ async function settleGenerationJobReservations(
     dailySlideDeckReservationId: job.dailySlideDeckReservationId,
     succeeded,
   });
+}
+
+async function finalizeExternalGeneration(
+  job: GenerationJob,
+  succeeded: boolean,
+): Promise<void> {
+  if (!job.externalSubmission) return;
+  if (job.kind === 'slideDeck') {
+    await settleMcpSlideImageReservation(job.userId, job.id, succeeded).catch(
+      () => {
+        logger.error('Could not settle the slide image credit reservation', {
+          jobId: job.id,
+        });
+      },
+    );
+  }
+  if (!succeeded) {
+    await GenerationJobPayloadStorage.delete(job.payloadStoragePath).catch(
+      () => {
+        logger.warn('Could not remove failed external generation payload', {
+          jobId: job.id,
+        });
+      },
+    );
+  }
+  await cleanGenerationUploads(job.id).catch(() =>
+    logger.warn('Could not clean up generation uploads'),
+  );
 }
 
 async function markFailedThenSettle(
@@ -74,6 +105,7 @@ async function markFailedThenSettle(
       error: settleError instanceof Error ? settleError.message : String(settleError),
     });
   });
+  await finalizeExternalGeneration(job, false);
   await maybeStartStarterCourseQuizSafe(job, 'failed');
 }
 
@@ -100,6 +132,7 @@ async function markCompletedThenSettle(job: GenerationJob): Promise<void> {
       error: settleError instanceof Error ? settleError.message : String(settleError),
     });
   });
+  await finalizeExternalGeneration(job, true);
   await maybeStartStarterCourseQuizSafe(job, 'completed');
 }
 

@@ -1,30 +1,37 @@
-# StudyForge MCP v1 implementation plan
+# StudyForge MCP
 
-Claude Code users can browse their StudyForge library, read documents, and submit notes for StudyForge to turn into a learning document. They connect to a remote `/mcp` endpoint using a key created in Settings → API Keys. A valid key grants access to the available MCP tools across its owner's library.
+Connect Codex, Cursor, or Claude Code to `https://asia-east1-study-forge-202604.cloudfunctions.net/mcp` using a key from **Settings → API Keys**. The server uses stateless Streamable HTTP and authenticates each call with `Authorization: Bearer <StudyForge API key>`. A key grants access to its owner's library. Missing, invalid, and revoked keys receive HTTP 401. [API key verifier](../libs/backend/core/src/lib/api-key-auth.ts)
 
-## Server and authentication
+## Library parity
 
-- Add a Firebase Functions v2 HTTPS export named `mcp` in `asia-east1`. Implement it in TypeScript using the official MCP SDK with stateless Streamable HTTP and JSON responses. Let the SDK handle protocol negotiation, discovery, and tool calls. Verify that the Firebase adapter passes the parsed request body correctly, and validate the `Origin` header when present. [MCP TypeScript SDK](https://ts.sdk.modelcontextprotocol.io/server) · [MCP transport specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http) · [External API function](../functions/src/endpoints/external-api.ts)
-- Accept `Authorization: Bearer <StudyForge API key>` on every request. Share the existing hashed key lookup, active check, and last-used update with the External API. Return `401` for missing, invalid, or revoked credentials. Use the verified `userId` and key ID for ownership checks and rate limiting. [API key verifier](../libs/backend/core/src/lib/api-key-auth.ts)
-- Register an explicit tool catalog with per-request authentication context. Reuse suitable workspace-agent tool contracts and the underlying backend services. Give MCP tools explicit IDs for inputs the workspace agent can infer from UI state. Validate inputs, annotate which tools are read-only, and return structured results with tool errors Claude Code can act on. Keep credentials and document bodies out of MCP request and tool logs. [ADR 006](adr/006-direct-agent-tool-calls.md) · [Workspace agent tools](../libs/backend/agent/src/tools/create-agent-tools.ts)
+| Capability | External API | Workspace agent | MCP |
+| --- | --- | --- | --- |
+| Browse and create directories | List, tree, details, contents, create | List, create | `list_directories`, `get_directory`, `get_directory_contents`, `create_directory` |
+| Browse and read documents | Filtered listings, metadata, content | List and read content | `list_documents`, `get_document`, `get_document_content` |
+| Generate documents | Notes, AI Prompt, screenshot | AI Prompt | `save_document`, `generate_document_from_prompt`, `generate_document_from_screenshot` |
+| Manage saved prompts | List, read, create, edit, resolve and attach | List, create, edit, attach, detach, use blueprints | `list_rules`, `get_rule`, `create_rule`, `update_rule`, `get_directory_rules`, `attach_rule_to_directory`, `detach_rule_from_directory`, `search_rule_blueprints`, `create_rule_from_blueprint` |
+| Browse study artifacts | List and read quizzes, diagram and sequence quizzes, flashcards, and slides | List all six kinds, including match quizzes | `list_artifacts` for all six kinds and `get_artifact` for the five External API kinds |
+| Generate and edit artifacts | Generate five kinds, accept supplied slide images, edit diagram quizzes | Generate quizzes and flashcards | `generate_quiz`, `generate_diagram_quiz`, `generate_sequence_quiz`, `generate_flashcards`, `generate_slide_deck`, `update_diagram_quiz` |
+| Find and present library material | — | Search indexed user knowledge and display item cards | `search_knowledge` and tool results with StudyForge links |
+| Read quiz performance | — | Statistics and answer details | `get_quiz_statistics`, `get_quiz_answer_details` |
 
-## Tool catalog
+Deletion and Workspace agent chats are outside this release. The [External API implementation](../functions/src/endpoints/external-api.ts) and [Workspace agent tool definitions](../libs/backend/agent/src/tools/create-agent-tools.ts) define the parity baseline. See [ADR 006](adr/006-direct-agent-tool-calls.md) for the relationship between the catalogs.
 
-| Tool | Contract |
-| --- | --- |
-| `list_directories` | List top-level directories or children of a supplied parent ID. Return IDs and names. Validate an explicit parent ID before listing children. |
-| `list_documents` | List document summaries with an optional directory ID and cursor. Reuse `DocumentCrudService.listDocuments` for pagination. |
-| `get_document` | Return metadata, an app link, and generation status for a document ID. Treat older records without a generation status as completed. |
-| `get_document_content` | Read up to 20,000 characters of a completed document. The result reports truncation. |
-| `save_document` | Submit `title`, `content` containing up to 250,000 characters of source notes, `directoryId`, and `requestId` for AI processing. Return the document's ID, app link, and generation status. |
+## Generation and uploads
 
-## Document creation
+1. Use a unique `requestId` for each generation request. Repeat the same inputs and ID to recover the original record, even when the first response was interrupted. A changed payload with the same operation and ID returns an `already-exists` error.
+2. Pass the destination directory for documents. For artifacts, pass one to five source document IDs from the same directory. Use `additionalPrompt` for extra artifact instructions, and `ruleIds`, `additionalRuleIds`, and `ruleResolutionMode` to select saved prompts.
+3. For a local file, call `prepare_generation_upload` with its filename, MIME type, byte size, and purpose. PUT the raw file bytes to the returned `uploadUrl` with the returned headers. Treat the upload credential as private. Uploads expire after 30 minutes while unclaimed.
+4. Use `screenshotUploadId`, `attachmentUploadIds`, or `imageUploadIds` in the matching tool. Slide images go in deck order. Each successful job claim binds its files to that job, and retrying the same submission uses that record.
+5. Check the returned document or artifact ID with `get_document` or `get_artifact`. Completed records have a StudyForge link. Use `nextOffset` to continue reading long document or artifact content and `nextCursor` to continue listing.
 
-1. Extract the `POST /documents` submission logic into a shared server-side operation used by REST and MCP. Validate the MCP destination and input size before reserving credits. Use the same per-user and per-key generation limits, credit policy, and failure handling. [External API reference](EXTERNAL_API.md) · [External API implementation](../functions/src/endpoints/external-api.ts) · [Generation limits](../libs/backend/generation/src/generation-limits.ts)
-2. Create a pending document and enqueue the existing `documentFromContent` job. The worker transforms the notes into a StudyForge learning document and applies the destination's effective rules. Claude Code can use `get_document` to check for `pending`, `completed`, or `failed`. The app link uses the existing `/document/:documentId` route. [Document processing](../libs/backend/documents/src/document-agent/document-agent-runner.ts) · [Web routes](../web/src/app/app.tsx)
-3. Make MCP submission safe to retry. Atomically claim the request in Firestore using the authenticated user and request ID, and store the input fingerprint and stable reservation, document, and job IDs. Extend the shared helpers to support those IDs and reuse the existing job ID as the Cloud Tasks task ID. A retry with the same payload returns the original submission or its current status. Reject a reused request ID with different input. Test concurrent retries and interrupted submissions at each step. [Credit reservations](../libs/backend/core/src/services/usage-limits-service.ts) · [Generation task queue](../libs/backend/generation/src/generation-task-queue.ts)
+| Upload purpose | Accepted file types | Maximum per file |
+| --- | --- | --- |
+| `screenshot` | PNG, JPEG, WebP | 10 MiB |
+| `prompt-attachment` | Plain text or Markdown in UTF-8 | 5 MiB, up to five attachments |
+| `slide-image` | PNG, JPEG, WebP, GIF | 5 MiB |
 
-## Claude Code setup
+## Client setup
 
 Use environment references for the endpoint and key. The deployed function URL is `https://asia-east1-<project-id>.cloudfunctions.net/mcp`. The emulator URL is `http://127.0.0.1:5001/<project-id>/asia-east1/mcp` and uses a key from the emulator's Firestore. Launch Claude Code with both variables set and verify the connection in `/mcp`. [Claude Code MCP configuration](https://code.claude.com/docs/en/mcp#environment-variable-expansion-in-mcpjson)
 
@@ -42,8 +49,6 @@ Use environment references for the endpoint and key. The deployed function URL i
 }
 ```
 
-## Implementation and release checks
+## Release verification
 
-1. Add the endpoint and read tools first. Verify tool discovery and calls from Claude Code against the Firebase emulator. Test missing, invalid, and revoked keys, access with two different users, nested directories, cursor pagination, and bounded content results.
-2. Add the shared document submit operation and `save_document`. Verify REST response compatibility, credit and rate-limit errors, one document per retried request, settlement or refund on job completion or failure, and visibility in the chosen StudyForge directory.
-3. Run `functions:typecheck`, `functions:lint`, and `functions:build` through Nx. Check that the release plan recognizes the new `mcp` export and accounts for the shared REST change. Verify the function identity can enqueue the existing generation task, then use the Firebase CI release workflow and repeat a browse, read, and save smoke test against the deployed endpoint. [Release workflow](../scripts/release/README.md)
+Run the Functions typecheck, lint, and build through Nx. In the Firebase emulators, verify tool discovery, library writes and reads, rejected cross-account access, revoked keys, upload validation, and repeated generation submissions. Review the Firebase CI release plan for the MCP endpoint, generation worker, and cleanup schedule. After deployment, verify discovery and a queued document in Codex, Cursor, and Claude Code. [Release workflow](../scripts/release/README.md)
