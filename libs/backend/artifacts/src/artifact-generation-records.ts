@@ -64,10 +64,9 @@ export interface PendingQuizParams {
   documentColors?: string[];
 }
 
-export async function createPendingQuiz(params: PendingQuizParams): Promise<string> {
-  const ref = FirestorePaths.quizzes(params.userId).doc();
-  await ref.set({
-    id: ref.id,
+export function buildPendingQuiz(id: string, params: PendingQuizParams) {
+  return {
+    id,
     userId: params.userId,
     documentId: params.documentId,
     ...(params.documentIds ? { documentIds: params.documentIds } : {}),
@@ -81,7 +80,14 @@ export async function createPendingQuiz(params: PendingQuizParams): Promise<stri
     generationStatus: 'pending' as GenerationStatus,
     createdAt: FieldValue.serverTimestamp(),
     updatedAt: FieldValue.serverTimestamp(),
-  });
+  };
+}
+
+export async function createPendingQuiz(
+  params: PendingQuizParams,
+): Promise<string> {
+  const ref = FirestorePaths.quizzes(params.userId).doc();
+  await ref.set(buildPendingQuiz(ref.id, params));
   logger.info('Pending quiz created', { quizId: ref.id, userId: params.userId });
   await syncIndexSafely('createPendingQuiz', () =>
     syncArtifactDirectoryIndex(params.userId, 'quiz', ref.id),
@@ -157,10 +163,12 @@ export interface PendingFlashcardSetParams {
   documentColors?: string[];
 }
 
-export async function createPendingFlashcardSet(params: PendingFlashcardSetParams): Promise<string> {
-  const ref = FirestorePaths.flashcardSets(params.userId).doc();
-  await ref.set({
-    id: ref.id,
+export function buildPendingFlashcardSet(
+  id: string,
+  params: PendingFlashcardSetParams,
+) {
+  return {
+    id,
     userId: params.userId,
     documentId: params.documentId,
     ...(params.documentIds ? { documentIds: params.documentIds } : {}),
@@ -175,7 +183,14 @@ export async function createPendingFlashcardSet(params: PendingFlashcardSetParam
     generationStatus: 'pending' as GenerationStatus,
     createdAt: FieldValue.serverTimestamp(),
     updatedAt: FieldValue.serverTimestamp(),
-  });
+  };
+}
+
+export async function createPendingFlashcardSet(
+  params: PendingFlashcardSetParams,
+): Promise<string> {
+  const ref = FirestorePaths.flashcardSets(params.userId).doc();
+  await ref.set(buildPendingFlashcardSet(ref.id, params));
   logger.info('Pending flashcard set created', { flashcardSetId: ref.id, userId: params.userId });
   await syncIndexSafely('createPendingFlashcardSet', () =>
     syncArtifactDirectoryIndex(params.userId, 'flashcard', ref.id),
@@ -279,10 +294,12 @@ export interface PendingSlideDeckParams {
   documentColors?: string[];
 }
 
-export async function createPendingSlideDeck(params: PendingSlideDeckParams): Promise<string> {
-  const ref = FirestorePaths.slideDecks(params.userId).doc();
-  await ref.set({
-    id: ref.id,
+export function buildPendingSlideDeck(
+  id: string,
+  params: PendingSlideDeckParams,
+) {
+  return {
+    id,
     userId: params.userId,
     documentId: params.documentId,
     ...(params.documentIds ? { documentIds: params.documentIds } : {}),
@@ -296,7 +313,14 @@ export async function createPendingSlideDeck(params: PendingSlideDeckParams): Pr
     generationStatus: 'pending' as GenerationStatus,
     createdAt: FieldValue.serverTimestamp(),
     updatedAt: FieldValue.serverTimestamp(),
-  });
+  };
+}
+
+export async function createPendingSlideDeck(
+  params: PendingSlideDeckParams,
+): Promise<string> {
+  const ref = FirestorePaths.slideDecks(params.userId).doc();
+  await ref.set(buildPendingSlideDeck(ref.id, params));
   logger.info('Pending slide deck created', { slideDeckId: ref.id, userId: params.userId });
   await syncIndexSafely('createPendingSlideDeck', () =>
     syncArtifactDirectoryIndex(params.userId, 'slideDeck', ref.id),
@@ -370,10 +394,12 @@ export interface PendingDiagramQuizParams {
   documentColors?: string[];
 }
 
-export async function createPendingDiagramQuiz(params: PendingDiagramQuizParams): Promise<string> {
-  const ref = FirestorePaths.diagramQuizzes(params.userId).doc();
-  await ref.set({
-    id: ref.id,
+export function buildPendingDiagramQuiz(
+  id: string,
+  params: PendingDiagramQuizParams,
+) {
+  return {
+    id,
     userId: params.userId,
     documentId: params.documentId,
     ...(params.documentIds ? { documentIds: params.documentIds } : {}),
@@ -387,7 +413,14 @@ export async function createPendingDiagramQuiz(params: PendingDiagramQuizParams)
     generationStatus: 'pending' as GenerationStatus,
     createdAt: FieldValue.serverTimestamp(),
     updatedAt: FieldValue.serverTimestamp(),
-  });
+  };
+}
+
+export async function createPendingDiagramQuiz(
+  params: PendingDiagramQuizParams,
+): Promise<string> {
+  const ref = FirestorePaths.diagramQuizzes(params.userId).doc();
+  await ref.set(buildPendingDiagramQuiz(ref.id, params));
   logger.info('Pending diagram quiz created', { diagramQuizId: ref.id, userId: params.userId });
   await syncIndexSafely('createPendingDiagramQuiz', () =>
     syncArtifactDirectoryIndex(params.userId, 'diagramQuiz', ref.id),
@@ -475,10 +508,12 @@ export interface PendingSequenceQuizParams {
   documentColors?: string[];
 }
 
-export async function createPendingSequenceQuiz(params: PendingSequenceQuizParams): Promise<string> {
-  const ref = FirestorePaths.sequenceQuizzes(params.userId).doc();
-  await ref.set({
-    id: ref.id,
+export function buildPendingSequenceQuiz(
+  id: string,
+  params: PendingSequenceQuizParams,
+) {
+  return {
+    id,
     userId: params.userId,
     documentId: params.documentId,
     ...(params.documentIds ? { documentIds: params.documentIds } : {}),
@@ -492,7 +527,14 @@ export async function createPendingSequenceQuiz(params: PendingSequenceQuizParam
     generationStatus: 'pending' as GenerationStatus,
     createdAt: FieldValue.serverTimestamp(),
     updatedAt: FieldValue.serverTimestamp(),
-  });
+  };
+}
+
+export async function createPendingSequenceQuiz(
+  params: PendingSequenceQuizParams,
+): Promise<string> {
+  const ref = FirestorePaths.sequenceQuizzes(params.userId).doc();
+  await ref.set(buildPendingSequenceQuiz(ref.id, params));
   logger.info('Pending sequence quiz created', { sequenceQuizId: ref.id, userId: params.userId });
   await syncIndexSafely('createPendingSequenceQuiz', () =>
     syncArtifactDirectoryIndex(params.userId, 'sequenceQuiz', ref.id),

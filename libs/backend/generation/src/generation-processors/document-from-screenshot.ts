@@ -2,6 +2,7 @@ import { logger } from 'firebase-functions/v2';
 import type { IDocumentAgentJobPayload, IDocumentFromScreenshotJobPayload } from '@shared-types';
 import { FirestorePaths } from '@study-forge/backend-core/lib/firestore-paths';
 import { runScreenshotDocumentGeneration } from '@study-forge/backend-documents/direct-document-generation';
+import { readGenerationUpload } from '../mcp-generation-uploads';
 import { GenerationJob } from '../generation-jobs';
 import { GenerationJobPayloadStorage } from '../generation-job-payload-storage';
 
@@ -28,7 +29,8 @@ export class DocumentFromScreenshotGenerationProcessor {
     }
 
     const data = await GenerationJobPayloadStorage.readJson<
-      IDocumentFromScreenshotJobPayload & IDocumentAgentJobPayload
+      IDocumentFromScreenshotJobPayload &
+        IDocumentAgentJobPayload & { screenshotUploadId?: string }
     >(job.payloadStoragePath);
 
     const payload: IDocumentAgentJobPayload =
@@ -52,6 +54,15 @@ export class DocumentFromScreenshotGenerationProcessor {
       jobId: job.id,
       documentId: job.recordId,
     });
+
+    if (data.screenshotUploadId) {
+      const { buffer, contentType } = await readGenerationUpload(
+        job.userId,
+        job.id,
+        data.screenshotUploadId,
+      );
+      payload.imageBase64 = `data:${contentType};base64,${buffer.toString('base64')}`;
+    }
 
     await runScreenshotDocumentGeneration(job, payload);
 

@@ -5,18 +5,25 @@ import type { GenerateSlideDeckRequest, Slide } from '@shared-types';
 import { RuleApplicability } from '@shared-types';
 import { DocumentCrudService } from '@study-forge/backend-documents/document-crud';
 import { completePendingSlideDeck } from '@study-forge/backend-artifacts/artifact-generation-records';
+import { trackMcpSlideImageReservation } from '../mcp-slide-image-settlement';
+import { readGenerationUpload } from '../mcp-generation-uploads';
+import { FirestorePaths } from '@study-forge/backend-core/lib/firestore-paths';
 import { GenerationJob } from '../generation-jobs';
 import { GenerationJobPayloadStorage } from '../generation-job-payload-storage';
-import { LlmGenerationService, resolveSlideDeckGenerationAudit } from '@study-forge/backend-llm/llm';
+import {
+  LlmGenerationService,
+  resolveSlideDeckGenerationAudit,
+  resolveTextGenerationAudit,
+} from '@study-forge/backend-llm/llm';
 import { SlideDeckPromptBuilder } from '@study-forge/backend-llm/llm/prompt-builder';
 import { isRuleResolutionMode, resolveEffectiveRules } from '@study-forge/backend-directories/rule-resolution';
 import {
   adjustUserStorageUsage,
   releaseUserStorageReservation,
   reserveUserStorageBytes,
+  reserveUsageCredits,
   settleUserStorageReservation,
 } from '@study-forge/backend-core/services/usage-limits-service';
-import { UsageLimitError } from '@study-forge/backend-core/services/usage-limit-error';
 
 const redactId = (id: string): string =>
   createHash('sha256').update(id).digest('hex').slice(0, 8);
@@ -49,9 +56,9 @@ export class SlideDeckGenerationProcessor {
       throw new Error(`Pending slide deck ${job.recordId} is already failed`);
     }
 
-    const requestData = await GenerationJobPayloadStorage.readJson<GenerateSlideDeckRequest>(
-      job.payloadStoragePath
-    );
+    const requestData = await GenerationJobPayloadStorage.readJson<
+      GenerateSlideDeckRequest & { imageUploadIds?: string[] }
+    >(job.payloadStoragePath);
 
     const documentIds = requestData.documentIds;
     const uploadedPaths: string[] = [];
@@ -102,6 +109,21 @@ export class SlideDeckGenerationProcessor {
         injectedRules
       );
 
+      const imageUploadIds = requestData.imageUploadIds;
+      if (imageUploadIds && slideOutline.length !== imageUploadIds.length) {
+        throw new Error(
+          `Generated ${slideOutline.length} slides, but received ${imageUploadIds.length} images. Submit one image per slide.`,
+        );
+      }
+
+      if (
+        job.externalSubmission &&
+        !imageUploadIds &&
+        slideOutline.length > 0
+      ) {
+        await reserveGeneratedSlideImages(job, slideOutline.length);
+      }
+
       const CONCURRENCY = 3;
       const slides: Slide[] = slideOutline.map((outline) => ({
         id: admin.firestore().collection('tmp').doc().id,
@@ -113,69 +135,59 @@ export class SlideDeckGenerationProcessor {
       for (let batch = 0; batch < slides.length; batch += CONCURRENCY) {
         const chunk = slides.slice(batch, batch + CONCURRENCY);
 
-        await Promise.all(chunk.map(async (slide, ci) => {
-          const i = batch + ci;
-          // Per-image rate limiting is intentionally skipped here: the deck-level
-          // rate limit (slideDeckText, enforced at callable entry) already gates
-          // user-initiated requests. A per-image cooldown would make batched
-          // generation of 6-7 slides impossible within a single job.
-          const brief = await LlmGenerationService.generateSlideImageBrief(
-            job.userId,
-            slide.title,
-            slide.content,
-            injectedRules
-          );
+        const results = await Promise.allSettled(
+          chunk.map(async (slide, ci) => {
+            const i = batch + ci;
+            const image = imageUploadIds
+              ? await readGenerationUpload(
+                  job.userId,
+                  job.id,
+                  imageUploadIds[i],
+                )
+              : await generateSlideImage(job.userId, slide, injectedRules);
+            if (image) {
+              const { buffer: imageBuffer, contentType } = image;
+              const reservedBytes = imageBuffer.length;
+              await reserveUserStorageBytes(job.userId, reservedBytes);
 
-          let imageBase64: string | null = null;
-              if (brief) {
-                const imagePrompt = SlideDeckPromptBuilder.buildSlideImageFromBriefPrompt(brief);
-            imageBase64 = await LlmGenerationService.generateSlideImageFromPrompt(job.userId, imagePrompt);
-          }
-          if (!imageBase64) {
-            imageBase64 = await LlmGenerationService.generateSlideImage(
-              job.userId,
-              slide.title,
-              slide.content,
-              injectedRules
-            );
-          }
-
-          if (imageBase64) {
-            const imageBuffer = Buffer.from(imageBase64, 'base64');
-            const reservedBytes = imageBuffer.length;
-            await reserveUserStorageBytes(job.userId, reservedBytes);
-
-            const storagePath = `users/${job.userId}/slideDecks/${slide.id}/slide-${i}.png`;
-            const downloadToken = randomUUID();
-            const file = admin.storage().bucket().file(storagePath);
-            try {
-              await file.save(imageBuffer, {
-                metadata: {
-                  contentType: 'image/png',
-                  metadata: { firebaseStorageDownloadTokens: downloadToken },
-                },
-                resumable: false,
-              });
-              uploadedPaths.push(storagePath);
-              const [fileMetadata] = await file.getMetadata();
-              const storedBytes = parseInt(String(fileMetadata.size || imageBuffer.length), 10);
-              await settleUserStorageReservation({
-                userId: job.userId,
-                reservedBytes,
-                actualBytes: storedBytes,
-              });
-              slide.imageStoragePath = storagePath;
-              slide.imageDownloadToken = downloadToken;
-              uploadedBytesByPath.set(storagePath, storedBytes);
-            } catch (error) {
-              await releaseUserStorageReservation({
-                userId: job.userId,
-                reservedBytes,
-              }).catch(() => undefined);
-              throw error;
+              const extension = contentType.split('/')[1];
+              const storagePath = `users/${job.userId}/slideDecks/${slide.id}/slide-${i}.${extension}`;
+              const downloadToken = randomUUID();
+              const file = admin.storage().bucket().file(storagePath);
+              try {
+                await file.save(imageBuffer, {
+                  metadata: {
+                    contentType,
+                    metadata: { firebaseStorageDownloadTokens: downloadToken },
+                  },
+                  resumable: false,
+                });
+                uploadedPaths.push(storagePath);
+                const [fileMetadata] = await file.getMetadata();
+                const storedBytes = parseInt(
+                  String(fileMetadata.size || imageBuffer.length),
+                  10,
+                );
+                await settleUserStorageReservation({
+                  userId: job.userId,
+                  reservedBytes,
+                  actualBytes: storedBytes,
+                });
+                slide.imageStoragePath = storagePath;
+                slide.imageDownloadToken = downloadToken;
+                uploadedBytesByPath.set(storagePath, storedBytes);
+              } catch (error) {
+                await releaseUserStorageReservation({
+                  userId: job.userId,
+                  reservedBytes,
+                }).catch(() => undefined);
+                throw error;
+              }
             }
-          }
-        }));
+          }),
+        );
+        const failure = results.find((result) => result.status === 'rejected');
+        if (failure) throw failure.reason;
       }
 
       const finalTitle = requestData.title?.trim()
@@ -183,7 +195,9 @@ export class SlideDeckGenerationProcessor {
           ? `Slides for "${documentDataList[0].title}"`
           : `Slides for "${documentDataList[0].title}" + ${documentIds.length - 1} more`);
 
-      const { generationModel, generationModelUsage } = await resolveSlideDeckGenerationAudit(job.userId);
+      const { generationModel, generationModelUsage } = imageUploadIds
+        ? await resolveTextGenerationAudit(job.userId, 'slideDeckText')
+        : await resolveSlideDeckGenerationAudit(job.userId);
 
       await completePendingSlideDeck(job.userId, job.recordId, {
         title: finalTitle,
@@ -220,10 +234,76 @@ export class SlideDeckGenerationProcessor {
           }),
         );
       }
-      if (error instanceof UsageLimitError) {
-        throw error;
-      }
       throw error;
     }
   }
+}
+
+async function generateSlideImage(
+  userId: string,
+  slide: Slide,
+  rules: string | undefined,
+) {
+  // The deck-level throttle gates this job, including batched image generation.
+  const brief = await LlmGenerationService.generateSlideImageBrief(
+    userId,
+    slide.title,
+    slide.content,
+    rules,
+  );
+  let imageBase64 = brief
+    ? await LlmGenerationService.generateSlideImageFromPrompt(
+        userId,
+        SlideDeckPromptBuilder.buildSlideImageFromBriefPrompt(brief),
+      )
+    : null;
+  if (!imageBase64) {
+    imageBase64 = await LlmGenerationService.generateSlideImage(
+      userId,
+      slide.title,
+      slide.content,
+      rules,
+    );
+  }
+  return imageBase64
+    ? { buffer: Buffer.from(imageBase64, 'base64'), contentType: 'image/png' }
+    : null;
+}
+
+async function reserveGeneratedSlideImages(
+  job: GenerationJob,
+  slideCount: number,
+): Promise<void> {
+  const jobRef = FirestorePaths.generationJob(job.userId, job.id);
+  const current = await jobRef.get();
+  if (current.get('slideImageUsageReservationId')) {
+    if (current.get('reservedSlideImageCount') !== slideCount) {
+      throw new Error(
+        'The retried slide outline has a different number of slides. Submit a new generation request.',
+      );
+    }
+    return;
+  }
+
+  await reserveUsageCredits({
+    userId: job.userId,
+    generationKind: 'slideDeckImage',
+    quantity: slideCount,
+    onReserve: async (transaction, reservationId) => {
+      const snapshot = await transaction.get(jobRef);
+      if (
+        snapshot.get('status') !== 'processing' ||
+        snapshot.get('slideImageUsageReservationId')
+      ) {
+        throw new Error(
+          'The generation job can no longer reserve credits for slide images.',
+        );
+      }
+      transaction.update(jobRef, {
+        slideImageUsageReservationId: reservationId,
+        reservedSlideImageCount: slideCount,
+      });
+      trackMcpSlideImageReservation(transaction, job, reservationId);
+    },
+  });
 }

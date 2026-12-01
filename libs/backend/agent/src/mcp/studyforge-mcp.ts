@@ -1,121 +1,27 @@
-import { logger } from 'firebase-functions/v2';
 import { HttpsError } from 'firebase-functions/v2/https';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 export { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod/v4';
-import { DocumentSourceType, type DocumentEnhanced } from '@shared-types';
+import { DocumentSourceType, DocumentStatus } from '@shared-types';
 import type { ExternalAuthResult } from '@study-forge/backend-core/lib/api-key-auth';
-import { CursorPaginationError } from '@study-forge/backend-core/lib/cursor-pagination';
-import { RateLimitError } from '@study-forge/backend-core/services/api-rate-limit';
-import { UsageLimitError } from '@study-forge/backend-core/services/usage-limit-error';
 import { directoryService } from '@study-forge/backend-directories/directory';
-import {
-  DocumentCrudService,
-  DocumentNotFoundError,
-} from '@study-forge/backend-documents/document-crud';
+import { DocumentCrudService } from '@study-forge/backend-documents/document-crud';
 import { DocumentService } from '@study-forge/backend-documents/document-storage';
-import { submitExternalDocument } from './external-document-submission';
+import {
+  assertDirectoryExists,
+  mcpId as documentId,
+  readOnly,
+  runTool,
+} from './mcp-tool-result';
+import { documentSummary, registerMcpLibraryTools } from './mcp-library-tools';
+import { registerMcpGenerationTools } from './mcp-generation-tools';
+import { registerMcpKnowledgeTools } from './mcp-knowledge-tools';
+import { submitExternalDocument } from '@study-forge/backend-generation/external-document-submission';
 
 const MAX_NOTES_LENGTH = 250_000;
 const MAX_DOCUMENT_RESULT_LENGTH = 20_000;
-const documentId = z
-  .string()
-  .min(1)
-  .max(1500)
-  .regex(/^(?!\.{1,2}$)[^/]+$/u);
-const readOnly = { readOnlyHint: true, openWorldHint: false };
-
-function documentSummary(document: DocumentEnhanced) {
-  const projectId =
-    process.env.GCLOUD_PROJECT ?? process.env.GOOGLE_CLOUD_PROJECT;
-  const appOrigin =
-    process.env.FUNCTIONS_EMULATOR === 'true'
-      ? 'http://localhost:4200'
-      : `https://${projectId}.web.app`;
-  return {
-    documentId: document.id,
-    title: document.title,
-    directoryId: document.directoryId,
-    generationStatus: document.generationStatus ?? 'completed',
-    url: `${appOrigin}/document/${encodeURIComponent(document.id)}`,
-  };
-}
-
-function result(
-  data: Record<string, unknown>,
-  isError = false,
-): CallToolResult {
-  return {
-    structuredContent: data,
-    content: [{ type: 'text', text: JSON.stringify(data) }],
-    ...(isError ? { isError: true } : {}),
-  };
-}
-
-async function runTool(
-  tool: string,
-  run: () => Promise<Record<string, unknown>>,
-): Promise<CallToolResult> {
-  try {
-    return result(await run());
-  } catch (error) {
-    if (error instanceof RateLimitError) {
-      return result(
-        {
-          code: 'RATE_LIMITED',
-          message: error.message,
-          retryAfterSeconds: error.retryAfterSeconds,
-        },
-        true,
-      );
-    }
-    if (error instanceof UsageLimitError) {
-      return result(
-        { code: error.code, message: error.message, details: error.details },
-        true,
-      );
-    }
-    if (error instanceof DocumentNotFoundError) {
-      return result(
-        { code: 'not-found', message: 'Document not found.' },
-        true,
-      );
-    }
-    if (error instanceof CursorPaginationError) {
-      return result({ code: 'invalid-argument', message: error.message }, true);
-    }
-    if (error instanceof HttpsError) {
-      return result({ code: error.code, message: error.message }, true);
-    }
-    logger.error('StudyForge MCP tool failed', { tool });
-    return result(
-      {
-        code: 'internal',
-        message:
-          'StudyForge could not complete the request. Retry with the same inputs.',
-      },
-      true,
-    );
-  }
-}
-
-async function assertDirectoryExists(
-  userId: string,
-  directoryId: string | undefined,
-): Promise<void> {
-  if (
-    directoryId &&
-    !(await directoryService.getDirectory(userId, directoryId))
-  ) {
-    throw new HttpsError('not-found', 'Directory not found.');
-  }
-}
-
-export function createMcpServer({
-  userId,
-  limiterKey,
-}: ExternalAuthResult): McpServer {
+export function createMcpServer(auth: ExternalAuthResult): McpServer {
+  const { userId, limiterKey } = auth;
   const server = new McpServer({ name: 'studyforge', version: '1.0.0' });
 
   server.registerTool(
@@ -123,11 +29,22 @@ export function createMcpServer({
     {
       description:
         'Find directories in your StudyForge library. Omit parentId for top-level directories.',
-      inputSchema: { parentId: documentId.optional() },
+      inputSchema: {
+        parentId: documentId.optional(),
+        tree: z.boolean().optional(),
+      },
       annotations: readOnly,
     },
-    ({ parentId }) =>
+    ({ parentId, tree }) =>
       runTool('list_directories', async () => {
+        if (tree) {
+          if (parentId)
+            throw new HttpsError(
+              'invalid-argument',
+              'Omit parentId when requesting the full directory tree.',
+            );
+          return { ...(await directoryService.getDirectoryTree(userId)) };
+        }
         await assertDirectoryExists(userId, parentId);
         const directories = await directoryService.listChildDirectories(
           userId,
@@ -151,17 +68,17 @@ export function createMcpServer({
         directoryId: documentId.optional(),
         cursor: z.string().min(1).max(8192).optional(),
         limit: z.number().int().min(1).max(100).default(20),
+        sourceType: z.enum(DocumentSourceType).optional(),
+        status: z.enum(DocumentStatus).optional(),
+        sortBy: z.enum(['createdAt', 'updatedAt', 'title']).optional(),
+        sortOrder: z.enum(['asc', 'desc']).optional(),
       },
       annotations: readOnly,
     },
-    ({ directoryId, cursor, limit }) =>
+    (input) =>
       runTool('list_documents', async () => {
-        await assertDirectoryExists(userId, directoryId);
-        const page = await DocumentCrudService.listDocuments(userId, {
-          directoryId,
-          cursor,
-          limit,
-        });
+        await assertDirectoryExists(userId, input.directoryId);
+        const page = await DocumentCrudService.listDocuments(userId, input);
         return {
           documents: page.documents.map(documentSummary),
           total: page.total,
@@ -180,19 +97,29 @@ export function createMcpServer({
       annotations: readOnly,
     },
     (input) =>
-      runTool('get_document', async () =>
-        documentSummary(
-          await DocumentCrudService.getDocument(userId, input.documentId),
-        ),
-      ),
+      runTool('get_document', async () => {
+        const doc = await DocumentCrudService.getDocument(
+          userId,
+          input.documentId,
+        );
+        return {
+          ...documentSummary(doc),
+          wordCount: doc.wordCount,
+          sourceUrl: doc.sourceUrl,
+          contentFormat: doc.contentFormat,
+          appliedRuleIds: doc.appliedRuleIds,
+          createdAt: doc.createdAt,
+          updatedAt: doc.updatedAt,
+        };
+      }),
   );
 
   server.registerTool(
     'get_document_content',
     {
       description:
-        'Read the study material from a completed StudyForge document. The result reports whether the body was truncated.',
-      inputSchema: { documentId },
+        'Read up to 20,000 characters of a completed StudyForge document. Pass nextOffset to continue.',
+      inputSchema: { documentId, offset: z.number().int().min(0).default(0) },
       annotations: readOnly,
     },
     (input) =>
@@ -209,14 +136,17 @@ export function createMcpServer({
           userId,
           document.id,
           {
+            storagePath: document.storagePath || undefined,
             contentFormat: document.contentFormat,
           },
         );
+        const end = input.offset + MAX_DOCUMENT_RESULT_LENGTH;
         return {
           ...summary,
-          content: stored.content.slice(0, MAX_DOCUMENT_RESULT_LENGTH),
+          content: stored.content.slice(input.offset, end),
           contentFormat: stored.contentFormat,
-          truncated: stored.content.length > MAX_DOCUMENT_RESULT_LENGTH,
+          truncated: stored.content.length > end,
+          nextOffset: stored.content.length > end ? end : null,
         };
       }),
   );
@@ -234,6 +164,11 @@ export function createMcpServer({
           .refine((content) => content.trim().length > 0),
         directoryId: documentId,
         requestId: z.string().trim().min(1).max(128),
+        sourceType: z
+          .enum(DocumentSourceType)
+          .default(DocumentSourceType.GENERATED),
+        description: z.string().max(10000).optional(),
+        tags: z.array(z.string().trim().min(1).max(100)).max(100).optional(),
       },
       annotations: {
         readOnlyHint: false,
@@ -242,17 +177,12 @@ export function createMcpServer({
         openWorldHint: false,
       },
     },
-    ({ title, content, directoryId, requestId }) =>
+    ({ requestId, ...input }) =>
       runTool('save_document', async () => {
         const saved = await submitExternalDocument(
           userId,
           limiterKey,
-          {
-            title,
-            content,
-            directoryId,
-            sourceType: DocumentSourceType.GENERATED,
-          },
+          input,
           requestId,
         );
         return documentSummary(
@@ -261,5 +191,8 @@ export function createMcpServer({
       }),
   );
 
+  registerMcpLibraryTools(server, userId);
+  registerMcpGenerationTools(server, auth);
+  registerMcpKnowledgeTools(server, auth);
   return server;
 }
