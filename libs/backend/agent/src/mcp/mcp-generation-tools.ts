@@ -10,6 +10,7 @@ import type { ExternalAuthResult } from '@study-forge/backend-core/lib/api-key-a
 import {
   buildPendingDiagramQuiz,
   buildPendingFlashcardSet,
+  buildPendingMatchQuiz,
   buildPendingQuiz,
   buildPendingSequenceQuiz,
   buildPendingSlideDeck,
@@ -85,6 +86,14 @@ const artifacts = {
     indexKind: 'sequenceQuiz',
     label: 'Sequence quiz',
     build: buildPendingSequenceQuiz,
+  },
+  generate_match_quiz: {
+    creditKind: 'matchQuiz',
+    kind: 'matchQuiz',
+    recordKind: 'matchQuiz',
+    indexKind: 'matchQuiz',
+    label: 'Match quiz',
+    build: buildPendingMatchQuiz,
   },
   generate_flashcards: {
     creditKind: 'flashcards',
@@ -302,6 +311,7 @@ export function registerMcpGenerationTools(
               await DocumentCrudService.loadDocumentsWithContentForGeneration(
                 userId,
                 documentIds,
+                { requireCompleted: true },
               );
             const first = documents[0].doc;
             const directoryId = request.directoryId ?? first.directoryId;
@@ -318,7 +328,8 @@ export function registerMcpGenerationTools(
             if (
               config.recordKind === 'quiz' ||
               config.recordKind === 'diagramQuiz' ||
-              config.recordKind === 'sequenceQuiz'
+              config.recordKind === 'sequenceQuiz' ||
+              config.recordKind === 'matchQuiz'
             ) {
               const content = documents
                 .map((document) => document.content)
@@ -353,6 +364,9 @@ export function registerMcpGenerationTools(
               ruleResolutionMode,
               quizName: request.title,
               sequenceQuizName: request.title,
+              ...(config.recordKind === 'matchQuiz'
+                ? { matchQuizName: request.title }
+                : {}),
               artifactKind,
               artifactPayload:
                 artifactKind === 'flashcards'

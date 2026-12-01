@@ -21,6 +21,7 @@ vi.mock('@study-forge/backend-documents/document-crud', () => ({
   DocumentCrudService: {
     getDocument: vi.fn(),
     getDocumentWithContent: vi.fn(),
+    loadDocumentsWithContentForGeneration: vi.fn(),
     createDocument: vi.fn(),
     createPendingDocument: vi.fn(),
     failPendingDocument: vi.fn(),
@@ -46,6 +47,8 @@ vi.mock('@study-forge/backend-generation/generation-enqueue', () => ({
 
 vi.mock('@study-forge/backend-generation/generation-limits', () => ({
   enforceCallableGenerationLimits: vi.fn(),
+  enforceCallableSlideDeckGenerationLimits: vi.fn(),
+  refundSlideDeckGenerationReservationsSafe: vi.fn(),
   refundUsageReservationSafe: vi.fn(),
 }));
 
@@ -54,6 +57,14 @@ vi.mock('@study-forge/backend-artifacts/artifact-generation-records', () => ({
   failPendingQuiz: vi.fn(),
   createPendingFlashcardSet: vi.fn(),
   failPendingFlashcardSet: vi.fn(),
+  createPendingDiagramQuiz: vi.fn(),
+  createPendingSequenceQuiz: vi.fn(),
+  createPendingMatchQuiz: vi.fn(),
+  createPendingSlideDeck: vi.fn(),
+  failPendingDiagramQuiz: vi.fn(),
+  failPendingSequenceQuiz: vi.fn(),
+  failPendingMatchQuiz: vi.fn(),
+  failPendingSlideDeck: vi.fn(),
 }));
 
 vi.mock(
@@ -122,6 +133,8 @@ import { DocumentCrudService } from '@study-forge/backend-documents/document-cru
 import { enqueueGenerationJob } from '@study-forge/backend-generation/generation-enqueue';
 import {
   enforceCallableGenerationLimits,
+  enforceCallableSlideDeckGenerationLimits,
+  refundSlideDeckGenerationReservationsSafe,
   refundUsageReservationSafe,
 } from '@study-forge/backend-generation/generation-limits';
 import type { IUsageReservation } from '@study-forge/backend-core/services/usage-limits-service';
@@ -130,6 +143,11 @@ import {
   failPendingQuiz,
   createPendingFlashcardSet,
   failPendingFlashcardSet,
+  createPendingDiagramQuiz,
+  createPendingSequenceQuiz,
+  createPendingMatchQuiz,
+  createPendingSlideDeck,
+  failPendingSlideDeck,
 } from '@study-forge/backend-artifacts/artifact-generation-records';
 import { GenerationJobPayloadStorage } from '@study-forge/backend-generation/generation-job-payload-storage';
 import { GenerationJobsService } from '@study-forge/backend-generation/generation-jobs';
@@ -148,6 +166,7 @@ import {
   type AgentToolRuntimeContext,
 } from './create-agent-tools';
 import { AgentRequestAbortedError } from '../runner/agent-request-abort';
+import { emptyGenerationPlanCounts } from '../runner/agent-generation-plan';
 import { HttpsError } from 'firebase-functions/v2/https';
 import {
   claimStarterCourseDocument,
@@ -171,11 +190,7 @@ function createContext(
     proposedDeletes: [],
     referencedItems: [],
     seenItems: new Map(),
-    generationBatchCounts: {
-      documents: 0,
-      quizzes: 0,
-      flashcardSets: 0,
-    },
+    generationBatchCounts: emptyGenerationPlanCounts(),
     ...overrides,
   };
 }
@@ -1393,7 +1408,7 @@ describe('seedRuntimeContextFromTurn', () => {
       proposedDeletes: [],
       referencedItems: [],
       seenItems: new Map(),
-      generationBatchCounts: { documents: 0, quizzes: 0, flashcardSets: 0 },
+      generationBatchCounts: emptyGenerationPlanCounts(),
     };
 
     seedRuntimeContextFromTurn(context, {
@@ -1401,6 +1416,8 @@ describe('seedRuntimeContextFromTurn', () => {
         { kind: 'create_document', summary: 'Doc A', entityId: 'doc-a' },
         { kind: 'create_document', summary: 'Doc B', entityId: 'doc-b' },
         { kind: 'generate_quiz', summary: 'Quiz', entityId: 'quiz-1' },
+        { kind: 'generate_match_quiz', summary: 'Match quiz', entityId: 'match-1' },
+        { kind: 'generate_slide_deck', summary: 'Slide deck', entityId: 'deck-1' },
         { kind: 'create_directory', summary: 'Folder', entityId: 'dir-1' },
       ],
       proposedDeletes: [
@@ -1413,16 +1430,223 @@ describe('seedRuntimeContextFromTurn', () => {
     });
 
     expect(context.generationBatchCounts).toEqual({
+      ...emptyGenerationPlanCounts(),
       documents: 2,
       quizzes: 1,
-      flashcardSets: 0,
+      matchQuizzes: 1,
+      slideDecks: 1,
     });
-    expect(context.executedActions).toHaveLength(4);
+    expect(context.executedActions).toHaveLength(6);
     expect(context.proposedDeletes).toHaveLength(1);
     expect(context.referencedItems).toEqual([
       { itemType: 'document', id: 'doc-a', title: 'Doc A' },
     ]);
     expect(context.seenItems.has('document:doc-a')).toBe(true);
+  });
+});
+
+describe('workspace artifact generation tools', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(
+      DocumentCrudService.loadDocumentsWithContentForGeneration,
+    ).mockResolvedValue([
+      { doc: createTestDocument(), content: 'learning '.repeat(55) },
+    ]);
+    vi.mocked(enforceCallableGenerationLimits).mockResolvedValue(
+      createTestUsageReservation(),
+    );
+    vi.mocked(enforceCallableSlideDeckGenerationLimits).mockResolvedValue({
+      usageReservation: createTestUsageReservation({
+        generationKind: 'slideDeckText',
+        credits: 30,
+      }),
+      dailySlideDeckReservation: {
+        id: 'daily-slot',
+        userId: 'user-1',
+        dayKey: '2026-08-26',
+        status: 'pending',
+        createdAt: '2026-08-26T00:00:00.000Z',
+      },
+    });
+    vi.mocked(enqueueGenerationJob).mockResolvedValue('job-1');
+  });
+
+  it.each([
+    {
+      tool: 'generate_diagram_quiz',
+      itemType: 'diagramQuiz',
+      jobKind: 'artifactAgent',
+      createPending: createPendingDiagramQuiz,
+      payload: {
+        artifactKind: 'diagramQuiz',
+        recordId: 'artifact-1',
+        artifactPayload: { diagramQuizName: 'Review' },
+      },
+    },
+    {
+      tool: 'generate_sequence_quiz',
+      itemType: 'sequenceQuiz',
+      jobKind: 'sequenceQuiz',
+      createPending: createPendingSequenceQuiz,
+      payload: { sequenceQuizName: 'Review' },
+    },
+    {
+      tool: 'generate_match_quiz',
+      itemType: 'matchQuiz',
+      jobKind: 'matchQuiz',
+      createPending: createPendingMatchQuiz,
+      payload: { matchQuizName: 'Review' },
+    },
+    {
+      tool: 'generate_slide_deck',
+      itemType: 'slideDeck',
+      jobKind: 'slideDeck',
+      createPending: createPendingSlideDeck,
+      payload: {},
+    },
+  ])(
+    'queues $tool with its existing job and presents the saved artifact',
+    async ({ tool, itemType, jobKind, createPending, payload }) => {
+      vi.mocked(createPending).mockResolvedValue('artifact-1');
+      const context = createContext();
+      const tools = createAgentToolDefinitions(context);
+      const result = await executeAgentTool(tools, tool, {
+        documentIds: ['doc-1'],
+        title: ' Review ',
+        additionalPrompt: 'Use real examples',
+      });
+
+      expect(
+        DocumentCrudService.loadDocumentsWithContentForGeneration,
+      ).toHaveBeenCalledWith('user-1', ['doc-1'], { requireCompleted: true });
+      expect(createPending).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userId: 'user-1',
+          documentId: 'doc-1',
+          directoryId: 'dir-1',
+          title: 'Review',
+        }),
+      );
+      if (itemType === 'slideDeck') {
+        expect(enforceCallableSlideDeckGenerationLimits).toHaveBeenCalledWith(
+          'user-1',
+        );
+        expect(enforceCallableGenerationLimits).not.toHaveBeenCalled();
+      } else {
+        expect(enforceCallableGenerationLimits).toHaveBeenCalledWith(
+          'user-1',
+          itemType,
+        );
+      }
+      expect(enqueueGenerationJob).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userId: 'user-1',
+          directoryId: 'dir-1',
+          recordId: 'artifact-1',
+          kind: jobKind,
+          usageReservationId: 'reservation-1',
+          dailySlideDeckReservationId:
+            itemType === 'slideDeck' ? 'daily-slot' : undefined,
+          payload: {
+            ...payload,
+            documentIds: ['doc-1'],
+            title: 'Review',
+            directoryId: 'dir-1',
+            additionalPrompt: 'Use real examples',
+            ruleResolutionMode: 'inherit-plus-explicit',
+          },
+        }),
+      );
+      expect(result).toMatchObject({
+        artifactId: 'artifact-1',
+        jobId: 'job-1',
+        itemType,
+        generationStatus: 'pending',
+      });
+      expect(context.executedActions).toEqual([
+        expect.objectContaining({
+          kind: tool,
+          entityId: 'artifact-1',
+          jobId: 'job-1',
+        }),
+      ]);
+      await executeAgentTool(tools, 'present_items', {
+        items: [{ itemType, id: 'artifact-1' }],
+      });
+      expect(context.referencedItems).toEqual([
+        { itemType, id: 'artifact-1', title: 'Review', directoryId: 'dir-1' },
+      ]);
+    },
+  );
+
+  it('rejects mixed directories and duplicate source IDs before reserving credits', async () => {
+    vi.mocked(
+      DocumentCrudService.loadDocumentsWithContentForGeneration,
+    ).mockResolvedValueOnce([
+      { doc: createTestDocument(), content: 'first' },
+      {
+        doc: createTestDocument({ id: 'doc-2', directoryId: 'dir-2' }),
+        content: 'second',
+      },
+    ]);
+    const tools = createAgentToolDefinitions(createContext());
+    await expect(
+      executeAgentTool(tools, 'generate_slide_deck', {
+        documentIds: ['doc-1', 'doc-2'],
+      }),
+    ).rejects.toThrow(/same directory/);
+    await expect(
+      executeAgentTool(tools, 'generate_match_quiz', {
+        documentIds: ['doc-1', 'doc-1'],
+      }),
+    ).rejects.toThrow(/valid and unique/);
+    expect(enforceCallableGenerationLimits).not.toHaveBeenCalled();
+    expect(enforceCallableSlideDeckGenerationLimits).not.toHaveBeenCalled();
+  });
+
+  it('does not create a pending record when the slide quota is exhausted', async () => {
+    vi.mocked(enforceCallableSlideDeckGenerationLimits).mockRejectedValueOnce(
+      new Error('Daily slide deck limit reached.'),
+    );
+    const context = createContext();
+    await expect(
+      executeAgentTool(
+        createAgentToolDefinitions(context),
+        'generate_slide_deck',
+        { documentIds: ['doc-1'] },
+      ),
+    ).rejects.toThrow(/Daily slide deck limit/);
+    expect(createPendingSlideDeck).not.toHaveBeenCalled();
+    expect(context.generationBatchCounts.slideDecks).toBe(0);
+  });
+
+  it('fails the pending deck and refunds credits and the daily slot if queueing fails', async () => {
+    vi.mocked(createPendingSlideDeck).mockResolvedValue('deck-1');
+    vi.mocked(failPendingSlideDeck).mockResolvedValue(undefined);
+    vi.mocked(enqueueGenerationJob).mockRejectedValueOnce(
+      new Error('Queue unavailable'),
+    );
+    const context = createContext();
+    await expect(
+      executeAgentTool(
+        createAgentToolDefinitions(context),
+        'generate_slide_deck',
+        { documentIds: ['doc-1'] },
+      ),
+    ).rejects.toThrow('Queue unavailable');
+    expect(failPendingSlideDeck).toHaveBeenCalledWith(
+      'user-1',
+      'deck-1',
+      'Queue unavailable',
+    );
+    expect(refundSlideDeckGenerationReservationsSafe).toHaveBeenCalledWith({
+      userId: 'user-1',
+      usageReservationId: 'reservation-1',
+      dailySlideDeckReservationId: 'daily-slot',
+    });
+    expect(context.generationBatchCounts.slideDecks).toBe(0);
+    expect(context.executedActions).toEqual([]);
   });
 });
 
@@ -1477,6 +1701,8 @@ describe('starter course tools', () => {
     );
     expect(names).not.toContain('generate_quiz');
     expect(names).not.toContain('generate_flashcards');
+    expect(names).not.toContain('generate_slide_deck');
+    expect(names).not.toContain('generate_match_quiz');
     expect(names).toContain('create_document');
   });
 

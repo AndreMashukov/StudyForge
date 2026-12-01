@@ -49,6 +49,7 @@ const readableArtifactKinds = [
   'sequenceQuiz',
   'flashcards',
   'slideDeck',
+  'matchQuiz',
 ] as const;
 type McpArtifactKind = keyof typeof artifactCollection;
 const artifactRoutes = {
@@ -63,6 +64,7 @@ const artifactBodyFields = {
   quiz: 'questions',
   diagramQuiz: 'questions',
   sequenceQuiz: 'questions',
+  matchQuiz: 'questions',
   flashcards: 'flashcards',
   slideDeck: 'slides',
 };
@@ -407,7 +409,7 @@ export function registerMcpLibraryTools(server: McpServer, userId: string) {
       description:
         'List study artifact summaries by kind, across the library or one directory. Pass nextCursor to continue.',
       inputSchema: {
-        kind: z.enum([...readableArtifactKinds, 'matchQuiz']),
+        kind: z.enum(readableArtifactKinds),
         directoryId: mcpId.optional(),
         limit,
         cursor,

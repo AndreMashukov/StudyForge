@@ -610,10 +610,9 @@ export interface PendingMatchQuizParams {
   documentColors?: string[];
 }
 
-export async function createPendingMatchQuiz(params: PendingMatchQuizParams): Promise<string> {
-  const ref = FirestorePaths.matchQuizzes(params.userId).doc();
-  await ref.set({
-    id: ref.id,
+export function buildPendingMatchQuiz(id: string, params: PendingMatchQuizParams) {
+  return {
+    id,
     userId: params.userId,
     documentId: params.documentId,
     ...(params.documentIds ? { documentIds: params.documentIds } : {}),
@@ -627,7 +626,12 @@ export async function createPendingMatchQuiz(params: PendingMatchQuizParams): Pr
     generationStatus: 'pending' as GenerationStatus,
     createdAt: FieldValue.serverTimestamp(),
     updatedAt: FieldValue.serverTimestamp(),
-  });
+  };
+}
+
+export async function createPendingMatchQuiz(params: PendingMatchQuizParams): Promise<string> {
+  const ref = FirestorePaths.matchQuizzes(params.userId).doc();
+  await ref.set(buildPendingMatchQuiz(ref.id, params));
   logger.info('Pending match quiz created', { matchQuizId: ref.id, userId: params.userId });
   await syncIndexSafely('createPendingMatchQuiz', () =>
     syncArtifactDirectoryIndex(params.userId, 'matchQuiz', ref.id),

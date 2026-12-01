@@ -1,6 +1,7 @@
 import { AggregateField, Timestamp, FieldValue, Query } from 'firebase-admin/firestore';
 import * as admin from 'firebase-admin';
 import { logger } from 'firebase-functions/v2';
+import { HttpsError } from 'firebase-functions/v2/https';
 import { DocumentService } from './document-storage';
 import { countWordsFromContent } from './document-html/html-utils';
 import { prepareHtmlDocumentForStorage } from './document-html';
@@ -210,11 +211,13 @@ export class DocumentCrudService {
 
   /**
    * Load generation sources without throwing on the first missing document.
-   * Throws a user-facing error if any selected document is gone.
+   * Throws a user-facing error if any selected document is gone or, when
+   * requireCompleted is set, if a source's generation is unfinished.
    */
   static async loadDocumentsWithContentForGeneration(
     userId: string,
     documentIds: string[],
+    { requireCompleted = false }: { requireCompleted?: boolean } = {},
   ): Promise<Array<{ doc: Document; content: string }>> {
     const results = await Promise.all(
       documentIds.map(async (documentId) => {
@@ -227,6 +230,15 @@ export class DocumentCrudService {
           ...(snap.data() as Document),
           id: snap.id,
         };
+        if (
+          requireCompleted &&
+          (doc.generationStatus ?? 'completed') !== 'completed'
+        ) {
+          throw new HttpsError(
+            'failed-precondition',
+            'Artifact generation requires completed source documents.',
+          );
+        }
         const content = await FirestoreService.getDocumentContent(userId, documentId);
         return { documentId, missing: false as const, doc, content };
       }),
@@ -234,16 +246,13 @@ export class DocumentCrudService {
 
     const missingCount = results.filter((result) => result.missing).length;
     if (missingCount > 0) {
-      if (missingCount === documentIds.length) {
-        throw new Error(
-          'The selected documents are no longer available. They may have been deleted. Choose current sources and try again.',
-        );
-      }
-      throw new Error(
-        `${missingCount} of ${documentIds.length} selected documents ${
-          missingCount === 1 ? 'is' : 'are'
-        } no longer available. They may have been deleted. Choose current sources and try again.`,
-      );
+      const message = missingCount === documentIds.length
+        ? 'The selected documents are no longer available. They may have been deleted. Choose current sources and try again.'
+        : `${missingCount} of ${documentIds.length} selected documents ${
+            missingCount === 1 ? 'is' : 'are'
+          } no longer available. They may have been deleted. Choose current sources and try again.`;
+      if (requireCompleted) throw new HttpsError('not-found', message);
+      throw new Error(message);
     }
 
     return results.flatMap((result) =>
