@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentQuestion } from '@shared-types';
+import type { AgentToolOutcome } from '../runner/agent-chat-fallback';
 
 const plannerMock = vi.hoisted(() => vi.fn());
 const executorMock = vi.hoisted(() => vi.fn());
@@ -27,6 +28,7 @@ import { WorkspaceAgentRunner } from './workspace-agent-runner';
 function run(
   onQuestions: (questions: AgentQuestion[]) => void,
   objective = 'Make flashcards',
+  priorToolOutcomes?: AgentToolOutcome[],
 ) {
   return WorkspaceAgentRunner.run({
     userId: 'user-1',
@@ -34,6 +36,7 @@ function run(
     turnId: `turn-${Math.random().toString(36).slice(2)}`,
     systemPrompt: 'system',
     objective,
+    priorToolOutcomes,
     history: [],
     tools: [],
     useMemoryCheckpointer: true,
@@ -134,10 +137,130 @@ describe('WorkspaceAgentRunner clarifying questions', () => {
     executorMock.mockResolvedValue({ text: 'no tool ran', toolOutcomes: [] });
     const onQuestions = vi.fn();
 
-    await run(onQuestions, 'Create a new document for my biology folder');
+    const reply = await run(
+      onQuestions,
+      'Create a new document for my biology folder',
+    );
 
-    expect(executorMock).toHaveBeenCalled();
+    expect(executorMock).toHaveBeenCalledTimes(1);
+    expect(reply).toContain('I couldn’t start generating the document.');
     expect(onQuestions).not.toHaveBeenCalled();
+  });
+
+  it('continues after a folder-only step and one partial submission', async () => {
+    const objective =
+      'Make a LangSmith course in a nested folder (create 3 docs).';
+    const prematureReply = {
+      output: { type: 'response', response: 'The course is ready.' },
+      streamedUserReply: '',
+    };
+    plannerMock
+      .mockResolvedValueOnce(prematureReply)
+      .mockResolvedValueOnce(prematureReply)
+      .mockResolvedValueOnce(prematureReply)
+      .mockResolvedValueOnce({
+        output: {
+          type: 'response',
+          response: 'I started generating all three lessons.',
+        },
+        streamedUserReply: '',
+      });
+    executorMock
+      .mockResolvedValueOnce({
+        text: 'Created the folder.',
+        toolOutcomes: [
+          {
+            name: 'create_directory',
+            ok: true,
+            result: { id: 'course-folder' },
+          },
+          { name: 'search_rule_blueprints', ok: true, result: [] },
+        ],
+      })
+      .mockResolvedValueOnce({
+        text: 'Submitted one lesson.',
+        toolOutcomes: [
+          {
+            name: 'create_document',
+            ok: true,
+            result: { documentId: 'lesson-1' },
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        text: 'Submitted the last two lessons.',
+        toolOutcomes: [
+          {
+            name: 'create_document',
+            ok: true,
+            result: { documentId: 'lesson-2' },
+          },
+          {
+            name: 'create_document',
+            ok: true,
+            result: { documentId: 'lesson-3' },
+          },
+        ],
+      });
+
+    await expect(run(vi.fn(), objective)).resolves.toBe(
+      'I started generating all three lessons.',
+    );
+    expect(executorMock).toHaveBeenCalledTimes(3);
+    expect(executorMock).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        step: expect.stringContaining('Reuse the folder in verified results.'),
+        pastSteps: expect.arrayContaining([
+          expect.objectContaining({
+            result: expect.stringContaining('course-folder'),
+          }),
+        ]),
+      }),
+    );
+    expect(executorMock).toHaveBeenNthCalledWith(
+      3,
+      expect.objectContaining({
+        step: expect.stringContaining(
+          'Submit 2 remaining distinct document(s).',
+        ),
+      }),
+    );
+  });
+
+  it('reports the accepted count when recovery stops making progress', async () => {
+    const objective = 'Create three documents.';
+    plannerMock.mockResolvedValue({
+      output: {
+        type: 'response',
+        response: 'I will create the lessons.<tool_call>create_document(...)',
+      },
+      streamedUserReply: '',
+    });
+    executorMock.mockResolvedValue({
+      text: 'No new submissions.',
+      toolOutcomes: [],
+    });
+    const reply = await run(vi.fn(), objective, [
+      { name: 'create_directory', ok: true, result: { id: 'course-folder' } },
+      { name: 'create_document', ok: true, result: { id: 'lesson-1' } },
+    ]);
+
+    expect(executorMock).toHaveBeenCalledTimes(1);
+    expect(executorMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        step: expect.stringContaining(
+          'Submit 2 remaining distinct document(s).',
+        ),
+        pastSteps: expect.arrayContaining([
+          expect.objectContaining({
+            result: expect.stringContaining('course-folder'),
+          }),
+        ]),
+      }),
+    );
+    expect(reply).toContain('I started generating 1 of 3 requested documents.');
+    expect(reply).not.toContain('<tool_call>');
   });
 
   it('does not report questions for a plain reply', async () => {

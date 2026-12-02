@@ -57,4 +57,21 @@ describe('checkpoint-state-trim', () => {
     expect(merged).toHaveLength(CHECKPOINT_MAX_PAST_STEPS);
     expect(merged.at(-1)?.step).toBe(`Step ${CHECKPOINT_MAX_PAST_STEPS + 1}`);
   });
+
+  it('keeps the course folder and submissions through later tool calls', () => {
+    const creation = [
+      { name: 'create_directory', ok: true, result: { id: 'course-folder' } },
+      { name: 'create_document', ok: true, result: { id: 'lesson-1' } },
+    ];
+    const later = Array.from({ length: CHECKPOINT_MAX_TOOL_OUTCOMES }, () => ({
+      name: 'search_rule_blueprints',
+      ok: true,
+      result: [],
+    }));
+
+    const merged = mergeCappedToolOutcomes(creation, later);
+
+    expect(merged).toHaveLength(CHECKPOINT_MAX_TOOL_OUTCOMES);
+    expect(merged.slice(0, 2)).toEqual(creation);
+  });
 });

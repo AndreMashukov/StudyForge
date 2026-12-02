@@ -67,10 +67,27 @@ export function trimToolOutcomeForCheckpoint(
 export function trimToolOutcomesForCheckpoint(
   outcomes: AgentToolOutcome[],
 ): AgentToolOutcome[] {
-  return capLatest(
-    outcomes.map(trimToolOutcomeForCheckpoint),
-    CHECKPOINT_MAX_TOOL_OUTCOMES,
+  const trimmed = outcomes.map(trimToolOutcomeForCheckpoint);
+  if (trimmed.length <= CHECKPOINT_MAX_TOOL_OUTCOMES) return trimmed;
+
+  // A long tool session must keep submitted documents and their destination
+  // available to the planner's completion check and recovery step.
+  const newestFirst = [...trimmed].reverse();
+  const retained = new Set(
+    newestFirst
+      .filter(
+        (outcome) =>
+          outcome.ok &&
+          (outcome.name === 'create_document' ||
+            outcome.name === 'create_directory'),
+      )
+      .slice(0, CHECKPOINT_MAX_TOOL_OUTCOMES),
   );
+  for (const outcome of newestFirst) {
+    if (retained.size === CHECKPOINT_MAX_TOOL_OUTCOMES) break;
+    retained.add(outcome);
+  }
+  return trimmed.filter((outcome) => retained.has(outcome));
 }
 
 export function trimPastStepForCheckpoint(

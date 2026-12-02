@@ -6,10 +6,10 @@ import {
   buildPlannerUserMessage,
   composeExecutorStepResult,
   formatConversationHistory,
-  hasSuccessfulCreateDocument,
+  countDocumentSubmissions,
+  getRequestedDocumentCount,
   isCreateDocumentObjective,
   parseAgentPlanOutput,
-  shouldBlockUngroundedCreateResponse,
 } from './agent-plan-execute-helpers';
 
 describe('parseAgentPlanOutput', () => {
@@ -91,95 +91,50 @@ describe('create_document grounding', () => {
     expect(isCreateDocumentObjective(createObjective)).toBe(true);
   });
 
-  it('blocks a create reply when create_document never returned an id', () => {
+  it('uses the explicit document count in the course request', () => {
     expect(
-      shouldBlockUngroundedCreateResponse({
-        objective: createObjective,
-        outcomes: [],
-      }),
-    ).toBe(true);
-    expect(
-      shouldBlockUngroundedCreateResponse({
-        objective: createObjective,
-        outcomes: [
-          {
-            name: 'list_documents',
-            ok: true,
-            result: [{ id: 'drBg2dRZYhMUrdHtmFEo', title: 'Existing recap' }],
-          },
-        ],
-      }),
-    ).toBe(true);
-  });
-
-  it('lets a create request ask clarifying questions before creating', () => {
-    expect(
-      shouldBlockUngroundedCreateResponse({
-        objective: createObjective,
-        outcomes: [],
-        questionCount: 1,
-      }),
-    ).toBe(false);
-    expect(
-      shouldBlockUngroundedCreateResponse({
-        objective: createObjective,
-        outcomes: [],
-        questionCount: 0,
-      }),
-    ).toBe(true);
+      getRequestedDocumentCount(
+        'Based on this document, create a LangSmith course in a nested folder (create 3 docs).',
+      ),
+    ).toBe(3);
+    expect(getRequestedDocumentCount('Create three new documents.')).toBe(3);
+    expect(getRequestedDocumentCount(createObjective)).toBe(1);
   });
 
   it('does not treat a propose-first study plan as a create-document request', () => {
     const studyPlanObjective =
       'In this dir I want you to create a study plan for learning Python - intermediate level (I already know the basics), each doc should contain explanation of several not trivial subjects with, code snippets, mermaid diagrams and table with comparison between javascript and python (modern python), you can attach existing rules to the dir (or create new rules if needed), so first before start suggest a study plan so that I can validate it';
 
-    expect(isCreateDocumentObjective(studyPlanObjective)).toBe(false);
-    expect(
-      shouldBlockUngroundedCreateResponse({
-        objective: studyPlanObjective,
-        outcomes: [],
-      }),
-    ).toBe(false);
+    expect(getRequestedDocumentCount(studyPlanObjective)).toBe(0);
   });
 
   it('does not force create when the user asks to validate a plan first', () => {
     const proposeThenCreate =
       'create documents for an intermediate Python course, but first suggest a study plan so I can validate it';
 
-    expect(isCreateDocumentObjective(proposeThenCreate)).toBe(false);
-    expect(
-      shouldBlockUngroundedCreateResponse({
-        objective: proposeThenCreate,
-        outcomes: [],
-      }),
-    ).toBe(false);
+    expect(getRequestedDocumentCount(proposeThenCreate)).toBe(0);
   });
 
-  it('allows a create reply only when create_document returned an id', () => {
+  it('counts unique accepted document IDs only', () => {
     expect(
-      shouldBlockUngroundedCreateResponse({
-        objective: createObjective,
-        outcomes: [
-          {
-            name: 'create_document',
-            ok: true,
-            result: { id: 'bX8p8Z9q3Gvx9oQLxH1R', title: 'New recap' },
-          },
-        ],
-      }),
-    ).toBe(false);
-  });
-
-  it('does not treat executor prose as a successful create', () => {
-    expect(
-      hasSuccessfulCreateDocument([
+      countDocumentSubmissions([
+        { name: 'create_document', ok: true, result: { id: 'lesson-1' } },
         {
           name: 'create_document',
           ok: true,
-          result: 'Your new document is ready',
+          result: { documentId: 'lesson-1' },
         },
+        {
+          name: 'create_document',
+          ok: true,
+          result: { documentId: 'lesson-2' },
+        },
+        { name: 'create_document', ok: false, error: 'Could not enqueue' },
+        { name: 'create_document', ok: true, result: 'Your document is ready' },
+        { name: 'list_documents', ok: true, result: { id: 'existing-doc' } },
+        { name: 'create_directory', ok: true, result: { id: 'course-folder' } },
       ]),
-    ).toBe(false);
+    ).toBe(2);
   });
 
   it('builds a grounded reply from the real create_document id', () => {

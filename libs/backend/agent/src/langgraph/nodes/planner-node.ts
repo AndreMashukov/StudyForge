@@ -2,10 +2,11 @@ import type { RunnableConfig } from '@langchain/core/runnables';
 import type { AgentQuestion, AgentMessageStreamEvent } from '@shared-types';
 import { normalizeAgentQuestions } from '@shared-types';
 import {
-  UNGROUNDED_CREATE_FALLBACK,
   buildGroundedToolReply,
+  buildIncompleteDocumentReply,
   buildPlannerUserMessage,
-  shouldBlockUngroundedCreateResponse,
+  countDocumentSubmissions,
+  getRequestedDocumentCount,
 } from '../../runner/agent-plan-execute-helpers';
 import { WORKSPACE_AGENT_STATE_KEYS } from '../workspace-agent-state-keys';
 import type { WorkspaceAgentState } from '../workspace-agent-state';
@@ -25,7 +26,10 @@ const NODE_NAME = 'planner';
 
 export type PlannerNodeResult = Partial<WorkspaceAgentState>;
 
-export function shouldRunFinalPlanner(state: WorkspaceAgentState): boolean {
+export function shouldRunFinalPlanner(
+  state: WorkspaceAgentState,
+  needsDocumentWork = false,
+): boolean {
   const intent = state[WORKSPACE_AGENT_STATE_KEYS.plannerIntent];
   if (intent === 'final') {
     return true;
@@ -50,7 +54,7 @@ export function shouldRunFinalPlanner(state: WorkspaceAgentState): boolean {
     return true;
   }
 
-  return planSteps.length === 0 && intent === 'replan';
+  return !needsDocumentWork && planSteps.length === 0 && intent === 'replan';
 }
 
 function emitPlannerReplyDeltas(input: {
@@ -125,82 +129,52 @@ export async function plannerNode(
       };
     }
 
-    if (shouldRunFinalPlanner(state)) {
-      runtime.onEvent?.({
-        type: 'status',
-        message: 'Planning final reply...',
+    const requestedDocuments =
+      state[WORKSPACE_AGENT_STATE_KEYS.requestedDocuments] ??
+      getRequestedDocumentCount(objective);
+    const submittedDocuments = countDocumentSubmissions(allToolOutcomes);
+    const remainingDocuments = Math.max(
+      0,
+      requestedDocuments - submittedDocuments,
+    );
+    const needsDocumentWork = remainingDocuments > 0;
+    const hasCreatedFolder = allToolOutcomes.some(
+      (outcome) => outcome.ok && outcome.name === 'create_directory',
+    );
+    const recoveryStep = [
+      FORCED_CREATE_DOCUMENT_STEP,
+      `Submit ${remainingDocuments} remaining distinct document(s).`,
+      hasCreatedFolder
+        ? 'Reuse the folder in verified results.'
+        : 'Resolve the requested folder if needed.',
+      'Read the source if needed. Skip optional prompt or blueprint searches unless requested.',
+    ].join(' ');
+    // Identical recovery steps mean the last attempt made no progress on the
+    // remaining submissions or destination. Finish with the verified count.
+    const isFinal =
+      shouldRunFinalPlanner(state, needsDocumentWork) ||
+      (needsDocumentWork && pastSteps.at(-1)?.step === recoveryStep);
+    if (isFinal && needsDocumentWork) {
+      return completeWithReply({
+        state,
+        reply: buildIncompleteDocumentReply(
+          requestedDocuments,
+          submittedDocuments,
+        ),
+        streamed: false,
       });
-
-      const blocked = shouldBlockUngroundedCreateResponse({
-        objective,
-        outcomes: allToolOutcomes,
-      });
-      const { output: finalOutput, streamedUserReply } =
-        await callWorkspacePlannerModel({
-          userId: runtime.userId,
-          systemPrompt,
-          userMessage: buildPlannerUserMessage({
-            objective,
-            history,
-            pastSteps,
-            forceFinalResponse: true,
-          }),
-          toolCatalog: runtime.toolSession.listToolCatalog(),
-          isReplan: true,
-          recoverOutcomes: allToolOutcomes,
-          signal: runtime.abortSignal,
-          onUserReplyDelta: blocked
-            ? undefined
-            : (text) => {
-                runtime.onEvent?.({ type: 'delta', text });
-              },
-        });
-      throwIfAgentRequestAborted(runtime.abortSignal);
-
-      const finalQuestions =
-        finalOutput.type === 'response'
-          ? normalizeAgentQuestions(finalOutput.questions)
-          : [];
-      // Questions claim nothing was created, so they pass the create guard.
-      const replyBlocked = shouldBlockUngroundedCreateResponse({
-        objective,
-        outcomes: allToolOutcomes,
-        questionCount: finalQuestions.length,
-      });
-
-      if (!replyBlocked && finalOutput.type === 'response') {
-        const emitted = emitPlannerReplyDeltas({
-          parsedReply: finalOutput.response,
-          streamedUserReply,
-          onEvent: runtime.onEvent,
-        });
-        return completeWithReply({
-          state,
-          reply: emitted.reply,
-          streamed: emitted.streamed,
-          questions: finalQuestions,
-        });
-      }
-
-      const reply = replyBlocked
-        ? UNGROUNDED_CREATE_FALLBACK
-        : buildFallbackFinalReply(state);
-      return completeWithReply({ state, reply, streamed: false });
     }
 
-    const isInitial = plannerIntent === 'initial' && pastSteps.length === 0;
-    const isReplan = plannerIntent === 'replan' || pastSteps.length > 0;
-
-    if (isInitial) {
-      runtime.onEvent?.({ type: 'status', message: 'Planning...' });
-    } else if (isReplan) {
-      runtime.onEvent?.({ type: 'status', message: 'Planning next steps...' });
-    }
-
-    const blocked = shouldBlockUngroundedCreateResponse({
-      objective,
-      outcomes: allToolOutcomes,
+    const isReplan = plannerIntent !== 'initial';
+    runtime.onEvent?.({
+      type: 'status',
+      message: isFinal
+        ? 'Planning final reply...'
+        : isReplan
+          ? 'Planning next steps...'
+          : 'Planning...',
     });
+
     const { output: plannerOutput, streamedUserReply } =
       await callWorkspacePlannerModel({
         userId: runtime.userId,
@@ -209,13 +183,15 @@ export async function plannerNode(
           objective,
           history,
           pastSteps,
-          remainingPlan: isReplan ? planSteps : undefined,
+          remainingPlan: isReplan && !isFinal ? planSteps : undefined,
+          remainingDocuments,
+          forceFinalResponse: isFinal,
         }),
         toolCatalog: runtime.toolSession.listToolCatalog(),
-        isReplan: isReplan && !isInitial,
+        isReplan: isReplan || isFinal,
         recoverOutcomes: allToolOutcomes,
         signal: runtime.abortSignal,
-        onUserReplyDelta: blocked
+        onUserReplyDelta: needsDocumentWork
           ? undefined
           : (text) => {
               runtime.onEvent?.({ type: 'delta', text });
@@ -223,23 +199,14 @@ export async function plannerNode(
       });
     throwIfAgentRequestAborted(runtime.abortSignal);
 
-    if (plannerOutput.type === 'response') {
-      const questions = normalizeAgentQuestions(plannerOutput.questions);
-      // Asking first is fine: only a reply that claims a document exists
-      // without create_document succeeding is replaced by a forced create.
-      const replyBlocked = shouldBlockUngroundedCreateResponse({
-        objective,
-        outcomes: allToolOutcomes,
-        questionCount: questions.length,
-      });
-      if (replyBlocked) {
-        logNodeExitOk(NODE_NAME, state);
-        return {
-          [WORKSPACE_AGENT_STATE_KEYS.planSteps]: [FORCED_CREATE_DOCUMENT_STEP],
-          [WORKSPACE_AGENT_STATE_KEYS.plannerIntent]: 'replan',
-        };
-      }
-
+    const questions =
+      plannerOutput.type === 'response'
+        ? normalizeAgentQuestions(plannerOutput.questions)
+        : [];
+    if (
+      plannerOutput.type === 'response' &&
+      (!needsDocumentWork || questions.length > 0)
+    ) {
       const emitted = emitPlannerReplyDeltas({
         parsedReply: plannerOutput.response,
         streamedUserReply,
@@ -253,13 +220,22 @@ export async function plannerNode(
       });
     }
 
+    if (isFinal) {
+      return completeWithReply({
+        state,
+        reply: buildFallbackFinalReply(state),
+        streamed: false,
+      });
+    }
+
     logNodeExitOk(NODE_NAME, state);
     return {
-      [WORKSPACE_AGENT_STATE_KEYS.planSteps]: [...plannerOutput.steps],
+      [WORKSPACE_AGENT_STATE_KEYS.planSteps]:
+        plannerOutput.type === 'plan' ? plannerOutput.steps : [recoveryStep],
       [WORKSPACE_AGENT_STATE_KEYS.plannerIntent]: 'replan',
       [WORKSPACE_AGENT_STATE_KEYS.replanCycle]:
         (state[WORKSPACE_AGENT_STATE_KEYS.replanCycle] ?? 0) +
-        (isReplan ? 1 : 0),
+        (isReplan && plannerOutput.type === 'plan' ? 1 : 0),
     };
   } catch (err) {
     logNodeExitError(NODE_NAME, state, err);

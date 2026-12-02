@@ -576,6 +576,7 @@ describe('createAgentToolDefinitions create_directory', () => {
       parentId: 'python-1',
       description: undefined,
     });
+    expect(context.directoryIds).toEqual(['python-1', 'screenshots-1']);
   });
 
   it('uses explicit parentId when provided in workspace scope', async () => {
@@ -886,6 +887,27 @@ describe('createAgentToolDefinitions create_document', () => {
         }),
       }),
     );
+  });
+
+  it('rejects an extra submission before writing or reserving credits', async () => {
+    const tools = createAgentToolDefinitions(
+      createContext({
+        documentSubmissionLimit: 1,
+        generationBatchCounts: { ...emptyGenerationPlanCounts(), documents: 1 },
+      }),
+    );
+
+    await expect(
+      executeAgentTool(tools, 'create_document', {
+        prompt: 'Write another lesson about trace anatomy.',
+        directoryId: 'dir-1',
+      }),
+    ).rejects.toThrow(
+      'All requested document submissions are already accounted for.',
+    );
+
+    expect(enforceCallableGenerationLimits).not.toHaveBeenCalled();
+    expect(DocumentCrudService.createPendingDocument).not.toHaveBeenCalled();
   });
 
   it('does not reserve usage when the request is already aborted', async () => {

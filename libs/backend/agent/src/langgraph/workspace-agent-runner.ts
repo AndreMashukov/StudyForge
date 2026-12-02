@@ -3,7 +3,11 @@ import { MemorySaver } from '@langchain/langgraph-checkpoint';
 import type { AgentMessageStreamEvent, AgentQuestion } from '@shared-types';
 import type { AgentToolDefinition } from '../tools/create-agent-tools';
 import { createAgentToolSession } from '../tools/agent-tool-session';
-import { EMPTY_AGENT_REPLY } from '../runner/agent-chat-fallback';
+import {
+  EMPTY_AGENT_REPLY,
+  type AgentToolOutcome,
+} from '../runner/agent-chat-fallback';
+import { formatVerifiedToolResults } from '../runner/agent-plan-execute-helpers';
 import {
   getFirestoreCheckpointer,
   buildAgentTurnKey,
@@ -43,7 +47,9 @@ export interface IWorkspaceAgentRunnerInput {
   resume?: boolean;
   systemPrompt: string;
   objective: string;
+  requestedDocuments?: number;
   history: Array<{ role: 'user' | 'assistant'; content: string }>;
+  priorToolOutcomes?: AgentToolOutcome[];
   tools: AgentToolDefinition[];
   onEvent?: (event: AgentMessageStreamEvent) => void;
   /** Receives the clarifying questions the finished turn asks, if any. */
@@ -107,17 +113,28 @@ export class WorkspaceAgentRunner {
         },
       };
 
+      const priorToolOutcomes = input.priorToolOutcomes ?? [];
       const freshInput = {
         [WORKSPACE_AGENT_STATE_KEYS.studyForgeThreadId]:
           input.studyForgeThreadId,
         [WORKSPACE_AGENT_STATE_KEYS.objective]: input.objective,
+        [WORKSPACE_AGENT_STATE_KEYS.requestedDocuments]:
+          input.requestedDocuments,
         [WORKSPACE_AGENT_STATE_KEYS.systemPrompt]: input.systemPrompt,
         [WORKSPACE_AGENT_STATE_KEYS.history]: input.history,
         [WORKSPACE_AGENT_STATE_KEYS.plannerIntent]: 'initial',
         [WORKSPACE_AGENT_STATE_KEYS.agentOutcome]: 'pending',
         [WORKSPACE_AGENT_STATE_KEYS.planSteps]: [],
-        [WORKSPACE_AGENT_STATE_KEYS.pastSteps]: [],
-        [WORKSPACE_AGENT_STATE_KEYS.allToolOutcomes]: [],
+        [WORKSPACE_AGENT_STATE_KEYS.pastSteps]:
+          priorToolOutcomes.length > 0
+            ? [
+                {
+                  step: 'Earlier work on this request',
+                  result: formatVerifiedToolResults(priorToolOutcomes),
+                },
+              ]
+            : [],
+        [WORKSPACE_AGENT_STATE_KEYS.allToolOutcomes]: priorToolOutcomes,
         [WORKSPACE_AGENT_STATE_KEYS.executedStepCount]: 0,
         [WORKSPACE_AGENT_STATE_KEYS.replanCycle]: 0,
         [WORKSPACE_AGENT_STATE_KEYS.questions]: [],

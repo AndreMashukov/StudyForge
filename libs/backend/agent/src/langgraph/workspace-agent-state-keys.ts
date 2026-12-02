@@ -5,6 +5,7 @@
 export const WORKSPACE_AGENT_STATE_KEYS = {
   studyForgeThreadId: 'studyForgeThreadId',
   objective: 'objective',
+  requestedDocuments: 'requestedDocuments',
   systemPrompt: 'systemPrompt',
   history: 'history',
   planSteps: 'planSteps',

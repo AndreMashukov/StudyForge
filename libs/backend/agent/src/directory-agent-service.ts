@@ -18,15 +18,18 @@ import {
   AgentThreadStore,
 } from './memory/agent-memory-service';
 import { WorkspaceAgentRunner } from './langgraph/workspace-agent-runner';
-import { withExecutedActionContext } from './runner/agent-history';
 import { emptyGenerationPlanCounts } from './runner/agent-generation-plan';
+import {
+  documentCreationOutcomes,
+  resolveDocumentCreationRetry,
+  withExecutedActionContext,
+} from './runner/agent-history';
 import {
   buildIncompleteAgentReply,
   buildReplyFromExecutedActions,
   buildStoppedAgentReply,
   FAILED_AGENT_REPLY,
   isGenericEmptyAgentReply,
-  type AgentToolOutcome,
 } from './runner/agent-chat-fallback';
 import {
   AgentRequestAbortedError,
@@ -34,8 +37,10 @@ import {
   type AgentTurnAbortReason,
 } from './runner/agent-request-abort';
 import {
-  shouldBlockUngroundedCreateResponse,
-  UNGROUNDED_CREATE_FALLBACK,
+  buildIncompleteDocumentReply,
+  countDocumentSubmissions,
+  getExplicitDocumentCount,
+  getRequestedDocumentCount,
 } from './runner/agent-plan-execute-helpers';
 import {
   AGENT_DOCUMENT_CONTENT_MAX_CHARS,
@@ -672,6 +677,36 @@ export async function executeAgentTurn(
     platformKnowledgeMatches,
   ] = prepared;
 
+  const previousMessages = recentMessages.filter(
+    (message) => message.turnId !== turnId,
+  );
+  const retry = resolveDocumentCreationRetry(request.message, previousMessages);
+  const objective = retry?.originalRequest.content ?? request.message;
+  const promptContext = retry
+    ? retry.originalRequest.promptContext
+    : request.promptContext;
+  const priorOutcomes = retry?.priorOutcomes ?? [];
+  const requestedDocuments = getRequestedDocumentCount(objective);
+  const explicitCount = getExplicitDocumentCount(objective);
+  const [documentBodyBlock, ruleBodyBlock] = await untilAborted(
+    retry && promptContext !== request.promptContext
+      ? Promise.all([
+          loadCurrentDocumentBodyBlock(userId, promptContext),
+          loadCurrentRuleBodyBlock(userId, promptContext),
+        ])
+      : Promise.resolve([currentDocumentBodyBlock, currentRuleBodyBlock]),
+    signal,
+  ).catch((error: unknown) => {
+    if (error instanceof AgentRequestAbortedError) return [];
+    throw error;
+  });
+  if (signal?.aborted) return abortedBeforeGraph();
+
+  runtimeContext.promptContext = promptContext;
+  if (explicitCount !== undefined) {
+    runtimeContext.documentSubmissionLimit =
+      explicitCount - countDocumentSubmissions(priorOutcomes);
+  }
   const tools = createAgentToolDefinitions(runtimeContext);
   const platformKnowledgeBlock =
     platformKnowledgeMatches.length > 0
@@ -685,10 +720,10 @@ export async function executeAgentTurn(
   const systemPrompt = buildSystemPrompt({
     scope: request.scope,
     directoryId: request.directoryId,
-    promptContext: request.promptContext,
+    promptContext,
     memorySnippets,
-    currentDocumentBodyBlock,
-    currentRuleBodyBlock,
+    currentDocumentBodyBlock: documentBodyBlock,
+    currentRuleBodyBlock: ruleBodyBlock,
     platformKnowledgeBlock,
     starterCourseBlock: starterCourse
       ? buildStarterCoursePromptBlock({
@@ -704,16 +739,11 @@ export async function executeAgentTurn(
   });
 
   const formattedUserMessage = formatUserMessageForModel(
-    request.message,
-    request.promptContext,
+    objective,
+    promptContext,
   );
-  const historyForModel = recentMessages
-    .filter(
-      (message) =>
-        message.turnId !== turnId &&
-        message.turnStatus !== 'failed' &&
-        (message.role === 'user' || message.role === 'assistant'),
-    )
+  const historyForModel = previousMessages
+    .filter((message) => message.turnStatus !== 'failed')
     .slice(-HISTORY_MESSAGE_LIMIT)
     .map((message) => historyMessageForModel(message));
 
@@ -741,6 +771,10 @@ export async function executeAgentTurn(
       restoreReferencedItemsFromOutcomes(runtimeContext, outcomes),
     systemPrompt,
     objective: formattedUserMessage,
+    requestedDocuments,
+    priorToolOutcomes: priorOutcomes.concat(
+      documentCreationOutcomes(input.seed?.executedActions ?? []),
+    ),
     history: historyForModel,
     tools,
     signal,
@@ -811,24 +845,19 @@ export async function executeAgentTurn(
     reply = buildReplyFromExecutedActions(lists.executedActions);
   }
 
-  const createOutcomes: AgentToolOutcome[] = lists.executedActions
-    .filter((action) => action.kind === 'create_document')
-    .map((action) => ({
-      name: 'create_document',
-      ok: true,
-      result: {
-        id: action.entityId,
-        documentId: action.entityId,
-      },
-    }));
-  if (
-    shouldBlockUngroundedCreateResponse({
-      objective: formattedUserMessage,
-      outcomes: createOutcomes,
-      questionCount: questions.length,
-    })
-  ) {
-    reply = UNGROUNDED_CREATE_FALLBACK;
+  const submittedDocuments = countDocumentSubmissions(
+    priorOutcomes.concat(documentCreationOutcomes(lists.executedActions)),
+  );
+  if (submittedDocuments < requestedDocuments && questions.length === 0) {
+    return {
+      kind: 'incomplete',
+      reply: buildIncompleteDocumentReply(
+        requestedDocuments,
+        submittedDocuments,
+      ),
+      ...lists,
+      ...withRetrieved,
+    };
   }
 
   return {

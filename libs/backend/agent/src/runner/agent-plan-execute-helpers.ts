@@ -7,13 +7,23 @@ import type { AgentToolOutcome } from './agent-chat-fallback';
 export const MAX_PLAN_STEPS = 8;
 
 const CREATE_DOCUMENT_OBJECTIVE =
-  /\b(?:create|make|write|add|draft)\s+(?:(?:a|an|the|new|some|\d+)\s+)*(?:docs?|documents?)\b|\bnew docs?\b/i;
+  /\b(?:create|make|write|add|draft)\s+(?:(?:a|an|the|new|some)\s+)*(?:(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+)?(?:new\s+)?(?:docs?|documents?)\b|\bnew docs?\b/i;
+
+const DOCUMENT_COUNT_WORDS = [
+  'one',
+  'two',
+  'three',
+  'four',
+  'five',
+  'six',
+  'seven',
+  'eight',
+  'nine',
+  'ten',
+];
 
 const PROPOSE_FIRST_OBJECTIVE =
   /\b(?:suggest|propose)\b[\s\S]{0,80}\b(?:plan|validat)|\bbefore (?:you )?(?:start|creating|create)|\bfirst\b[\s\S]{0,80}\b(?:suggest|propose|validate)|(?:do not|don't)\s+(?:yet\s+)?create/i;
-
-export const UNGROUNDED_CREATE_FALLBACK =
-  'I did not create the document. The create_document tool never ran, so nothing was saved. Please try again.';
 
 export const agentPlanOutputSchema = z.discriminatedUnion('type', [
   z.object({
@@ -55,6 +65,7 @@ function formatEntityRef(value: unknown): string {
       ? `title=${asString(value.title) ?? asString(value.name)}`
       : undefined,
     asString(value.path) ? `path=${asString(value.path)}` : undefined,
+    asString(value.summary) ? `summary=${asString(value.summary)}` : undefined,
   ].filter((part): part is string => Boolean(part));
   return parts.join(' ');
 }
@@ -94,28 +105,37 @@ export function composeExecutorStepResult(
   modelText: string,
   outcomes: AgentToolOutcome[],
 ): string {
+  const created: AgentToolOutcome[] = [];
+  const other: AgentToolOutcome[] = [];
+  for (const outcome of outcomes) {
+    const recordsCreation =
+      outcome.ok &&
+      (outcome.name === 'create_directory' ||
+        outcome.name === 'create_document');
+    (recordsCreation ? created : other).push(outcome);
+  }
   return [
     'TOOL RESULTS (source of truth; the only valid entity IDs from this step are listed here):',
-    formatVerifiedToolResults(outcomes),
+    formatVerifiedToolResults(created.concat(other)),
     'Executor notes (unverified; ignore create/update claims unless confirmed above):',
     modelText.trim() || '(none)',
   ].join('\n');
 }
 
-export function hasSuccessfulCreateDocument(
-  outcomes: AgentToolOutcome[],
-): boolean {
-  return outcomes.some((outcome) => {
-    if (!outcome.ok || outcome.name !== 'create_document') {
-      return false;
+export function countDocumentSubmissions(outcomes: AgentToolOutcome[]): number {
+  const ids = new Set<string>();
+  for (const outcome of outcomes) {
+    if (
+      outcome.ok &&
+      outcome.name === 'create_document' &&
+      isRecord(outcome.result)
+    ) {
+      const id =
+        asString(outcome.result.documentId) ?? asString(outcome.result.id);
+      if (id) ids.add(id);
     }
-    return (
-      isRecord(outcome.result) &&
-      Boolean(
-        asString(outcome.result.id) ?? asString(outcome.result.documentId),
-      )
-    );
-  });
+  }
+  return ids.size;
 }
 
 export function isProposeFirstObjective(objective: string): boolean {
@@ -129,25 +149,34 @@ export function isCreateDocumentObjective(objective: string): boolean {
   );
 }
 
-/**
- * Blocks a reply to a create-document request when create_document never
- * succeeded, so the agent cannot claim a document exists. A reply that asks
- * clarifying questions claims nothing, so it is never blocked: the user answers
- * first and the document is created on the next turn.
- */
-export function shouldBlockUngroundedCreateResponse(input: {
-  objective: string;
-  outcomes: AgentToolOutcome[];
-  /** Clarifying questions the reply asks (after normalization). */
-  questionCount?: number;
-}): boolean {
-  if ((input.questionCount ?? 0) > 0) {
-    return false;
-  }
+export function getExplicitDocumentCount(
+  objective: string,
+): number | undefined {
+  if (isProposeFirstObjective(objective)) return undefined;
+  const count = CREATE_DOCUMENT_OBJECTIVE.exec(objective)?.[1];
+  if (!count) return undefined;
+  const numeric = Number(count);
+  if (Number.isSafeInteger(numeric)) return numeric;
+  const wordIndex = DOCUMENT_COUNT_WORDS.indexOf(count.toLowerCase());
+  return wordIndex >= 0 ? wordIndex + 1 : undefined;
+}
+
+export function getRequestedDocumentCount(objective: string): number {
   return (
-    isCreateDocumentObjective(input.objective) &&
-    !hasSuccessfulCreateDocument(input.outcomes)
+    getExplicitDocumentCount(objective) ??
+    Number(isCreateDocumentObjective(objective))
   );
+}
+
+export function buildIncompleteDocumentReply(
+  requested: number,
+  submitted: number,
+): string {
+  const summary =
+    requested === 1
+      ? 'I couldn’t start generating the document.'
+      : `I started generating ${submitted} of ${requested} requested documents.`;
+  return `${summary} Say “try again” to continue from where I stopped.`;
 }
 
 export function buildGroundedToolReply(
@@ -265,6 +294,7 @@ export function buildPlannerUserMessage(input: {
   history?: Array<{ role: 'user' | 'assistant'; content: string }>;
   pastSteps: AgentPlanExecutePastStep[];
   remainingPlan?: string[];
+  remainingDocuments?: number;
   forceFinalResponse?: boolean;
 }): string {
   const sections: string[] = [];
@@ -274,6 +304,12 @@ export function buildPlannerUserMessage(input: {
   }
 
   sections.push(`Objective:\n${input.objective}`);
+
+  if (input.remainingDocuments) {
+    sections.push(
+      `Still to submit: ${input.remainingDocuments} document(s). Use verified tool results to reuse the destination folder and avoid resubmitting documents. Only a successful create_document call with a document ID counts.`,
+    );
+  }
 
   if (input.pastSteps.length > 0) {
     sections.push(`Completed steps:\n${formatPastSteps(input.pastSteps)}`);
@@ -321,7 +357,7 @@ export function buildStepExecutionMessage(input: {
     'Use tools as needed for this step only.',
     'Calling a tool is the only way to create or update resources. A written summary does not create a document.',
     'If this step is to create a document, you MUST call create_document with a generation prompt. Never invent an id. Do not write the HTML yourself.',
-  ].join('');
+  ].join('\n');
 }
 
 export function parseAgentPlanOutput(raw: string): AgentPlanOutput | null {

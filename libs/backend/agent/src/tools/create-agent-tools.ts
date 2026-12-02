@@ -106,6 +106,7 @@ export interface AgentToolRuntimeContext {
   /** Items returned by list/get tools this turn; present_items only accepts these. */
   seenItems: Map<string, AgentReferencedItem>;
   generationBatchCounts: IAgentGenerationPlanCounts;
+  documentSubmissionLimit?: number;
   onEvent?: (event: AgentMessageStreamEvent) => void;
   abortSignal?: AbortSignal;
   /** Set on free onboarding starter-course turns. */
@@ -1010,6 +1011,9 @@ export function createAgentToolDefinitions(
                 : undefined,
           },
         );
+        if (context.scope === 'directory' && parentId) {
+          context.directoryIds.push(directory.id);
+        }
         // Record the action as soon as the write lands, so a Stop during
         // indexing still reports the directory that now exists.
         pushAction(context, {
@@ -1073,6 +1077,15 @@ export function createAgentToolDefinitions(
           );
         }
         assertDirectoryInScope(context, directoryId);
+        if (
+          context.documentSubmissionLimit !== undefined &&
+          context.generationBatchCounts.documents >=
+            context.documentSubmissionLimit
+        ) {
+          throw new Error(
+            'All requested document submissions are already accounted for.',
+          );
+        }
         assertGenerationBatchAllowed(context.generationBatchCounts, {
           documents: 1,
         });
