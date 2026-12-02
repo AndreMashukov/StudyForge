@@ -1,3 +1,5 @@
+import { writeLibraryProposal } from '../library-changes/library-change-service';
+import type { LibraryPlan } from '../library-changes/library-change-plan';
 import { Timestamp, type Transaction } from 'firebase-admin/firestore';
 import { logger } from 'firebase-functions/v2';
 import type {
@@ -45,6 +47,7 @@ export interface IAgentTurnTerminalState {
   reply: string;
   executedActions: AgentActionResult[];
   proposedDeletes: AgentProposedDelete[];
+  libraryPlan?: LibraryPlan;
   referencedItems: AgentReferencedItem[];
   /** Clarifying questions a completed turn asks the user. */
   questions?: AgentQuestion[];
@@ -81,6 +84,20 @@ export function applyAgentTurnTerminalWrites(
   const nowTimestamp = Timestamp.fromDate(now);
   const assistantMessageId = buildAgentAssistantMessageId(turnId);
   const messageStatus = toMessageTurnStatus(state);
+  const libraryPlan =
+    messageStatus === 'completed' && !state.questions?.length
+      ? state.libraryPlan
+      : undefined;
+  if (libraryPlan) {
+    writeLibraryProposal(
+      transaction,
+      userId,
+      threadId,
+      turnId,
+      libraryPlan,
+      now,
+    );
+  }
 
   transaction.set(
     FirestorePaths.agentThreadMessages(userId, threadId).doc(
@@ -92,6 +109,7 @@ export function applyAgentTurnTerminalWrites(
       createdAt: now,
       executedActions: state.executedActions,
       proposedDeletes: state.proposedDeletes,
+      ...(libraryPlan ? { libraryProposalId: turnId } : {}),
       referencedItems: state.referencedItems,
       questions: state.questions,
       turnId,

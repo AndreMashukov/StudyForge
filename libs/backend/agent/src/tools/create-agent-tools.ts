@@ -1,3 +1,7 @@
+import {
+  createLibraryChangeTools,
+  type ILibraryChangeToolState,
+} from '../library-changes/library-change-tools';
 import type {
   AgentActionKind,
   AgentActionResult,
@@ -110,6 +114,7 @@ export interface AgentToolRuntimeContext {
   abortSignal?: AbortSignal;
   /** Set on free onboarding starter-course turns. */
   starterCourse?: IStarterCourseRuntime;
+  libraryChanges?: ILibraryChangeToolState;
 }
 
 export interface AgentToolDefinition {
@@ -1846,6 +1851,16 @@ export function createAgentToolDefinitions(
         });
       }),
     );
+  }
+  if (context.libraryChanges) {
+    return [
+      ...definitions.filter(
+        (tool) =>
+          tool.name !== 'propose_delete_directory' &&
+          tool.name !== 'propose_delete_documents',
+      ),
+      ...createLibraryChangeTools(context.userId, context.libraryChanges),
+    ];
   }
   return starter
     ? definitions.filter((tool) =>

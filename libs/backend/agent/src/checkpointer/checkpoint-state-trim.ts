@@ -55,7 +55,13 @@ function trimValueForCheckpoint(value: unknown, depth = 0): unknown {
 export function trimToolOutcomeForCheckpoint(
   outcome: AgentToolOutcome,
 ): AgentToolOutcome {
-  if (!outcome.ok || outcome.result === undefined) {
+  // Proposal arguments have already been validated and size-limited. Clipping
+  // their arrays would change the set of items after a resumed turn.
+  if (
+    !outcome.ok ||
+    outcome.result === undefined ||
+    outcome.name === 'propose_library_changes'
+  ) {
     return outcome;
   }
   return {

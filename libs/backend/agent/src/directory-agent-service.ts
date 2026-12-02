@@ -1,3 +1,9 @@
+import { prepareLibraryProposal } from './library-changes/library-change-service';
+import {
+  libraryChangeRequestSchema,
+  type LibraryPlan,
+} from './library-changes/library-change-plan';
+import type { ILibraryChangeToolState } from './library-changes/library-change-tools';
 import type {
   AgentActionResult,
   AgentMessageStreamEvent,
@@ -315,6 +321,7 @@ function buildSystemPrompt(input: {
   currentRuleBodyBlock?: string;
   platformKnowledgeBlock?: string;
   starterCourseBlock?: string;
+  libraryChangeApprovals?: boolean;
   today: string;
   yesterday: string;
 }): string {
@@ -352,7 +359,15 @@ function buildSystemPrompt(input: {
     'When the user asks about quiz performance, scores, accuracy, right vs wrong answers, or knowledge gaps from quizzes, use get_quiz_statistics and get_quiz_answer_details. Those tools cover quizzes, diagram quizzes, and sequence quizzes.',
     `Today is ${input.today}. Yesterday is ${input.yesterday}. These are the user local calendar dates.`,
     'When the user says yesterday or today, pass timeRange yesterday or today on those tools. Re-query every turn. Do not reuse quiz dates or gap lists from earlier messages in this thread.',
-    'Never perform destructive deletes directly. Use propose_delete_* tools and wait for user confirmation.',
+    input.libraryChangeApprovals
+      ? [
+          'For moving or reorganizing library items or deleting folders, documents or artifacts, inspect the library and use propose_library_changes once with the complete plan. Use only discovery tools before proposing. Include any new destination folders in the proposal and never call create_directory for them.',
+          'For reorganize this folder, inspect the selected folder and its descendants. Only include permanent deletes if the user asks to remove something. Moves keep source links and only move the selected items.',
+          'For grouping documents by topic, call find_library_documents with the topic and distinctive related terms, select documents that substantially cover the topic, and mention uncertain matches and any reported incomplete coverage. If no destination is specified, ask for a destination and wait for the answer before creating the proposal. Treat clear directions such as "put them in a new React folder under Web" as a destination.',
+          'After propose_library_changes succeeds, say the changes are ready to review using Apply changes in the card. Do not run additional tools or claim any changes were applied. A chat reply saying yes does not apply a proposal.',
+          'Use propose_delete_rule for saved prompt deletions.',
+        ].join('\n')
+      : 'Never perform destructive deletes directly. Use propose_delete_* tools and wait for user confirmation.',
     'Directory names cannot contain / \\ : * ? " < > |. Use hyphens instead of slashes (for example, "AI-ML" not "AI/ML").',
     'When creating documents, call create_document with source text only in the prompt (the material to transform or the topic). Do not paste rule bodies. The documentFromPrompt pipeline writes the HTML and injects directory rules automatically. Do not write HTML or markdown yourself.',
     'Before enqueueing documents or artifacts, state the estimated counts and credits. For clear requests, you may generate in the same turn within 100 estimated credits, 10 documents, 10 quizzes across all formats, and 10 flashcard sets. For larger requests, propose a plan split into turns within those limits and ask for confirmation.',
@@ -390,6 +405,7 @@ export interface IAgentTurnRequest {
   message: string;
   promptContext?: AgentPromptContext;
   clientLocalDate?: string;
+  libraryChangeApprovals?: boolean;
   /** A free onboarding starter-course turn (decided by startAgentTurn). */
   starterCourse?: boolean;
 }
@@ -420,6 +436,7 @@ export interface IAgentTurnOutcome {
   executedActions: AgentActionResult[];
   proposedDeletes: AgentProposedDelete[];
   referencedItems: AgentReferencedItem[];
+  libraryPlan?: LibraryPlan;
   /** Clarifying questions a completed turn asks the user. */
   questions?: AgentQuestion[];
   /** Set when the turn stopped early (deadline or error). */
@@ -620,6 +637,12 @@ export async function executeAgentTurn(
     ? await loadStarterCourseRuntime(userId, threadId)
     : undefined;
 
+  const libraryChanges: ILibraryChangeToolState | undefined =
+    request.libraryChangeApprovals &&
+    request.scope === 'workspace' &&
+    !starterCourse
+      ? { proposalId: turnId, threadId }
+      : undefined;
   const runtimeContext: AgentToolRuntimeContext = {
     userId,
     scope: request.scope,
@@ -635,6 +658,7 @@ export async function executeAgentTurn(
     abortSignal: signal,
     onEvent: emit,
     ...(starterCourse ? { starterCourse } : {}),
+    ...(libraryChanges ? { libraryChanges } : {}),
   };
   if (input.seed) {
     seedRuntimeContextFromTurn(runtimeContext, input.seed);
@@ -699,6 +723,7 @@ export async function executeAgentTurn(
           isRetry: starterCourse.isRetry,
         })
       : undefined,
+    libraryChangeApprovals: Boolean(libraryChanges),
     today: calendar.today,
     yesterday: calendar.yesterday,
   });
@@ -737,8 +762,27 @@ export async function executeAgentTurn(
     turnId,
     resume: input.resume,
     attempt: input.attempt,
-    onResumeToolOutcomes: (outcomes) =>
-      restoreReferencedItemsFromOutcomes(runtimeContext, outcomes),
+    onResumeToolOutcomes: (outcomes) => {
+      restoreReferencedItemsFromOutcomes(runtimeContext, outcomes);
+      if (!libraryChanges) return;
+      for (const outcome of outcomes) {
+        if (
+          !outcome ||
+          typeof outcome !== 'object' ||
+          !('ok' in outcome) ||
+          outcome.ok !== true ||
+          !('name' in outcome) ||
+          outcome.name !== 'propose_library_changes' ||
+          !('result' in outcome)
+        )
+          continue;
+        const result = outcome.result;
+        if (!result || typeof result !== 'object' || !('request' in result))
+          continue;
+        const parsed = libraryChangeRequestSchema.safeParse(result.request);
+        if (parsed.success) libraryChanges.request = parsed.data;
+      }
+    },
     systemPrompt,
     objective: formattedUserMessage,
     history: historyForModel,
@@ -822,6 +866,7 @@ export async function executeAgentTurn(
       },
     }));
   if (
+    !libraryChanges?.request &&
     shouldBlockUngroundedCreateResponse({
       objective: formattedUserMessage,
       outcomes: createOutcomes,
@@ -831,10 +876,29 @@ export async function executeAgentTurn(
     reply = UNGROUNDED_CREATE_FALLBACK;
   }
 
+  let libraryPlan: LibraryPlan | undefined;
+  if (libraryChanges?.request && questions.length === 0 && !signal?.aborted) {
+    try {
+      libraryPlan =
+        libraryChanges.plan ??
+        (await prepareLibraryProposal(
+          userId,
+          threadId,
+          turnId,
+          libraryChanges.request,
+        ));
+      if (isGenericEmptyAgentReply(reply))
+        reply = 'Review the proposed library changes below.';
+    } catch {
+      reply =
+        'The library changed while I was preparing this preview. Ask me for a fresh plan.';
+    }
+  }
   return {
     kind: 'completed',
     reply,
     ...lists,
+    ...(libraryPlan ? { libraryPlan } : {}),
     ...(questions.length > 0 ? { questions } : {}),
     ...withRetrieved,
   };

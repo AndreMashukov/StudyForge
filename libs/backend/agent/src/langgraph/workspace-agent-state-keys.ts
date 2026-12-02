@@ -8,6 +8,7 @@ export const WORKSPACE_AGENT_STATE_KEYS = {
   systemPrompt: 'systemPrompt',
   history: 'history',
   planSteps: 'planSteps',
+  libraryChanges: 'libraryChanges',
   pastSteps: 'pastSteps',
   allToolOutcomes: 'allToolOutcomes',
   executedStepCount: 'executedStepCount',

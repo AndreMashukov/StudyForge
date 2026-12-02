@@ -1,0 +1,51 @@
+import { logger } from 'firebase-functions/v2';
+import { HttpsError, onCall } from 'firebase-functions/v2/https';
+import { onDocumentCreated } from 'firebase-functions/v2/firestore';
+import { approveAgentLibraryChangesRequestSchema } from '@shared-types';
+import { validateVerifiedAuth } from '@study-forge/backend-core/lib/auth';
+import {
+  approveAgentLibraryChanges as approveChanges,
+  runAgentLibraryChanges as applyChanges,
+} from '@study-forge/backend-agent';
+
+export const approveAgentLibraryChanges = onCall(
+  { region: 'asia-east1', cors: true, timeoutSeconds: 60 },
+  async (request) => {
+    const userId = await validateVerifiedAuth(request);
+    const parsed = approveAgentLibraryChangesRequestSchema.safeParse(
+      request.data,
+    );
+    if (!parsed.success)
+      throw new HttpsError(
+        'invalid-argument',
+        'A thread and proposal ID are required.',
+      );
+    return approveChanges(userId, parsed.data);
+  },
+);
+
+/** The job is created atomically with approval. Firestore retries delivery
+ * if an instance stops before the worker finishes. */
+export const runAgentLibraryChanges = onDocumentCreated(
+  {
+    document:
+      'users/{userId}/agentThreads/{threadId}/libraryProposals/{proposalId}/jobs/apply',
+    region: 'asia-east1',
+    timeoutSeconds: 540,
+    retry: true,
+  },
+  async (event) => {
+    const { userId, threadId, proposalId } = event.params;
+    try {
+      await applyChanges(userId, threadId, proposalId);
+    } catch (error) {
+      logger.error('Could not finish applying agent library changes', {
+        userId,
+        threadId,
+        proposalId,
+        error,
+      });
+      throw error;
+    }
+  },
+);

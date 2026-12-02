@@ -1,3 +1,4 @@
+import { restrictAgentToolSession } from '../../tools/agent-tool-session';
 import type { RunnableConfig } from '@langchain/core/runnables';
 import { WORKSPACE_AGENT_STATE_KEYS } from '../workspace-agent-state-keys';
 import type { WorkspaceAgentState } from '../workspace-agent-state';
@@ -15,6 +16,16 @@ import { logNodeEnter, logNodeExitError, logNodeExitOk } from './node-logger';
 import { throwIfAgentRequestAborted } from '../../runner/agent-request-abort';
 
 const NODE_NAME = 'executor';
+const LIBRARY_PREVIEW_TOOLS = new Set([
+  'find_library_documents',
+  'list_directories',
+  'list_documents',
+  'list_artifacts',
+  'get_document_content',
+  'present_items',
+  'search_knowledge',
+  'propose_library_changes',
+]);
 
 export type ExecutorNodeResult = Partial<WorkspaceAgentState>;
 
@@ -68,6 +79,7 @@ export async function executorNode(
       message: `Step ${executedStepCount + 1} of ${totalSteps}: ${currentStep}`,
     });
 
+    const libraryChanges = state[WORKSPACE_AGENT_STATE_KEYS.libraryChanges];
     const stepResult = await runWorkspaceExecutorStep({
       userId: runtime.userId,
       systemPrompt,
@@ -75,7 +87,9 @@ export async function executorNode(
       step: currentStep,
       pastSteps,
       history,
-      toolSession: runtime.toolSession,
+      toolSession: libraryChanges
+        ? restrictAgentToolSession(runtime.toolSession, LIBRARY_PREVIEW_TOOLS)
+        : runtime.toolSession,
       onEvent: runtime.onEvent,
       signal: runtime.abortSignal,
     });
@@ -86,13 +100,18 @@ export async function executorNode(
       toolOutcomes: stepResult.toolOutcomes,
     });
 
+    const proposed = stepResult.toolOutcomes.some(
+      (outcome) => outcome.ok && outcome.name === 'propose_library_changes',
+    );
     logNodeExitOk(NODE_NAME, state);
     return {
       [WORKSPACE_AGENT_STATE_KEYS.pastSteps]: [nextPastStep],
       [WORKSPACE_AGENT_STATE_KEYS.allToolOutcomes]: stepResult.toolOutcomes,
       [WORKSPACE_AGENT_STATE_KEYS.executedStepCount]: executedStepCount + 1,
-      [WORKSPACE_AGENT_STATE_KEYS.planSteps]: planSteps.slice(1),
-      [WORKSPACE_AGENT_STATE_KEYS.plannerIntent]: 'replan',
+      [WORKSPACE_AGENT_STATE_KEYS.planSteps]: proposed
+        ? []
+        : planSteps.slice(1),
+      [WORKSPACE_AGENT_STATE_KEYS.plannerIntent]: proposed ? 'final' : 'replan',
     };
   } catch (err) {
     logNodeExitError(NODE_NAME, state, err);

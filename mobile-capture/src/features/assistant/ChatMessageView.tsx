@@ -17,6 +17,7 @@ import {
 import { ItemRow } from '../shell/ui';
 import { openLink } from '../library/ReaderBlock';
 import { replyCards, type IChatMessage } from './agentEvents';
+import { AgentLibraryProposalCard } from './AgentLibraryProposalCard';
 import { RichReplyView } from './RichReplyView';
 import { shouldUseRichReplyView } from './richReply';
 
@@ -145,6 +146,9 @@ export function ChatMessageView({ message }: { message: IChatMessage }) {
             />
           ))}
         </View>
+      ) : null}
+      {message.libraryProposal ? (
+        <AgentLibraryProposalCard request={message.libraryProposal} />
       ) : null}
       {message.deletes.map((proposal) => (
         <DeleteProposalCard

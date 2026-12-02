@@ -47,6 +47,7 @@ export const agentTurnRequestRecordSchema = z.object({
   message: z.string(),
   promptContext: agentPromptContextSchema.optional(),
   clientLocalDate: z.string().optional(),
+  libraryChangeApprovals: z.boolean().optional(),
   directoryId: z.string().trim().min(1).optional(),
 });
 

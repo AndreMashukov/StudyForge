@@ -27,6 +27,7 @@ export const WorkspaceAgentStateAnnotation = Annotation.Root({
     reducer: (_current, update) => update,
     default: () => [],
   }),
+  [WORKSPACE_AGENT_STATE_KEYS.libraryChanges]: Annotation<boolean>(),
   [WORKSPACE_AGENT_STATE_KEYS.pastSteps]: Annotation<
     AgentPlanExecutePastStep[]
   >({

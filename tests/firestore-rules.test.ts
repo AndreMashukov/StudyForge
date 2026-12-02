@@ -626,6 +626,26 @@ describe('firestore.rules client write hardening', () => {
       await assertSucceeds(getDoc(doc(owner.firestore(), turnPath)));
     });
 
+    it('allows only the verified owner to get a library proposal and denies client approvals', async () => {
+      const path = `${threadPath}/libraryProposals/${turnId}`;
+      await testEnv.withSecurityRulesDisabled(async (context) => {
+        await setDoc(doc(context.firestore(), path), { status: 'pending' });
+      });
+      const owner = testEnv
+        .authenticatedContext(OWNER_UID, verified)
+        .firestore();
+      const other = testEnv
+        .authenticatedContext(OTHER_UID, verified)
+        .firestore();
+
+      await assertSucceeds(getDoc(doc(owner, path)));
+      await assertFails(getDoc(doc(other, path)));
+      await assertFails(
+        getDocs(collection(owner, `${threadPath}/libraryProposals`)),
+      );
+      await assertFails(updateDoc(doc(owner, path), { status: 'applying' }));
+    });
+
     it('denies listing turns and every client write', async () => {
       const owner = testEnv.authenticatedContext(OWNER_UID, verified);
       await assertFails(

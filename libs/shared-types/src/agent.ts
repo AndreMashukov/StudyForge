@@ -349,6 +349,7 @@ export interface IAgentThreadMessage {
   promptContext?: AgentPromptContext;
   executedActions?: AgentActionResult[];
   proposedDeletes?: AgentProposedDelete[];
+  libraryProposalId?: string;
   referencedItems?: AgentReferencedItem[];
   /** Assistant messages only: clarifying questions for the user to answer. */
   questions?: AgentQuestion[];

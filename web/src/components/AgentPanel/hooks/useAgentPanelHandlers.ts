@@ -130,6 +130,7 @@ export function useAgentPanelHandlers(input: {
           turnId,
           promptContext: activePromptContext,
           clientLocalDate: formatLocalIsoDate(),
+          libraryChangeApprovals: true,
           ...(agentPrompt
             ? { agentPrompt: { source: agentPrompt.source, id: agentPrompt.id } }
             : {}),

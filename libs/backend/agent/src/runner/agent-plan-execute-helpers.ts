@@ -19,6 +19,7 @@ export const agentPlanOutputSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('plan'),
     steps: z.array(z.string().trim().min(1)).min(1).max(MAX_PLAN_STEPS),
+    libraryChanges: z.boolean().optional(),
   }),
   z.object({
     type: z.literal('response'),
@@ -70,6 +71,28 @@ export function formatVerifiedToolResults(
     .map((outcome) => {
       if (!outcome.ok) {
         return `- ${outcome.name}: FAILED (${outcome.error ?? 'unknown error'})`;
+      }
+
+      if (
+        outcome.name === 'find_library_documents' &&
+        isRecord(outcome.result) &&
+        Array.isArray(outcome.result.matches)
+      ) {
+        const matches = outcome.result.matches.flatMap((match) => {
+          if (!isRecord(match)) return [];
+          return [
+            formatEntityRef(match),
+            asString(match.folder),
+            asString(match.description),
+            asString(match.excerpt),
+          ]
+            .filter(Boolean)
+            .join(' · ');
+        });
+        const coverage = outcome.result.incomplete
+          ? ' Search coverage is incomplete.'
+          : '';
+        return `- ${outcome.name}: OK, ${matches.length} candidates.${coverage}\n${matches.join('\n')}`;
       }
 
       if (Array.isArray(outcome.result)) {
@@ -226,6 +249,11 @@ export function buildPlannerPrompt(input: {
     'Rules:',
     '- The response string is JSON: escape every backslash and double quote inside it (write \\\\frac for \\frac in a formula, \\" for a quote in a plotly block or diagram label) and use \\n for line breaks.',
     '- Steps must be plain language, not tool JSON.',
+    ...(input.tools.some(({ name }) => name === 'propose_library_changes')
+      ? [
+          '- Set "libraryChanges":true on plans to move, reorganize or delete library folders, documents or artifacts. Use discovery and end with one call to propose_library_changes. If the topic grouping destination is unspecified, return a question for the destination before planning any changes.',
+        ]
+      : []),
     '- Each step should be achievable with the available tools in one focused pass.',
     '- Do not include steps that were already completed.',
     '- Prefer a direct response when no tools are needed.',

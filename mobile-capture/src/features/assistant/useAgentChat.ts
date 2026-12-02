@@ -368,6 +368,7 @@ export function useAgentChat(
           turnId,
           message,
           clientLocalDate: localIsoDate(),
+          libraryChangeApprovals: true,
           ...(agentPrompt
             ? { agentPrompt: { source: agentPrompt.source, id: agentPrompt.id } }
             : {}),

@@ -338,6 +338,9 @@ export async function startAgentTurn(
           leaseId: null,
           request: {
             message: agentMessage,
+            ...(input.libraryChangeApprovals
+              ? { libraryChangeApprovals: true }
+              : {}),
             ...(input.promptContext
               ? { promptContext: input.promptContext }
               : {}),

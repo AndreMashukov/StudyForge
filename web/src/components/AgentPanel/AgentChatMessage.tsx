@@ -5,6 +5,7 @@ import { MarkdownRenderer } from '../MarkdownRenderer';
 import { Spinner } from '../ui/Spinner';
 import { cn } from '../../lib/utils';
 import { stripAgentThinkingContent } from '../../utils/stripAgentThinkingContent';
+import { AgentLibraryProposalCard } from './AgentLibraryProposalCard';
 import { AgentDeleteProposalCard } from './AgentDeleteProposalCard';
 import type { IAgentChatMessage } from './IAgentPanel';
 import { useSmoothedText } from './hooks/useSmoothedText';
@@ -131,6 +132,10 @@ export const AgentChatMessage: React.FC<IAgentChatMessage> = ({
               </span>
             ))}
           </div>
+        ) : null}
+
+        {!isLive && entry.libraryProposal ? (
+          <AgentLibraryProposalCard request={entry.libraryProposal} />
         ) : null}
 
         {!isLive && proposedDeletes.length > 0 ? (

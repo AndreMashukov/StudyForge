@@ -1,5 +1,6 @@
 import type {
   AgentActionResult,
+  ApproveAgentLibraryChangesRequest,
   AgentMessageTurnStatus,
   AgentPromptContext,
   AgentProposedDelete,
@@ -36,6 +37,7 @@ export interface IAgentConversationEntry {
   agentPromptName?: string;
   executedActions: AgentActionResult[];
   proposedDeletes: AgentProposedDelete[];
+  libraryProposal?: ApproveAgentLibraryChangesRequest;
   referencedItems: AgentReferencedItem[];
   /** Clarifying questions this finished assistant reply asks. */
   questions?: AgentQuestion[];
@@ -96,6 +98,14 @@ function fromThreadMessage(
       : {}),
     executedActions: message.executedActions ?? [],
     proposedDeletes: message.proposedDeletes ?? [],
+    ...(message.libraryProposalId
+      ? {
+          libraryProposal: {
+            threadId: message.threadId,
+            proposalId: message.libraryProposalId,
+          },
+        }
+      : {}),
     referencedItems: message.referencedItems ?? [],
     ...(message.questions?.length ? { questions: message.questions } : {}),
     ...(message.turnId ? { turnId: message.turnId } : {}),

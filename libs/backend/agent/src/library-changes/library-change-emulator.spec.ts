@@ -1,0 +1,430 @@
+import { randomUUID } from 'node:crypto';
+import { getAuth as getAdminAuth } from 'firebase-admin/auth';
+import {
+  initializeApp as initializeClient,
+  deleteApp as deleteClient,
+} from 'firebase/app';
+import {
+  connectAuthEmulator,
+  getAuth,
+  signInWithEmailAndPassword,
+} from 'firebase/auth';
+import {
+  connectFunctionsEmulator,
+  getFunctions,
+  httpsCallable,
+} from 'firebase/functions';
+import {
+  connectFirestoreEmulator,
+  doc,
+  getFirestore,
+  onSnapshot,
+} from 'firebase/firestore';
+import {
+  deleteApp,
+  getApps,
+  initializeApp,
+  type App,
+} from 'firebase-admin/app';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { FirestorePaths } from '@study-forge/backend-core/lib/firestore-paths';
+import { buildDirectoryItemId } from '@shared-types';
+import { DocumentService } from '@study-forge/backend-documents/document-storage';
+import {
+  findLibraryDocuments,
+  libraryCollections,
+  libraryProposalRef,
+} from './library-change-firestore';
+import {
+  libraryChangeRequestSchema,
+  type LibraryChangeRequest,
+} from './library-change-plan';
+import {
+  approveAgentLibraryChanges,
+  prepareLibraryProposal,
+  runAgentLibraryChanges,
+  writeLibraryProposal,
+} from './library-change-service';
+
+describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)(
+  'library change approval in Firestore',
+  () => {
+    let app: App | undefined;
+    const threadId = 'library-thread';
+    const proposalId = 'library-proposal';
+    const projectId = 'demo-study-forge-rules-test';
+
+    beforeAll(() => {
+      if (!getApps().length) app = initializeApp({ projectId });
+    });
+    afterAll(async () => {
+      if (app) await deleteApp(app);
+    });
+
+    async function seed() {
+      const userId = randomUUID();
+      const inbox = FirestorePaths.directory(userId, 'inbox');
+      const web = FirestorePaths.directory(userId, 'web');
+      await Promise.all([
+        inbox.set({
+          name: 'Inbox',
+          path: '/Inbox',
+          parentId: null,
+          documentCount: 1,
+          quizCount: 1,
+        }),
+        web.set({
+          name: 'Web',
+          path: '/Web',
+          parentId: null,
+          matchQuizCount: 1,
+        }),
+        FirestorePaths.document(userId, 'react').set({
+          title: 'Frontend rendering',
+          directoryId: 'inbox',
+          description: 'UI notes',
+        }),
+        FirestorePaths.quiz(userId, 'quiz').set({
+          title: 'React quiz',
+          directoryId: 'inbox',
+          documentId: 'react',
+          documentIds: ['react', 'other'],
+        }),
+        FirestorePaths.matchQuiz(userId, 'delete-me').set({
+          title: 'Old quiz',
+          directoryId: 'web',
+          documentId: 'other',
+        }),
+        FirestorePaths.agentThread(userId, threadId).set({
+          scope: 'workspace',
+        }),
+      ]);
+      return { userId, inbox, web };
+    }
+
+    async function preview(userId: string, request: LibraryChangeRequest) {
+      const ref = libraryProposalRef(userId, threadId, proposalId);
+      const plan = await prepareLibraryProposal(
+        userId,
+        threadId,
+        proposalId,
+        request,
+      );
+      await ref.firestore.runTransaction(async (transaction) => {
+        writeLibraryProposal(
+          transaction,
+          userId,
+          threadId,
+          proposalId,
+          plan,
+          new Date(),
+        );
+      });
+      return ref;
+    }
+
+    it('applies a grouped move and delete once with concurrent approvals and worker deliveries', async () => {
+      const { userId, inbox, web } = await seed();
+      const ref = await preview(
+        userId,
+        libraryChangeRequestSchema.parse({
+          folders: [{ key: 'react', name: 'React', parentId: 'web' }],
+          moves: [
+            { itemType: 'document', id: 'react', newFolderKey: 'react' },
+            { itemType: 'quiz', id: 'quiz', destinationId: 'web' },
+          ],
+          deletes: [{ itemType: 'matchQuiz', id: 'delete-me' }],
+        }),
+      );
+      const approve = () =>
+        approveAgentLibraryChanges(userId, { threadId, proposalId });
+      const run = () => runAgentLibraryChanges(userId, threadId, proposalId);
+
+      expect((await ref.get()).get('status')).toBe('pending');
+      expect(
+        (await FirestorePaths.document(userId, 'react').get()).get(
+          'directoryId',
+        ),
+      ).toBe('inbox');
+      await expect(
+        approveAgentLibraryChanges('other-user', { threadId, proposalId }),
+      ).rejects.toThrow('not found');
+      await Promise.all([approve(), approve()]);
+      await Promise.all([run(), run()]);
+      await run();
+
+      const [proposal, source, destination, document, quiz, deleted] =
+        await Promise.all([
+          ref.get(),
+          inbox.get(),
+          web.get(),
+          FirestorePaths.document(userId, 'react').get(),
+          FirestorePaths.quiz(userId, 'quiz').get(),
+          FirestorePaths.matchQuiz(userId, 'delete-me').get(),
+        ]);
+      const reactFolderId = document.get('directoryId');
+      const [reactFolder, documentIndex, quizIndex] = await Promise.all([
+        FirestorePaths.directory(userId, reactFolderId).get(),
+        FirestorePaths.directoryItem(
+          userId,
+          reactFolderId,
+          buildDirectoryItemId('document', 'react'),
+        ).get(),
+        FirestorePaths.directoryItem(
+          userId,
+          'web',
+          buildDirectoryItemId('quiz', 'quiz'),
+        ).get(),
+      ]);
+
+      expect(proposal.data()).toMatchObject({
+        status: 'completed',
+        completedCount: 4,
+      });
+      expect(source.data()).toMatchObject({ documentCount: 0, quizCount: 0 });
+      expect(destination.data()).toMatchObject({
+        childCount: 1,
+        quizCount: 1,
+        matchQuizCount: 0,
+      });
+      expect(reactFolder.data()).toMatchObject({
+        documentCount: 1,
+        path: '/Web/React',
+      });
+      expect(documentIndex.get('sourceId')).toBe('react');
+      expect(quizIndex.get('sourceId')).toBe('quiz');
+      expect(quiz.data()).toMatchObject({
+        directoryId: 'web',
+        documentId: 'react',
+        documentIds: ['react', 'other'],
+      });
+      expect(deleted.exists).toBe(false);
+    }, 20_000);
+
+    it('moves a folder and its descendants without rewriting the contents', async () => {
+      const { userId, inbox, web } = await seed();
+      const child = FirestorePaths.directory(userId, 'child');
+      const document = FirestorePaths.document(userId, 'react');
+      await child.set({
+        name: 'Child',
+        parentId: 'inbox',
+        path: '/Inbox/Child',
+        level: 1,
+      });
+      const ref = await preview(
+        userId,
+        libraryChangeRequestSchema.parse({
+          moves: [{ itemType: 'directory', id: 'inbox', destinationId: 'web' }],
+        }),
+      );
+      const before = (await document.get()).updateTime;
+
+      await approveAgentLibraryChanges(userId, { threadId, proposalId });
+      await runAgentLibraryChanges(userId, threadId, proposalId);
+
+      expect((await ref.get()).data()).toMatchObject({
+        status: 'completed',
+        completedCount: 1,
+      });
+      expect((await inbox.get()).data()).toMatchObject({
+        parentId: 'web',
+        level: 1,
+        path: '/Web/Inbox',
+      });
+      expect((await child.get()).data()).toMatchObject({
+        parentId: 'inbox',
+        level: 2,
+        path: '/Web/Inbox/Child',
+      });
+      expect((await web.get()).get('childCount')).toBe(1);
+      expect((await document.get()).updateTime).toEqual(before);
+    }, 20_000);
+
+    it('marks an affected folder stale if a new item appears before approval', async () => {
+      const { userId, web } = await seed();
+      const ref = await preview(
+        userId,
+        libraryChangeRequestSchema.parse({
+          deletes: [{ itemType: 'directory', id: 'web' }],
+        }),
+      );
+      const newItem = libraryCollections.sequenceQuiz(userId).doc('new-item');
+      await newItem.set({ title: 'New item', directoryId: 'web' });
+
+      await approveAgentLibraryChanges(userId, { threadId, proposalId });
+      await runAgentLibraryChanges(userId, threadId, proposalId);
+
+      expect((await ref.get()).data()).toMatchObject({
+        status: 'stale',
+        completedCount: 0,
+      });
+      expect((await web.get()).exists).toBe(true);
+      expect((await newItem.get()).exists).toBe(true);
+    }, 20_000);
+
+    it('stops after a cleanup failure and leaves later changes pending', async () => {
+      const { userId, inbox } = await seed();
+      const ref = await preview(
+        userId,
+        libraryChangeRequestSchema.parse({
+          deletes: [{ itemType: 'directory', id: 'inbox' }],
+        }),
+      );
+      const failure = vi
+        .spyOn(DocumentService, 'deleteDocument')
+        .mockRejectedValue(new Error('Storage unavailable'));
+      try {
+        await approveAgentLibraryChanges(userId, { threadId, proposalId });
+        await runAgentLibraryChanges(userId, threadId, proposalId);
+
+        expect((await ref.get()).data()).toMatchObject({
+          status: 'failed',
+          completedCount: 2,
+          error: expect.stringContaining('cleanup did not finish'),
+        });
+        expect((await inbox.get()).exists).toBe(true);
+        expect(
+          (await FirestorePaths.document(userId, 'react').get()).exists,
+        ).toBe(false);
+        expect((await FirestorePaths.quiz(userId, 'quiz').get()).exists).toBe(
+          false,
+        );
+      } finally {
+        failure.mockRestore();
+      }
+    }, 20_000);
+
+    it('finds a document with a generic title by its indexed text', async () => {
+      const { userId } = await seed();
+      await FirestorePaths.documents(userId)
+        .parent.collection('searchRecords')
+        .doc('document_react')
+        .set({
+          itemType: 'document',
+          sourceId: 'react',
+          directoryId: 'inbox',
+          title: 'Frontend rendering',
+          text: 'Using React for rendering the components.',
+          deleted: false,
+          schemaVersion: 2,
+          contentHash: 'content',
+        });
+
+      expect(
+        await findLibraryDocuments(userId, 'React', ['useState']),
+      ).toMatchObject({
+        matches: [{ id: 'react', folder: '/Inbox' }],
+        incomplete: false,
+      });
+    }, 20_000);
+
+    it.skipIf(!process.env.AGENT_APPROVAL_FUNCTIONS_TEST)(
+      'applies through the callable and streams completion to a second signed-in client',
+      async () => {
+        const userId = randomUUID();
+        await Promise.all([
+          FirestorePaths.directory(userId, 'inbox').set({
+            name: 'Inbox',
+            path: '/Inbox',
+            parentId: null,
+            quizCount: 1,
+          }),
+          FirestorePaths.directory(userId, 'web').set({
+            name: 'Web',
+            path: '/Web',
+            parentId: null,
+            matchQuizCount: 1,
+          }),
+          FirestorePaths.quiz(userId, 'quiz').set({
+            title: 'React quiz',
+            directoryId: 'inbox',
+          }),
+          FirestorePaths.matchQuiz(userId, 'delete-me').set({
+            title: 'Old quiz',
+            directoryId: 'web',
+          }),
+          FirestorePaths.agentThread(userId, threadId).set({
+            scope: 'workspace',
+          }),
+        ]);
+        await preview(
+          userId,
+          libraryChangeRequestSchema.parse({
+            moves: [{ itemType: 'quiz', id: 'quiz', destinationId: 'web' }],
+            deletes: [{ itemType: 'matchQuiz', id: 'delete-me' }],
+          }),
+        );
+        const email = `${userId}@example.test`;
+        const password = randomUUID();
+        await getAdminAuth().createUser({
+          uid: userId,
+          email,
+          emailVerified: true,
+          password,
+        });
+
+        const clients = ['approver', 'observer'].map((role) => {
+          const client = initializeClient(
+            { projectId, apiKey: 'demo-key' },
+            `${role}-${userId}`,
+          );
+          connectAuthEmulator(getAuth(client), 'http://127.0.0.1:9099', {
+            disableWarnings: true,
+          });
+          connectFunctionsEmulator(
+            getFunctions(client, 'asia-east1'),
+            '127.0.0.1',
+            5001,
+          );
+          connectFirestoreEmulator(getFirestore(client), '127.0.0.1', 8080);
+          return client;
+        });
+        const [approver, observer] = clients;
+        let unsubscribe: (() => void) | undefined;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          await Promise.all(
+            clients.map((client) =>
+              signInWithEmailAndPassword(getAuth(client), email, password),
+            ),
+          );
+          const path = `users/${userId}/agentThreads/${threadId}/libraryProposals/${proposalId}`;
+          const completed = new Promise<void>((resolve, reject) => {
+            timer = setTimeout(
+              () =>
+                reject(new Error('Approval did not reach a terminal status.')),
+              30_000,
+            );
+            unsubscribe = onSnapshot(
+              doc(getFirestore(observer), path),
+              (snapshot) => {
+                if (snapshot.get('status') === 'completed') resolve();
+                if (snapshot.get('status') === 'failed')
+                  reject(new Error(String(snapshot.get('error'))));
+              },
+              reject,
+            );
+          });
+          const approve = httpsCallable(
+            getFunctions(approver, 'asia-east1'),
+            'approveAgentLibraryChanges',
+          );
+          await Promise.all([approve({ threadId, proposalId }), completed]);
+          expect(
+            (await FirestorePaths.quiz(userId, 'quiz').get()).get(
+              'directoryId',
+            ),
+          ).toBe('web');
+          expect(
+            (await FirestorePaths.matchQuiz(userId, 'delete-me').get()).exists,
+          ).toBe(false);
+        } finally {
+          clearTimeout(timer);
+          unsubscribe?.();
+          await Promise.all(clients.map((client) => deleteClient(client)));
+        }
+      },
+      45_000,
+    );
+  },
+);
