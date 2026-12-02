@@ -84,6 +84,10 @@ _Avoid_: diagram test, mermaid quiz
 Ordering quiz: the learner arranges shuffled items into the correct sequence.
 _Avoid_: ordering quiz, sort quiz
 
+**Match quiz**:
+Quiz where the learner pairs each prompt with its matching option.
+_Avoid_: matching exercise (when naming the artifact type)
+
 **Flashcard set**:
 Front/back cards (with optional descriptions) derived from source documents.
 _Avoid_: deck (alone — prefer "flashcard set"), cards

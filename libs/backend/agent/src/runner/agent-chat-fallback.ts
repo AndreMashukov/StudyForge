@@ -234,6 +234,14 @@ function summarizeToolOutcome(outcome: AgentToolOutcome): string {
         : 'Searched prompt templates.';
     case 'generate_quiz':
       return 'Started quiz generation.';
+    case 'generate_diagram_quiz':
+      return 'Started diagram quiz generation.';
+    case 'generate_sequence_quiz':
+      return 'Started sequence quiz generation.';
+    case 'generate_match_quiz':
+      return 'Started match quiz generation.';
+    case 'generate_slide_deck':
+      return 'Started slide deck generation.';
     case 'propose_delete_rule':
     case 'propose_delete_directory':
     case 'propose_delete_documents':

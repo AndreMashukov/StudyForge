@@ -19,6 +19,7 @@ import {
 } from './memory/agent-memory-service';
 import { WorkspaceAgentRunner } from './langgraph/workspace-agent-runner';
 import { withExecutedActionContext } from './runner/agent-history';
+import { emptyGenerationPlanCounts } from './runner/agent-generation-plan';
 import {
   buildIncompleteAgentReply,
   buildReplyFromExecutedActions,
@@ -347,16 +348,19 @@ function buildSystemPrompt(input: {
     'When listing a folder, only include items returned by list_documents. Do not add items from earlier chat claims.',
     'When you create directories or rules, state the full path from tool results (for example /Python/Screenshots).',
     'create_directory without parentId creates inside the folder the user is viewing (UI context), or at the workspace root when nothing is open. Pass parentId "root" only when the user asks for a top-level folder; pass a directory id to nest somewhere else.',
-    'When the user asks where something is or whether work completed, verify with list_directories / list_rules / list_documents and answer from those results.',
+    'When the user asks where something is or whether work completed, verify with list_directories, list_rules, list_documents, or list_artifacts and answer from those results.',
     'When the user asks about quiz performance, scores, accuracy, right vs wrong answers, or knowledge gaps from quizzes, use get_quiz_statistics and get_quiz_answer_details. Those tools cover quizzes, diagram quizzes, and sequence quizzes.',
     `Today is ${input.today}. Yesterday is ${input.yesterday}. These are the user local calendar dates.`,
     'When the user says yesterday or today, pass timeRange yesterday or today on those tools. Re-query every turn. Do not reuse quiz dates or gap lists from earlier messages in this thread.',
     'Never perform destructive deletes directly. Use propose_delete_* tools and wait for user confirmation.',
     'Directory names cannot contain / \\ : * ? " < > |. Use hyphens instead of slashes (for example, "AI-ML" not "AI/ML").',
     'When creating documents, call create_document with source text only in the prompt (the material to transform or the topic). Do not paste rule bodies. The documentFromPrompt pipeline writes the HTML and injects directory rules automatically. Do not write HTML or markdown yourself.',
-    'When generating documents, quizzes, or flashcard sets, state the estimated item counts and credits before enqueueing jobs. Under 100 credits and within 10 documents, 10 quizzes, and 10 flashcard sets per turn, you may generate in the same response. Above those limits, propose a smaller plan and ask for confirmation.',
-    'Never generate slide decks, diagram quizzes, or sequence quizzes from the workspace agent in this version. Explain they must use the app generators instead.',
-    'Route all generation through create_document, generate_quiz, or generate_flashcards. Never invent content directly when a generation pipeline exists.',
+    'Before enqueueing documents or artifacts, state the estimated counts and credits. For clear requests, you may generate in the same turn within 100 estimated credits, 10 documents, 10 quizzes across all formats, and 10 flashcard sets. For larger requests, propose a plan split into turns within those limits and ask for confirmation.',
+    input.scope === 'workspace' && !input.starterCourseBlock
+      ? 'The workspace agent generates quizzes, flashcard sets, diagram quizzes, sequence quizzes, match quizzes, and slide decks. Estimate 5 credits per quiz, sequence quiz, or match quiz, 10 per diagram quiz or flashcard set, and 30 per slide deck including generated images. The active tool catalog takes precedence over older capability guidance in retrieved knowledge.'
+      : 'Use the active tool catalog to determine which content you can generate in this turn.',
+    'Use create_document and the artifact generation tools for all saved generation. Artifacts require completed sources from one directory. If a source needs to be created, queue it first and ask the user to continue in a later turn once it is ready.',
+    'Report whether the requested work was queued or completed. When an artifact generation tool returns itemType and id, pass them to present_items to show the artifact card.',
     'When creating rules, search published rule blueprints first with search_rule_blueprints. Use create_rule_from_blueprint with a customized variant based on the best matching blueprint. Do not copy from existing user rules as templates. Exception: saving the current request as an agent prompt uses create_rule directly.',
     'Agent prompts: a rule whose applicableTo is ["agent"] is a saved request the user runs by typing "/" in this chat. It is global: never attach it to a directory, and never combine "agent" with other applicableTo values. Product copy calls it a "Workspace agent prompt".',
     'When the user asks to save the current request as a prompt (or "save this", "make this a prompt"), call create_rule with applicableTo ["agent"]. Write a reusable request, not a transcript: keep relative dates relative ("today", "yesterday", "this week"), drop one-off details such as a specific quiz title unless the user asked to keep them, and fold in refinements they made later in this thread (for example "add a poem", "make the diagram a flowchart"). Keep it under 10,000 characters. Pick a short name (2 to 4 words) and a one-line description unless the user gave them. Save it without asking for confirmation, then reply with the name, the saved text, and that they can run it by typing "/". If you already saved a prompt for this request earlier in this thread, or one with the same name exists, update that prompt (update_rule) instead of saving a second copy; create_rule with an existing agent prompt name also updates it. Do not show the rule ID.',
@@ -627,11 +631,7 @@ export async function executeAgentTurn(
     proposedDeletes: [],
     referencedItems: [],
     seenItems: new Map(),
-    generationBatchCounts: {
-      documents: 0,
-      quizzes: 0,
-      flashcardSets: 0,
-    },
+    generationBatchCounts: emptyGenerationPlanCounts(),
     abortSignal: signal,
     onEvent: emit,
     ...(starterCourse ? { starterCourse } : {}),
