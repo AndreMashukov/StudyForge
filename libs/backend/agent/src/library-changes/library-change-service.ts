@@ -54,6 +54,8 @@ const countFields = {
   matchQuiz: 'matchQuizCount',
 } satisfies Record<AgentReferencedItemType, string>;
 
+const MAX_APPLY_FAILURES = 5;
+
 const cleanupSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('document'), id: z.string() }),
   z.object({ kind: z.literal('slides'), paths: z.array(z.string()) }),
@@ -70,8 +72,11 @@ type Cleanup = z.infer<typeof cleanupSchema>;
 const storedProposalSchema = agentLibraryProposalSchema.extend({
   plan: libraryPlanSchema,
   checked: z.boolean(),
+  failedAttempts: z.number().int().nonnegative().default(0),
   cleanup: cleanupSchema.optional(),
 });
+
+type StoredProposal = z.infer<typeof storedProposalSchema>;
 
 class LibraryChangedError extends Error {
   constructor() {
@@ -156,28 +161,23 @@ export async function approveAgentLibraryChanges(
 }
 
 async function validateProposal(
+  transaction: Transaction,
   userId: string,
-  ref: DocumentReference,
   threadId: string,
+  proposalId: string,
+  plan: LibraryPlan,
 ): Promise<void> {
-  await ref.firestore.runTransaction(async (transaction) => {
-    const proposal = storedProposalSchema.parse(
-      (await transaction.get(ref)).data(),
+  const library = await readLibraryForChanges(userId, transaction);
+  let rebuilt: LibraryPlan;
+  try {
+    rebuilt = buildLibraryChangePlan(plan.request, library, (key) =>
+      folderIdFor(threadId, proposalId, key),
     );
-    if (proposal.status !== 'applying' || proposal.checked) return;
-    const library = await readLibraryForChanges(userId, transaction);
-    let rebuilt: LibraryPlan | undefined;
-    try {
-      rebuilt = buildLibraryChangePlan(proposal.plan.request, library, (key) =>
-        folderIdFor(threadId, ref.id, key),
-      );
-    } catch {
-      throw new LibraryChangedError();
-    }
-    if (!isDeepStrictEqual(rebuilt.steps, proposal.plan.steps))
-      throw new LibraryChangedError();
-    transaction.update(ref, { checked: true });
-  });
+  } catch {
+    throw new LibraryChangedError();
+  }
+  if (!isDeepStrictEqual(rebuilt.steps, plan.steps))
+    throw new LibraryChangedError();
 }
 
 function changeCount(
@@ -522,13 +522,27 @@ export async function runAgentLibraryChanges(
   proposalId: string,
 ): Promise<void> {
   const ref = libraryProposalRef(userId, threadId, proposalId);
+  let progress: StoredProposal | undefined;
   try {
-    await validateProposal(userId, ref, threadId);
     for (;;) {
       const result = await ref.firestore.runTransaction(async (transaction) => {
+        progress = undefined;
         const snapshot = await transaction.get(ref);
+        if (snapshot.get('status') !== 'applying')
+          return { kind: 'stop' } as const;
         const proposal = storedProposalSchema.parse(snapshot.data());
-        if (proposal.status !== 'applying') return { kind: 'stop' } as const;
+        progress = proposal;
+        if (!proposal.checked) {
+          await validateProposal(
+            transaction,
+            userId,
+            threadId,
+            proposalId,
+            proposal.plan,
+          );
+          transaction.update(ref, { checked: true });
+          return { kind: 'continue' } as const;
+        }
         const index = proposal.completedCount;
         if (proposal.cleanup)
           return { kind: 'cleanup', index, cleanup: proposal.cleanup } as const;
@@ -563,27 +577,49 @@ export async function runAgentLibraryChanges(
       }
     }
   } catch (error) {
+    const outcome = await ref.firestore.runTransaction(async (transaction) => {
+      const snapshot = await transaction.get(ref);
+      if (snapshot.get('status') !== 'applying') return 'stop';
+      const parsed = storedProposalSchema.safeParse(snapshot.data());
+      const proposal = parsed.success ? parsed.data : undefined;
+      const stale = error instanceof LibraryChangedError;
+      if (
+        proposal &&
+        progress &&
+        (proposal.checked !== progress.checked ||
+          proposal.completedCount !== progress.completedCount ||
+          Boolean(proposal.cleanup) !== Boolean(progress.cleanup))
+      ) {
+        // Another delivery advanced the journal. A failure in the previous
+        // phase must not stop the current work or consume its retry budget.
+        return 'retry';
+      }
+
+      const failedAttempts =
+        proposal && !stale ? proposal.failedAttempts + 1 : undefined;
+      if (failedAttempts !== undefined && failedAttempts < MAX_APPLY_FAILURES) {
+        transaction.update(ref, { failedAttempts });
+        return 'retry';
+      }
+
+      transaction.update(ref, {
+        ...(failedAttempts !== undefined ? { failedAttempts } : {}),
+        status: stale && proposal?.completedCount === 0 ? 'stale' : 'failed',
+        error: stale
+          ? error.message
+          : proposal?.cleanup
+            ? 'A library item changed, but its cleanup did not finish. The remaining changes were not applied.'
+            : 'A change failed. Ask the agent to review the remaining items.',
+      });
+      return 'failed';
+    });
+    if (outcome === 'retry') throw error;
+    if (outcome === 'stop') return;
     logger.error('Workspace agent library change stopped', {
       userId,
       threadId,
       proposalId,
       error,
-    });
-    await ref.firestore.runTransaction(async (transaction) => {
-      const proposal = storedProposalSchema.safeParse(
-        (await transaction.get(ref)).data(),
-      );
-      if (!proposal.success || proposal.data.status !== 'applying') return;
-      const stale = error instanceof LibraryChangedError;
-      transaction.update(ref, {
-        status:
-          stale && proposal.data.completedCount === 0 ? 'stale' : 'failed',
-        error: stale
-          ? error.message
-          : proposal.data.cleanup
-            ? 'A library item changed, but its cleanup did not finish. The remaining changes were not applied.'
-            : 'A change failed. Ask the agent to review the remaining items.',
-      });
     });
   }
 }

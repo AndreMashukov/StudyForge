@@ -125,6 +125,9 @@ export function mapAgentThreadMessage(
     ...(questions && questions.length > 0 ? { questions } : {}),
     ...(turnId ? { turnId } : {}),
     ...(proposal.success ? { libraryProposalId: proposal.data } : {}),
+    ...(data.libraryChangeApprovals === true
+      ? { libraryChangeApprovals: true }
+      : {}),
     ...(turnStatus.success ? { turnStatus: turnStatus.data } : {}),
   };
 }

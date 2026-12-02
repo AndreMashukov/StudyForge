@@ -73,6 +73,7 @@ export const startAgentTurnRequestSchema = z
     turnId: agentClientIdSchema,
     promptContext: agentPromptContextSchema.optional(),
     clientLocalDate: clientLocalDateSchema.optional(),
+    /** Set when the user selects Organize library in the composer. */
     libraryChangeApprovals: z.boolean().optional(),
     /**
      * Starts the free onboarding starter course; the message is the subject.

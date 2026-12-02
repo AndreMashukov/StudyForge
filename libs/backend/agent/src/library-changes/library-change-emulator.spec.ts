@@ -262,7 +262,7 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)(
       expect((await newItem.get()).exists).toBe(true);
     }, 20_000);
 
-    it('stops after a cleanup failure and leaves later changes pending', async () => {
+    it('resumes committed cleanup after a transient Storage failure', async () => {
       const { userId, inbox } = await seed();
       const ref = await preview(
         userId,
@@ -270,27 +270,109 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)(
           deletes: [{ itemType: 'directory', id: 'inbox' }],
         }),
       );
-      const failure = vi
+      const cleanup = vi
         .spyOn(DocumentService, 'deleteDocument')
-        .mockRejectedValue(new Error('Storage unavailable'));
+        .mockRejectedValueOnce(new Error('Storage unavailable'))
+        .mockResolvedValue(undefined);
       try {
         await approveAgentLibraryChanges(userId, { threadId, proposalId });
-        await runAgentLibraryChanges(userId, threadId, proposalId);
+        await expect(
+          runAgentLibraryChanges(userId, threadId, proposalId),
+        ).rejects.toThrow('Storage unavailable');
 
         expect((await ref.get()).data()).toMatchObject({
-          status: 'failed',
+          status: 'applying',
           completedCount: 2,
-          error: expect.stringContaining('cleanup did not finish'),
+          failedAttempts: 1,
+          cleanup: { kind: 'document', id: 'react' },
         });
         expect((await inbox.get()).exists).toBe(true);
         expect(
           (await FirestorePaths.document(userId, 'react').get()).exists,
         ).toBe(false);
-        expect((await FirestorePaths.quiz(userId, 'quiz').get()).exists).toBe(
-          false,
-        );
+
+        await runAgentLibraryChanges(userId, threadId, proposalId);
+        await runAgentLibraryChanges(userId, threadId, proposalId);
+        expect((await ref.get()).data()).toMatchObject({
+          status: 'completed',
+          completedCount: 3,
+        });
+        expect((await ref.get()).get('cleanup')).toBeUndefined();
+        expect((await inbox.get()).exists).toBe(false);
+        expect(cleanup.mock.calls).toEqual([
+          [userId, 'react'],
+          [userId, 'react'],
+        ]);
       } finally {
-        failure.mockRestore();
+        cleanup.mockRestore();
+      }
+    }, 20_000);
+
+    it('keeps an approved proposal retryable when Firestore aborts a transaction', async () => {
+      const { userId } = await seed();
+      const ref = await preview(
+        userId,
+        libraryChangeRequestSchema.parse({
+          moves: [{ itemType: 'quiz', id: 'quiz', destinationId: 'web' }],
+        }),
+      );
+      await approveAgentLibraryChanges(userId, { threadId, proposalId });
+      const aborted = Object.assign(new Error('ABORTED'), { code: 10 });
+      const transaction = vi
+        .spyOn(ref.firestore, 'runTransaction')
+        .mockRejectedValueOnce(aborted);
+      try {
+        await expect(
+          runAgentLibraryChanges(userId, threadId, proposalId),
+        ).rejects.toBe(aborted);
+      } finally {
+        transaction.mockRestore();
+      }
+      expect((await ref.get()).data()).toMatchObject({
+        status: 'applying',
+        completedCount: 0,
+        failedAttempts: 1,
+      });
+
+      await runAgentLibraryChanges(userId, threadId, proposalId);
+      expect((await ref.get()).data()).toMatchObject({
+        status: 'completed',
+        completedCount: 1,
+      });
+    }, 20_000);
+
+    it('stops after exhausting cleanup retries and leaves later changes pending', async () => {
+      const { userId, inbox } = await seed();
+      const ref = await preview(
+        userId,
+        libraryChangeRequestSchema.parse({
+          deletes: [{ itemType: 'directory', id: 'inbox' }],
+        }),
+      );
+      const cleanup = vi
+        .spyOn(DocumentService, 'deleteDocument')
+        .mockRejectedValue(new Error('Storage unavailable'));
+      try {
+        await approveAgentLibraryChanges(userId, { threadId, proposalId });
+        for (let attempt = 1; attempt < 5; attempt += 1) {
+          await expect(
+            runAgentLibraryChanges(userId, threadId, proposalId),
+          ).rejects.toThrow('Storage unavailable');
+        }
+        await runAgentLibraryChanges(userId, threadId, proposalId);
+        await runAgentLibraryChanges(userId, threadId, proposalId);
+
+        expect((await ref.get()).data()).toMatchObject({
+          status: 'failed',
+          completedCount: 2,
+          failedAttempts: 5,
+          cleanup: { kind: 'document', id: 'react' },
+          error: expect.stringContaining('cleanup did not finish'),
+        });
+        expect((await inbox.get()).exists).toBe(true);
+        expect(cleanup).toHaveBeenCalledTimes(5);
+      } finally {
+        cleanup.mockRestore();
       }
     }, 20_000);
 

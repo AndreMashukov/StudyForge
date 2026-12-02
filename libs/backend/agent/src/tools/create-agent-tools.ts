@@ -608,6 +608,20 @@ async function reserveDocumentGeneration(
   }
 }
 
+const LIBRARY_PREVIEW_TOOLS = new Set([
+  'search_knowledge',
+  'list_directories',
+  'list_documents',
+  'get_document_content',
+  'list_artifacts',
+  'present_items',
+  'list_rules',
+  'list_quizzes',
+  'get_quiz_statistics',
+  'get_quiz_answer_details',
+  'propose_delete_rule',
+]);
+
 export function createAgentToolDefinitions(
   context: AgentToolRuntimeContext,
 ): AgentToolDefinition[] {
@@ -1837,6 +1851,12 @@ export function createAgentToolDefinitions(
       },
     },
   ];
+  if (context.libraryChanges) {
+    return [
+      ...definitions.filter(({ name }) => LIBRARY_PREVIEW_TOOLS.has(name)),
+      ...createLibraryChangeTools(context.userId, context.libraryChanges),
+    ];
+  }
   const starter = context.starterCourse;
   if (context.scope === 'workspace' && !starter) {
     definitions.push(
@@ -1851,16 +1871,6 @@ export function createAgentToolDefinitions(
         });
       }),
     );
-  }
-  if (context.libraryChanges) {
-    return [
-      ...definitions.filter(
-        (tool) =>
-          tool.name !== 'propose_delete_directory' &&
-          tool.name !== 'propose_delete_documents',
-      ),
-      ...createLibraryChangeTools(context.userId, context.libraryChanges),
-    ];
   }
   return starter
     ? definitions.filter((tool) =>

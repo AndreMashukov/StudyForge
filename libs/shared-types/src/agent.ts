@@ -350,6 +350,8 @@ export interface IAgentThreadMessage {
   executedActions?: AgentActionResult[];
   proposedDeletes?: AgentProposedDelete[];
   libraryProposalId?: string;
+  /** User messages only: whether this turn was sent in Organize library mode. */
+  libraryChangeApprovals?: boolean;
   referencedItems?: AgentReferencedItem[];
   /** Assistant messages only: clarifying questions for the user to answer. */
   questions?: AgentQuestion[];

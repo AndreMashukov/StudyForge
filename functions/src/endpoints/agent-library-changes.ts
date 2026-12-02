@@ -25,7 +25,7 @@ export const approveAgentLibraryChanges = onCall(
 );
 
 /** The job is created atomically with approval. Firestore retries delivery
- * if an instance stops before the worker finishes. */
+ * if an instance stops or the worker reports a retryable failure. */
 export const runAgentLibraryChanges = onDocumentCreated(
   {
     document:

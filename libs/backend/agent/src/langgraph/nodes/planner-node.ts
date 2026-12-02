@@ -104,6 +104,10 @@ export async function plannerNode(
   logNodeEnter(NODE_NAME, state);
   try {
     const runtime = readWorkspaceAgentConfig(config);
+    const toolCatalog = runtime.toolSession.listToolCatalog();
+    const canCreateDocument = toolCatalog.some(
+      ({ name }) => name === 'create_document',
+    );
     const objective = state[WORKSPACE_AGENT_STATE_KEYS.objective];
     const systemPrompt = state[WORKSPACE_AGENT_STATE_KEYS.systemPrompt];
     const history = state[WORKSPACE_AGENT_STATE_KEYS.history] ?? [];
@@ -132,7 +136,7 @@ export async function plannerNode(
       });
 
       const blocked =
-        !state[WORKSPACE_AGENT_STATE_KEYS.libraryChanges] &&
+        canCreateDocument &&
         shouldBlockUngroundedCreateResponse({
           objective,
           outcomes: allToolOutcomes,
@@ -147,7 +151,7 @@ export async function plannerNode(
             pastSteps,
             forceFinalResponse: true,
           }),
-          toolCatalog: runtime.toolSession.listToolCatalog(),
+          toolCatalog,
           isReplan: true,
           recoverOutcomes: allToolOutcomes,
           signal: runtime.abortSignal,
@@ -165,7 +169,7 @@ export async function plannerNode(
           : [];
       // Questions claim nothing was created, so they pass the create guard.
       const replyBlocked =
-        !state[WORKSPACE_AGENT_STATE_KEYS.libraryChanges] &&
+        canCreateDocument &&
         shouldBlockUngroundedCreateResponse({
           objective,
           outcomes: allToolOutcomes,
@@ -202,7 +206,7 @@ export async function plannerNode(
     }
 
     const blocked =
-      !state[WORKSPACE_AGENT_STATE_KEYS.libraryChanges] &&
+      canCreateDocument &&
       shouldBlockUngroundedCreateResponse({
         objective,
         outcomes: allToolOutcomes,
@@ -217,7 +221,7 @@ export async function plannerNode(
           pastSteps,
           remainingPlan: isReplan ? planSteps : undefined,
         }),
-        toolCatalog: runtime.toolSession.listToolCatalog(),
+        toolCatalog,
         isReplan: isReplan && !isInitial,
         recoverOutcomes: allToolOutcomes,
         signal: runtime.abortSignal,
@@ -234,7 +238,7 @@ export async function plannerNode(
       // Asking first is fine: only a reply that claims a document exists
       // without create_document succeeding is replaced by a forced create.
       const replyBlocked =
-        !state[WORKSPACE_AGENT_STATE_KEYS.libraryChanges] &&
+        canCreateDocument &&
         shouldBlockUngroundedCreateResponse({
           objective,
           outcomes: allToolOutcomes,
@@ -264,13 +268,6 @@ export async function plannerNode(
     logNodeExitOk(NODE_NAME, state);
     return {
       [WORKSPACE_AGENT_STATE_KEYS.planSteps]: [...plannerOutput.steps],
-      [WORKSPACE_AGENT_STATE_KEYS.libraryChanges]: Boolean(
-        state[WORKSPACE_AGENT_STATE_KEYS.libraryChanges] ||
-          (plannerOutput.libraryChanges &&
-            runtime.toolSession
-              .listToolCatalog()
-              .some(({ name }) => name === 'propose_library_changes')),
-      ),
       [WORKSPACE_AGENT_STATE_KEYS.plannerIntent]: 'replan',
       [WORKSPACE_AGENT_STATE_KEYS.replanCycle]:
         (state[WORKSPACE_AGENT_STATE_KEYS.replanCycle] ?? 0) +

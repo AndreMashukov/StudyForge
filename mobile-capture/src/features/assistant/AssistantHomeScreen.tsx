@@ -37,6 +37,7 @@ export function AssistantHomeScreen() {
   const treeQuery = useDirectoryTreeQuery();
   const [scopeId, setScopeId] = useState<string | null>(null);
   const [scopeOpen, setScopeOpen] = useState(false);
+  const [organizeLibrary, setOrganizeLibrary] = useState(false);
   const suggestions = useHomeSuggestions(
     user?.uid,
     defaultDirectoryId,
@@ -128,6 +129,8 @@ export function AssistantHomeScreen() {
       <OfflineBanner />
       <Composer
         agentPrompts
+        organizeLibrary={organizeLibrary}
+        onOrganizeLibraryChange={setOrganizeLibrary}
         placeholder={
           scopeName ? `Ask about ${scopeName}` : 'Ask about your library'
         }
@@ -136,6 +139,7 @@ export function AssistantHomeScreen() {
           startChat(router, {
             message,
             agentPrompt,
+            organizeLibrary,
             directoryId: scopeId,
             label: scopeName ?? undefined,
           })

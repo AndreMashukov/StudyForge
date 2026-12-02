@@ -19,7 +19,6 @@ export const agentPlanOutputSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('plan'),
     steps: z.array(z.string().trim().min(1)).min(1).max(MAX_PLAN_STEPS),
-    libraryChanges: z.boolean().optional(),
   }),
   z.object({
     type: z.literal('response'),
@@ -251,7 +250,7 @@ export function buildPlannerPrompt(input: {
     '- Steps must be plain language, not tool JSON.',
     ...(input.tools.some(({ name }) => name === 'propose_library_changes')
       ? [
-          '- Set "libraryChanges":true on plans to move, reorganize or delete library folders, documents or artifacts. Use discovery and end with one call to propose_library_changes. If the topic grouping destination is unspecified, return a question for the destination before planning any changes.',
+          '- Use discovery and end with one call to propose_library_changes for requests to create folders, move library items or delete library items. If the topic grouping destination is unspecified, return a question for the destination before planning any changes.',
         ]
       : []),
     '- Each step should be achievable with the available tools in one focused pass.',
@@ -259,10 +258,14 @@ export function buildPlannerPrompt(input: {
     '- Prefer a direct response when no tools are needed.',
     '- Resolve follow-ups such as "that document", "regenerate", or "try again" from Recent conversation. Do not ask the user to restate an item the prior turn already named.',
     '- Never invent document, directory, or rule IDs.',
-    '- Never claim a document was created unless TOOL RESULTS include create_document: OK with an id= value.',
-    '- create_document queues documentFromPrompt. Tell the user generation is in progress; do not claim the HTML is already written.',
-    '- If the user asked to create a document now and create_document did not succeed, return a plan step that calls create_document. Do not return type=response claiming it exists.',
-    '- If the user asked to suggest, propose, or validate a study plan first, return type=response with the plan. Do not call create_document until they approve.',
+    ...(input.tools.some(({ name }) => name === 'create_document')
+      ? [
+          '- Never claim a document was created unless TOOL RESULTS include create_document: OK with an id= value.',
+          '- create_document queues documentFromPrompt. Tell the user generation is in progress; do not claim the HTML is already written.',
+          '- If the user asked to create a document now and create_document did not succeed, return a plan step that calls create_document. Do not return type=response claiming it exists.',
+          '- If the user asked to suggest, propose, or validate a study plan first, return type=response with the plan. Do not call create_document until they approve.',
+        ]
+      : []),
     '- When listing a folder, only name items that appear in list_documents TOOL RESULTS. Do not add items from executor notes or earlier chat.',
     '- When the user asks to find, open, show, or pick documents, artifacts, or folders, plan a step that locates them (list_documents, list_artifacts, list_directories) and then calls present_items with the matching ones, so they appear as tappable cards.',
     '- list_directories already includes document counts. After listing directories, return type=response with that listing unless the user asked for every document title in every folder.',

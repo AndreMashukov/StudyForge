@@ -26,7 +26,7 @@ Generation (LLM work, usage billing, job enqueue) must stay server-side for secr
 
 ## Workspace Agent library approvals
 
-Current web and mobile chats opt in to a shared approval flow. The Workspace Agent records one server-written proposal with the exact items and paths affected. The verified owner can read that proposal and approve it through `approveAgentLibraryChanges`. The approval transition starts a Functions worker that revalidates the plan and journals each step. Ordinary library reads and edits still use the Firestore and Storage SDKs.
+Web and mobile users select **Organize library** in the chat composer to preview library changes. The planner and executor use the same preview tool catalog for these turns. The Workspace Agent records one server-written proposal with the exact items and paths affected. The verified owner can read that proposal and approve it through `approveAgentLibraryChanges`. The approval transition starts a Functions worker that revalidates the plan and journals each step. Ordinary library reads and edits still use the Firestore and Storage SDKs.
 
 Deploy the proposal rules and both Functions before releasing clients that opt in. Older chat clients and historical delete cards use the original path.
 

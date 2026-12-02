@@ -32,7 +32,11 @@ function promptContextDirectoryId(
 export interface IUseAgentPanelHandlers {
   handleSend: (
     rawMessage: string,
-    options?: { fromQuestionCard?: boolean; agentPrompt?: IAgentPromptMenuItem },
+    options?: {
+      fromQuestionCard?: boolean;
+      agentPrompt?: IAgentPromptMenuItem;
+      libraryChangeApprovals?: boolean;
+    },
   ) => Promise<void>;
   handleStop: () => Promise<void>;
   handleNewChat: () => void;
@@ -87,6 +91,7 @@ export function useAgentPanelHandlers(input: {
         fromQuestionCard?: boolean;
         /** A saved agent prompt to run; `rawMessage` is then optional extra detail. */
         agentPrompt?: IAgentPromptMenuItem;
+        libraryChangeApprovals?: boolean;
       },
     ) => {
       const keepInput = options?.fromQuestionCard === true;
@@ -111,6 +116,7 @@ export function useAgentPanelHandlers(input: {
         createdAt: new Date().toISOString(),
         promptContext: activePromptContext,
         ...(agentPrompt ? { agentPromptName: agentPrompt.name } : {}),
+        libraryChangeApprovals: options?.libraryChangeApprovals,
         started: false,
       });
       // Remember the thread first, so closing the panel mid-start still finds it.
@@ -130,9 +136,11 @@ export function useAgentPanelHandlers(input: {
           turnId,
           promptContext: activePromptContext,
           clientLocalDate: formatLocalIsoDate(),
-          libraryChangeApprovals: true,
+          libraryChangeApprovals: options?.libraryChangeApprovals,
           ...(agentPrompt
-            ? { agentPrompt: { source: agentPrompt.source, id: agentPrompt.id } }
+            ? {
+                agentPrompt: { source: agentPrompt.source, id: agentPrompt.id },
+              }
             : {}),
         }).unwrap();
         setPendingTurn((current) =>

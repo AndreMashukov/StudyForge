@@ -183,6 +183,7 @@ export interface IAgentThreadMessageWrite {
   executedActions?: AgentActionResult[];
   proposedDeletes?: AgentProposedDelete[];
   libraryProposalId?: string;
+  libraryChangeApprovals?: boolean;
   referencedItems?: AgentReferencedItem[];
   questions?: AgentQuestion[];
   turnId?: string;
@@ -199,6 +200,7 @@ export function buildAgentThreadMessageData(
     createdAt: Timestamp.fromDate(input.createdAt),
     ...(input.promptContext ? { promptContext: input.promptContext } : {}),
     ...(input.agentPrompt ? { agentPrompt: input.agentPrompt } : {}),
+    ...(input.libraryChangeApprovals ? { libraryChangeApprovals: true } : {}),
     // Firestore rejects `undefined` fields, so optional keys are dropped here.
     executedActions: serializeAgentActions(input.executedActions ?? []),
     proposedDeletes: serializeAgentDeletes(input.proposedDeletes ?? []),

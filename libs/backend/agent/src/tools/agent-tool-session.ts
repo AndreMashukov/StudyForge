@@ -81,24 +81,3 @@ export function isAgentToolSession(value: unknown): value is IAgentToolSession {
     typeof value.callTool === 'function'
   );
 }
-
-export function restrictAgentToolSession(
-  session: IAgentToolSession,
-  allowed: ReadonlySet<string>,
-): IAgentToolSession {
-  return {
-    listToolCatalog: () =>
-      session.listToolCatalog().filter(({ name }) => allowed.has(name)),
-    listOpenAiTools: () =>
-      session
-        .listOpenAiTools()
-        .filter((tool) => allowed.has(tool.function.name)),
-    async callTool(name, args) {
-      if (!allowed.has(name))
-        throw new Error(
-          'This tool cannot run while preparing library changes.',
-        );
-      return session.callTool(name, args);
-    },
-  };
-}
