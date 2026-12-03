@@ -12,7 +12,7 @@ import { isRuleResolutionMode, resolveEffectiveRules } from '@study-forge/backen
 import { createEmptyDiagnostics, recordModelUsage } from '@study-forge/backend-artifacts/artifact-definition';
 import type { GenerationJob } from '@study-forge/backend-generation/generation-jobs';
 
-const AGENT_DEFINITION_VERSION = 'screenshot-document-v1';
+const AGENT_DEFINITION_VERSION = 'screenshot-document-v2';
 
 export async function runScreenshotDocumentAgentPipeline(
   job: GenerationJob,
@@ -88,6 +88,8 @@ export async function runScreenshotDocumentAgentPipeline(
 
   if (rulesText?.trim()) {
     const complianceStartMs = Date.now();
+    let needsRefinement = true;
+    let complianceSummary: string | undefined;
     try {
       const compliance = await LlmGenerationService.evaluateScreenshotRuleCompliance(
         routeResolution,
@@ -95,79 +97,73 @@ export async function runScreenshotDocumentAgentPipeline(
         data.prompt,
         rulesText
       );
-      recordModelUsage(diagnostics, {
-        role: 'critic',
-        capability: 'documentFromScreenshot',
-        model: routeResolution.route.model,
-        durationMs: Date.now() - complianceStartMs,
-      });
-      diagnostics.criticCycles += 1;
-
+      needsRefinement = !compliance.passed;
+      complianceSummary = compliance.summary;
       if (!compliance.passed) {
         diagnostics.residuals.push({
           gateId: 'ruleCompliance',
           severity: 'warning',
           message: compliance.summary || 'Rule compliance review reported issues',
         });
-
-        const refineStartMs = Date.now();
-        try {
-          const refined = await LlmGenerationService.refineScreenshotDocumentForRules(
-            routeResolution,
-            draft,
-            rulesText,
-            compliance.summary,
-            data.prompt
-          );
-          if (refined.trim()) {
-            draft = refined;
-          }
-          recordModelUsage(diagnostics, {
-            role: 'refiner',
-            capability: 'documentFromScreenshot',
-            model: routeResolution.route.model,
-            durationMs: Date.now() - refineStartMs,
-          });
-        } catch (refineError) {
-          const refineMessage =
-            refineError instanceof Error ? refineError.message : String(refineError);
-          logger.warn('Screenshot rule refine failed; keeping vision draft', {
-            userId: job.userId,
-            jobId: job.id,
-            documentId: job.recordId,
-            error: refineMessage,
-            durationMs: Date.now() - refineStartMs,
-          });
-          diagnostics.residuals.push({
-            gateId: 'ruleRefine',
-            severity: 'warning',
-            message: `Rule refine skipped: ${refineMessage}`,
-          });
-        }
       }
     } catch (error) {
-      // Vision draft already succeeded. Compliance is best-effort and must not
-      // leave the document stuck pending when the critic provider times out.
       const message = error instanceof Error ? error.message : String(error);
-      logger.warn('Screenshot rule compliance review failed; keeping vision draft', {
+      complianceSummary = 'The compliance review was unavailable. Apply every Domain Rule to the draft.';
+      logger.warn('Screenshot rule compliance review failed; attempting rule refinement', {
         userId: job.userId,
         jobId: job.id,
         documentId: job.recordId,
         error: message,
         durationMs: Date.now() - complianceStartMs,
       });
-      diagnostics.criticCycles += 1;
       diagnostics.residuals.push({
         gateId: 'ruleCompliance',
         severity: 'warning',
-        message: `Compliance review skipped: ${message}`,
+        message: `Compliance review unavailable; rule refinement required: ${message}`,
       });
+    } finally {
+      diagnostics.criticCycles += 1;
       recordModelUsage(diagnostics, {
         role: 'critic',
         capability: 'documentFromScreenshot',
         model: routeResolution.route.model,
         durationMs: Date.now() - complianceStartMs,
       });
+    }
+
+    if (needsRefinement) {
+      const refineStartMs = Date.now();
+      try {
+        const refined = await LlmGenerationService.refineScreenshotDocumentForRules(
+          routeResolution,
+          draft,
+          rulesText,
+          complianceSummary,
+          data.prompt
+        );
+        if (!refined.trim()) {
+          throw new Error('Rule refinement returned empty content');
+        }
+        draft = refined;
+        diagnostics.repairCount += 1;
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        logger.error('Screenshot rule refinement failed; refusing to complete untransformed draft', {
+          userId: job.userId,
+          jobId: job.id,
+          documentId: job.recordId,
+          error: message,
+          durationMs: Date.now() - refineStartMs,
+        });
+        throw new Error(`Screenshot rule transformation failed: ${message}`);
+      } finally {
+        recordModelUsage(diagnostics, {
+          role: 'refiner',
+          capability: 'documentFromScreenshot',
+          model: routeResolution.route.model,
+          durationMs: Date.now() - refineStartMs,
+        });
+      }
     }
   }
 

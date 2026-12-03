@@ -34,6 +34,15 @@ describe('applyLlmGenerationFlowOverrides', () => {
 });
 
 describe('resolveLlmGenerationFlowRuntimeSettings', () => {
+  it('gives screenshot reviews room to return a verdict without reasoning consuming the budget', () => {
+    const resolved = resolveLlmGenerationFlowRuntimeSettings(
+      DEFAULT_LLM_GENERATION_SETTINGS,
+      { flowId: 'screenshot.compliance' },
+    );
+    expect(resolved.maxOutputTokens).toBeGreaterThanOrEqual(8192);
+    expect(resolved.disableReasoning).toBe(true);
+  });
+
   it('resolves flow → global without using profiles', () => {
     const resolved = resolveLlmGenerationFlowRuntimeSettings(
       {
