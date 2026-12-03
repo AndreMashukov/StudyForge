@@ -1063,26 +1063,39 @@ export function createAgentToolDefinitions(
     {
       name: 'create_document',
       description:
-        'Enqueue documentFromPrompt to generate a study document. Pass source text only in prompt (the material to transform or the topic). Do not paste rule bodies or write HTML or markdown yourself. Directory rules are injected by the generation pipeline.',
+        "Enqueue documentFromPrompt to generate a study document. Pass the source material or topic in prompt and the user's explicit corrections in generationInstructions. For regeneration, read the existing document first and preserve its source material. Do not paste rule bodies or write the output HTML yourself. Directory rules are injected by the generation pipeline. This creates a new pending document; it does not replace the original or verify the generated output.",
       parameters: {
         type: 'object',
         properties: {
           title: { type: 'string' },
           prompt: { type: 'string' },
+          generationInstructions: {
+            type: 'string',
+            description:
+              'Explicit user requirements, including exact annotation syntax and corrections. Preserve these verbatim; do not replace them with a generic request to follow folder rules.',
+          },
           directoryId: { type: 'string' },
         },
         required: ['prompt'],
       },
       execute: async (args) => {
-        const prompt = resolveCreateDocumentPrompt(args);
+        const sourcePrompt = resolveCreateDocumentPrompt(args);
+        const instructions =
+          typeof args.generationInstructions === 'string'
+            ? args.generationInstructions.trim()
+            : '';
+        const prompt = instructions
+          ? `${sourcePrompt}\n\nExplicit user requirements for this generation:\n${instructions}`
+          : sourcePrompt;
         const titleArg =
           typeof args.title === 'string' ? args.title.trim() : '';
         const starter = context.starterCourse;
         const directoryId =
           typeof args.directoryId === 'string' && args.directoryId.trim()
             ? args.directoryId.trim()
-            : (starter?.directoryId ?? (await resolveDefaultDirectoryId(context)));
-        if (!prompt || !directoryId) {
+            : (starter?.directoryId ??
+              (await resolveDefaultDirectoryId(context)));
+        if (!sourcePrompt || !directoryId) {
           throw new Error('prompt and directoryId are required');
         }
         if (starter && directoryId === starter.sampleDirectoryId) {
@@ -1090,7 +1103,7 @@ export function createAgentToolDefinitions(
             'Do not add the starter course to the sample folder. Create the course folder first, then pass its id.',
           );
         }
-        if (prompt.length < MIN_CREATE_DOCUMENT_PROMPT_CHARS) {
+        if (sourcePrompt.length < MIN_CREATE_DOCUMENT_PROMPT_CHARS) {
           throw new Error(
             `prompt must be at least ${MIN_CREATE_DOCUMENT_PROMPT_CHARS} characters`,
           );

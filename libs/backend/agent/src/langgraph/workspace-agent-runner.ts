@@ -7,7 +7,7 @@ import {
   EMPTY_AGENT_REPLY,
   type AgentToolOutcome,
 } from '../runner/agent-chat-fallback';
-import { formatVerifiedToolResults } from '../runner/agent-plan-execute-helpers';
+import { formatResumedStepResult } from '../runner/agent-plan-execute-helpers';
 import {
   getFirestoreCheckpointer,
   buildAgentTurnKey,
@@ -130,7 +130,7 @@ export class WorkspaceAgentRunner {
             ? [
                 {
                   step: 'Earlier work on this request',
-                  result: formatVerifiedToolResults(priorToolOutcomes),
+                  result: formatResumedStepResult(priorToolOutcomes),
                 },
               ]
             : [],

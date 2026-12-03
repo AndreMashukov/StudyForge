@@ -69,7 +69,10 @@ export interface AgentChatRunnerInput {
   userMessage: string;
   history: Array<{ role: 'user' | 'assistant'; content: string }>;
   toolSession: IAgentToolSession;
-  generationKind?: Extract<GenerationKind, 'directoryScopedAgent' | 'agentExecutor'>;
+  generationKind?: Extract<
+    GenerationKind,
+    'directoryScopedAgent' | 'agentExecutor'
+  >;
   maxToolRounds?: number;
   emitDeltas?: boolean;
   onEvent?: (event: AgentMessageStreamEvent) => void;
@@ -213,11 +216,35 @@ export class AgentChatRunner {
       }
     }
 
-    const limitMessage =
-      'I hit the tool step limit while working on your request.';
-    if (emitDeltas) {
-      await emitAgentTextAsDeltas(limitMessage, input.onEvent);
+    throwIfAgentRequestAborted(input.signal);
+    // The last allowed round may have returned tools. Give the model their
+    // results before handing this step back to the planner.
+    messages.push({
+      role: 'user',
+      content:
+        'No more tool calls are available in this step. Summarize the verified results and any remaining work for the next planner step. Do not ask the user to repeat requirements already provided, and do not claim unexecuted work is complete.',
+    });
+    let summaryText: string | undefined;
+    try {
+      const summary = await callToolChatCompletions({
+        route: resolution.route,
+        apiKey: resolution.providerApiKey,
+        messages,
+        tools: [],
+        stream: true,
+        signal: input.signal,
+      });
+      summaryText = summary.content?.trim();
+    } catch (error) {
+      // Cancellation must propagate; any other failure keeps the tool outcomes.
+      throwIfAgentRequestAborted(input.signal);
+      console.warn('Agent round-limit summary failed', error);
     }
-    return { text: limitMessage, toolOutcomes };
+    throwIfAgentRequestAborted(input.signal);
+    const text = summaryText || buildEmptyModelFallback(toolOutcomes);
+    if (emitDeltas) {
+      await emitAgentTextAsDeltas(text, input.onEvent);
+    }
+    return { text, toolOutcomes };
   }
 }

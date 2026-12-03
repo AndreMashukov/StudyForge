@@ -152,7 +152,6 @@ import {
 import { GenerationJobPayloadStorage } from '@study-forge/backend-generation/generation-job-payload-storage';
 import { GenerationJobsService } from '@study-forge/backend-generation/generation-jobs';
 import { enqueueGenerationJobTask } from '@study-forge/backend-generation/generation-task-queue';
-import { directoryService } from '@study-forge/backend-directories/directory';
 import { AgentKnowledgeLifecycle } from '../knowledge/agent-knowledge-lifecycle';
 import { FirestorePaths } from '@study-forge/backend-core/lib/firestore-paths';
 import {
@@ -480,8 +479,14 @@ describe('createAgentToolDefinitions rule tools', () => {
       content: 'new',
       description: 'Gap-based recap',
     });
-    expect(result).toMatchObject({ id: 'rule-agent', note: expect.stringMatching(/already existed/) });
-    expect(context.executedActions.at(-1)).toMatchObject({ kind: 'update_rule', entityId: 'rule-agent' });
+    expect(result).toMatchObject({
+      id: 'rule-agent',
+      note: expect.stringMatching(/already existed/),
+    });
+    expect(context.executedActions.at(-1)).toMatchObject({
+      kind: 'update_rule',
+      entityId: 'rule-agent',
+    });
   });
 
   it('creates a new agent prompt when no agent prompt has the name', async () => {
@@ -930,6 +935,40 @@ describe('createAgentToolDefinitions create_document', () => {
       expect.objectContaining({
         payload: expect.objectContaining({
           prompt: 'Create a recap covering yesterday quiz gaps.',
+        }),
+      }),
+    );
+  });
+
+  it('queues explicit annotation corrections alongside source text and inherited rules', async () => {
+    vi.mocked(enforceCallableGenerationLimits).mockResolvedValue(
+      createTestUsageReservation({
+        id: 'reservation-1',
+        generationKind: 'documentFromPrompt',
+        credits: 20,
+        includedCredits: 20,
+      }),
+    );
+    vi.mocked(DocumentCrudService.createPendingDocument).mockResolvedValue(
+      'doc-corrected',
+    );
+    vi.mocked(enqueueGenerationJob).mockResolvedValue('job-corrected');
+    const instructions =
+      'Use exactly [Chinese] (Pinyin, English). Example: [了解] (liǎo jiě, understand).';
+    await executeAgentTool(
+      createAgentToolDefinitions(createContext()),
+      'create_document',
+      {
+        title: '93',
+        prompt: 'Original source text: 了解函式如何運作。',
+        generationInstructions: instructions,
+      },
+    );
+    expect(enqueueGenerationJob).toHaveBeenCalledWith(
+      expect.objectContaining({
+        payload: expect.objectContaining({
+          prompt: `Original source text: 了解函式如何運作。\n\nExplicit user requirements for this generation:\n${instructions}`,
+          ruleResolutionMode: 'inherit-plus-explicit',
         }),
       }),
     );
@@ -1484,8 +1523,16 @@ describe('seedRuntimeContextFromTurn', () => {
         { kind: 'create_document', summary: 'Doc A', entityId: 'doc-a' },
         { kind: 'create_document', summary: 'Doc B', entityId: 'doc-b' },
         { kind: 'generate_quiz', summary: 'Quiz', entityId: 'quiz-1' },
-        { kind: 'generate_match_quiz', summary: 'Match quiz', entityId: 'match-1' },
-        { kind: 'generate_slide_deck', summary: 'Slide deck', entityId: 'deck-1' },
+        {
+          kind: 'generate_match_quiz',
+          summary: 'Match quiz',
+          entityId: 'match-1',
+        },
+        {
+          kind: 'generate_slide_deck',
+          summary: 'Slide deck',
+          entityId: 'deck-1',
+        },
         { kind: 'create_directory', summary: 'Folder', entityId: 'dir-1' },
       ],
       proposedDeletes: [
@@ -1737,7 +1784,9 @@ describe('starter course tools', () => {
   });
 
   function starterContext(
-    starter: Partial<NonNullable<AgentToolRuntimeContext['starterCourse']>> = {},
+    starter: Partial<
+      NonNullable<AgentToolRuntimeContext['starterCourse']>
+    > = {},
   ): AgentToolRuntimeContext {
     return createContext({
       directoryIds: ['sample-dir'],
@@ -1776,10 +1825,14 @@ describe('starter course tools', () => {
 
   it('creates a free document in the course folder by default', async () => {
     const context = starterContext();
-    await executeAgentTool(createAgentToolDefinitions(context), 'create_document', {
-      title: 'Spanish basics',
-      prompt,
-    });
+    await executeAgentTool(
+      createAgentToolDefinitions(context),
+      'create_document',
+      {
+        title: 'Spanish basics',
+        prompt,
+      },
+    );
 
     expect(claimStarterCourseDocument).toHaveBeenCalledWith(
       'user-1',
@@ -1832,7 +1885,9 @@ describe('starter course tools', () => {
 
   it('gives the slot back when the document cannot be queued', async () => {
     vi.mocked(enqueueGenerationJob).mockRejectedValue(new Error('queue down'));
-    vi.mocked(DocumentCrudService.failPendingDocument).mockResolvedValue(undefined);
+    vi.mocked(DocumentCrudService.failPendingDocument).mockResolvedValue(
+      undefined,
+    );
     vi.mocked(releaseStarterCourseDocument).mockResolvedValue(undefined);
     await expect(
       executeAgentTool(
@@ -1894,16 +1949,23 @@ describe('starter course tools', () => {
     });
     vi.mocked(recordStarterCourseDirectory).mockResolvedValue(true);
     const context = starterContext({ directoryId: undefined });
-    await executeAgentTool(createAgentToolDefinitions(context), 'create_directory', {
-      name: 'Spanish',
-      parentId: 'root',
-    });
+    await executeAgentTool(
+      createAgentToolDefinitions(context),
+      'create_directory',
+      {
+        name: 'Spanish',
+        parentId: 'root',
+      },
+    );
     expect(recordStarterCourseDirectory).toHaveBeenCalledWith(
       'user-1',
       'thread-starter',
       'course-dir',
     );
-    expect(attachStarterCourseRules).toHaveBeenCalledWith('user-1', 'course-dir');
+    expect(attachStarterCourseRules).toHaveBeenCalledWith(
+      'user-1',
+      'course-dir',
+    );
     expect(context.starterCourse?.directoryId).toBe('course-dir');
   });
 });
@@ -1949,7 +2011,10 @@ describe('createAgentToolDefinitions list_documents', () => {
       directoryId: 'dir-1',
     })) as Array<Record<string, unknown>>;
 
-    expect(listed[0]).toMatchObject({ id: 'doc-ok', generationStatus: 'completed' });
+    expect(listed[0]).toMatchObject({
+      id: 'doc-ok',
+      generationStatus: 'completed',
+    });
     expect(listed[0]).not.toHaveProperty('generationError');
     expect(listed[1]).toMatchObject({
       id: 'doc-failed',

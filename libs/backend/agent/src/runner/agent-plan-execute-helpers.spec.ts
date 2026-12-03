@@ -91,6 +91,104 @@ describe('create_document grounding', () => {
     expect(isCreateDocumentObjective(createObjective)).toBe(true);
   });
 
+  it('requires a document submission for an explicit regeneration request', () => {
+    expect(
+      getRequestedDocumentCount(
+        'Regenerate this doc to follow rule (annotation format is wrong)',
+      ),
+    ).toBe(1);
+    expect(getRequestedDocumentCount('Regenerate document "93"')).toBe(1);
+    expect(getRequestedDocumentCount('Explain how to regenerate a quiz')).toBe(
+      0,
+    );
+    expect(
+      getRequestedDocumentCount(
+        'Do not create anything; suggest a plan to regenerate this doc',
+      ),
+    ).toBe(0);
+  });
+
+  it('ignores non-document and negated regeneration requests', () => {
+    for (const objective of [
+      'Regenerate 5 quizzes for this folder',
+      "Regenerate this doc's flashcards",
+      "Don't regenerate this doc, just explain the annotations",
+      'Do not regenerate the document',
+    ]) {
+      expect(getRequestedDocumentCount(objective)).toBe(0);
+    }
+    expect(getRequestedDocumentCount('Regenerate these documents')).toBe(1);
+  });
+
+  it('keeps raw read output out of the user-facing reply', () => {
+    const reply = buildGroundedToolReply([
+      {
+        name: 'get_document_content',
+        ok: true,
+        result: { id: '92', content: '<p>secret body</p>' },
+      },
+    ]);
+    expect(reply).toContain('id=92');
+    expect(reply).not.toContain('secret body');
+  });
+
+  it('caps read evidence across past steps, keeping the newest', () => {
+    const pastSteps = ['a', 'b', 'c', 'd', 'e'].map((letter) => ({
+      step: `Read ${letter}`,
+      result: composeExecutorStepResult(`notes-${letter}`, [
+        {
+          name: 'get_document_content',
+          ok: true,
+          result: { content: letter.repeat(30_000) },
+        },
+      ]),
+    }));
+    const message = buildPlannerUserMessage({ objective: 'x', pastSteps });
+    expect(message.length).toBeLessThan(65_000);
+    expect(message).toContain('e'.repeat(1_000));
+    expect(message).not.toContain('a'.repeat(1_000));
+    expect(message).toContain('notes-a');
+  });
+
+  it('carries exact reference annotations and prompt requirements into the next step', () => {
+    const result = composeExecutorStepResult('Compared documents.', [
+      {
+        name: 'get_document_content',
+        ok: true,
+        result: {
+          id: '92',
+          title: '92',
+          content: '[了解] (liǎo jiě, understand)',
+        },
+      },
+      {
+        name: 'list_rules',
+        ok: true,
+        result: [{ id: 'rule', content: 'Use [Chinese] (Pinyin, English)' }],
+      },
+    ]);
+    const next = buildPlannerUserMessage({
+      objective: 'Regenerate doc 93',
+      pastSteps: [{ step: 'Read reference', result }],
+    });
+    expect(next).toContain('[了解] (liǎo jiě, understand)');
+    expect(next).toContain('Use [Chinese] (Pinyin, English)');
+  });
+
+  it('bounds read evidence and marks the missing portion', () => {
+    const result = composeExecutorStepResult('', [
+      {
+        name: 'get_document_content',
+        ok: true,
+        result: { content: 'x'.repeat(30_000) },
+      },
+    ]);
+    expect(result.length).toBeLessThan(21_000);
+    expect(result).toContain(
+      '[truncated read evidence; do not assume omitted content]',
+    );
+  });
+
   it('uses the explicit document count in the course request', () => {
     expect(
       getRequestedDocumentCount(
