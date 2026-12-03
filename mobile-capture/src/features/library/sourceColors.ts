@@ -1,6 +1,7 @@
 import {
   getDocumentFallbackColor,
   type AgentReferencedItemType,
+  type DirectoryItemSummary,
 } from '@shared-types';
 import { z } from 'zod';
 
@@ -24,7 +25,10 @@ export const artifactSourceColorsSchema = z.object({
   documentColors: sourceColorListSchema,
 });
 
-type IArtifactSourceColors = z.infer<typeof artifactSourceColorsSchema>;
+type IArtifactSourceColors = Pick<
+  DirectoryItemSummary,
+  'documentColor' | 'documentColors'
+>;
 
 const DEFAULT_ARTIFACT_COLOR = '#8b5cf6';
 
