@@ -48,6 +48,7 @@ function toTerminalState(outcome: IAgentTurnOutcome): IAgentTurnTerminalState {
         reply: outcome.reply,
         error: null,
         ...lists,
+        ...(outcome.libraryPlan ? { libraryPlan: outcome.libraryPlan } : {}),
         ...(outcome.questions?.length ? { questions: outcome.questions } : {}),
       };
     case 'incomplete':
@@ -195,6 +196,7 @@ export async function runAgentTurnTask(
               message: turn.request.message,
               promptContext: turn.request.promptContext,
               clientLocalDate: turn.request.clientLocalDate,
+              libraryChangeApprovals: turn.request.libraryChangeApprovals,
               ...(turn.starterCourse ? { starterCourse: true } : {}),
             },
             resume: isRetry,

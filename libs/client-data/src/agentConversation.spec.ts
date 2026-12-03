@@ -163,10 +163,10 @@ describe('findOpenAgentQuestions', () => {
     });
   });
 
-  it('opens questions from the stored assistant message', () => {
+  it('keeps library approval mode when answering a reopened conversation', () => {
     const entries = mergeAgentConversation({
       messages: [
-        userMessage,
+        { ...userMessage, libraryChangeApprovals: true },
         {
           id: 'assistant-turn-0001',
           threadId: 'thread-0001',
@@ -182,7 +182,11 @@ describe('findOpenAgentQuestions', () => {
       pendingUser: null,
       nowMs: NOW,
     });
-    expect(findOpenAgentQuestions(entries)?.questions).toEqual([question]);
+    expect(findOpenAgentQuestions(entries)).toEqual({
+      entryId: 'assistant-turn-0001',
+      questions: [question],
+      libraryChangeApprovals: true,
+    });
   });
 
   it('hides questions while the turn is still running', () => {

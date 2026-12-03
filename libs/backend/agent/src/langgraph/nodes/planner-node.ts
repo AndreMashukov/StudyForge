@@ -104,6 +104,10 @@ export async function plannerNode(
   logNodeEnter(NODE_NAME, state);
   try {
     const runtime = readWorkspaceAgentConfig(config);
+    const toolCatalog = runtime.toolSession.listToolCatalog();
+    const canCreateDocument = toolCatalog.some(
+      ({ name }) => name === 'create_document',
+    );
     const objective = state[WORKSPACE_AGENT_STATE_KEYS.objective];
     const systemPrompt = state[WORKSPACE_AGENT_STATE_KEYS.systemPrompt];
     const history = state[WORKSPACE_AGENT_STATE_KEYS.history] ?? [];
@@ -131,10 +135,12 @@ export async function plannerNode(
         message: 'Planning final reply...',
       });
 
-      const blocked = shouldBlockUngroundedCreateResponse({
-        objective,
-        outcomes: allToolOutcomes,
-      });
+      const blocked =
+        canCreateDocument &&
+        shouldBlockUngroundedCreateResponse({
+          objective,
+          outcomes: allToolOutcomes,
+        });
       const { output: finalOutput, streamedUserReply } =
         await callWorkspacePlannerModel({
           userId: runtime.userId,
@@ -145,7 +151,7 @@ export async function plannerNode(
             pastSteps,
             forceFinalResponse: true,
           }),
-          toolCatalog: runtime.toolSession.listToolCatalog(),
+          toolCatalog,
           isReplan: true,
           recoverOutcomes: allToolOutcomes,
           signal: runtime.abortSignal,
@@ -162,11 +168,13 @@ export async function plannerNode(
           ? normalizeAgentQuestions(finalOutput.questions)
           : [];
       // Questions claim nothing was created, so they pass the create guard.
-      const replyBlocked = shouldBlockUngroundedCreateResponse({
-        objective,
-        outcomes: allToolOutcomes,
-        questionCount: finalQuestions.length,
-      });
+      const replyBlocked =
+        canCreateDocument &&
+        shouldBlockUngroundedCreateResponse({
+          objective,
+          outcomes: allToolOutcomes,
+          questionCount: finalQuestions.length,
+        });
 
       if (!replyBlocked && finalOutput.type === 'response') {
         const emitted = emitPlannerReplyDeltas({
@@ -197,10 +205,12 @@ export async function plannerNode(
       runtime.onEvent?.({ type: 'status', message: 'Planning next steps...' });
     }
 
-    const blocked = shouldBlockUngroundedCreateResponse({
-      objective,
-      outcomes: allToolOutcomes,
-    });
+    const blocked =
+      canCreateDocument &&
+      shouldBlockUngroundedCreateResponse({
+        objective,
+        outcomes: allToolOutcomes,
+      });
     const { output: plannerOutput, streamedUserReply } =
       await callWorkspacePlannerModel({
         userId: runtime.userId,
@@ -211,7 +221,7 @@ export async function plannerNode(
           pastSteps,
           remainingPlan: isReplan ? planSteps : undefined,
         }),
-        toolCatalog: runtime.toolSession.listToolCatalog(),
+        toolCatalog,
         isReplan: isReplan && !isInitial,
         recoverOutcomes: allToolOutcomes,
         signal: runtime.abortSignal,
@@ -227,11 +237,13 @@ export async function plannerNode(
       const questions = normalizeAgentQuestions(plannerOutput.questions);
       // Asking first is fine: only a reply that claims a document exists
       // without create_document succeeding is replaced by a forced create.
-      const replyBlocked = shouldBlockUngroundedCreateResponse({
-        objective,
-        outcomes: allToolOutcomes,
-        questionCount: questions.length,
-      });
+      const replyBlocked =
+        canCreateDocument &&
+        shouldBlockUngroundedCreateResponse({
+          objective,
+          outcomes: allToolOutcomes,
+          questionCount: questions.length,
+        });
       if (replyBlocked) {
         logNodeExitOk(NODE_NAME, state);
         return {

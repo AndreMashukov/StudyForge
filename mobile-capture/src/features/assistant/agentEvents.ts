@@ -1,5 +1,6 @@
 import type {
   AgentActionResult,
+  ApproveAgentLibraryChangesRequest,
   AgentProposedDelete,
   AgentReferencedItem,
 } from '@shared-types';
@@ -15,6 +16,7 @@ export interface IChatMessage {
   referencedItems: AgentReferencedItem[];
   actions: AgentActionResult[];
   deletes: AgentProposedDelete[];
+  libraryProposal?: ApproveAgentLibraryChangesRequest;
   status?: string;
   streaming: boolean;
   /** How a finished turn ended, when not normally ("Stopped"). */
@@ -51,6 +53,9 @@ export function fromConversationEntry(
     referencedItems: entry.referencedItems,
     actions: entry.executedActions,
     deletes: entry.live ? [] : entry.proposedDeletes,
+    ...(entry.libraryProposal
+      ? { libraryProposal: entry.libraryProposal }
+      : {}),
     streaming: Boolean(entry.live),
     ...(status ? { status } : {}),
     ...(note ? { note } : {}),

@@ -348,20 +348,35 @@ export class DocumentService {
       ];
 
       let deletedBytes = 0;
-      for (const filePath of paths) {
-        const file = bucket.file(filePath);
-        const [exists] = await file.exists();
-        if (exists) {
-          const [metadata] = await file.getMetadata();
-          const sizeBytes = parseInt(String(metadata.size || '0'), 10);
-          await file.delete();
-          deletedBytes += sizeBytes;
-          logger.info('Document body deleted from Storage', { userId, documentId, filePath });
+      try {
+        for (const filePath of paths) {
+          try {
+            const file = bucket.file(filePath);
+            const [exists] = await file.exists();
+            if (!exists) continue;
+            const [metadata] = await file.getMetadata();
+            const sizeBytes = parseInt(String(metadata.size || '0'), 10);
+            await file.delete();
+            deletedBytes += sizeBytes;
+            logger.info('Document body deleted from Storage', {
+              userId,
+              documentId,
+              filePath,
+            });
+          } catch (error) {
+            if (
+              typeof error !== 'object' ||
+              error === null ||
+              !('code' in error) ||
+              error.code !== 404
+            )
+              throw error;
+          }
         }
-      }
-
-      if (deletedBytes > 0) {
-        await adjustUserStorageUsage({ userId, deltaBytes: -deletedBytes });
+      } finally {
+        if (deletedBytes > 0) {
+          await adjustUserStorageUsage({ userId, deltaBytes: -deletedBytes });
+        }
       }
     } catch (error) {
       logger.error('Failed to delete document from storage', {

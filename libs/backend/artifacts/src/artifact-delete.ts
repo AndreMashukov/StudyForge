@@ -76,34 +76,10 @@ export async function deleteSlideDeckForUser(
 
   const data = docSnap.data() as SlideDeck;
   const directoryId = data.directoryId;
-  let deletedBytes = 0;
-  if (data?.slides) {
-    for (const slide of data.slides) {
-      if (slide.imageStoragePath) {
-        try {
-          const file = admin.storage().bucket().file(slide.imageStoragePath);
-          const [exists] = await file.exists();
-          if (!exists) {
-            continue;
-          }
-          const [metadata] = await file.getMetadata();
-          const sizeBytes = parseInt(String(metadata.size || '0'), 10);
-          await file.delete();
-          deletedBytes += sizeBytes;
-        } catch {
-          logger.warn(
-            `Failed to delete slide image: ${slide.imageStoragePath}`,
-          );
-        }
-      }
-    }
-  }
-
-  if (deletedBytes > 0) {
-    await adjustUserStorageUsage({ userId, deltaBytes: -deletedBytes }).catch(
-      () => undefined,
-    );
-  }
+  const paths = (data.slides ?? []).flatMap((slide) =>
+    slide.imageStoragePath ? [slide.imageStoragePath] : [],
+  );
+  await deleteSlideDeckImagesForUser(userId, paths, { bestEffort: true });
 
   const db = admin.firestore();
   await db.runTransaction(async (transaction) => {
@@ -131,6 +107,48 @@ export async function deleteSlideDeckForUser(
         slideDeckId,
       ),
     );
+  }
+}
+
+/** Keeps storage cleanup and quota accounting the same for direct and agent deletes. */
+export async function deleteSlideDeckImagesForUser(
+  userId: string,
+  paths: string[],
+  options?: { bestEffort?: boolean },
+): Promise<void> {
+  const userImagePrefix = `users/${userId}/slideDecks/`;
+  let deletedBytes = 0;
+  try {
+    for (const path of new Set(paths)) {
+      // Slide metadata can be edited by clients. Keep Admin Storage operations
+      // inside the same namespace the client's Storage rules would allow.
+      if (!path.startsWith(userImagePrefix)) continue;
+      try {
+        const file = admin.storage().bucket().file(path);
+        const [exists] = await file.exists();
+        if (!exists) continue;
+        const [metadata] = await file.getMetadata();
+        await file.delete();
+        deletedBytes += Number(metadata.size ?? 0);
+      } catch (error) {
+        // A concurrent cleanup may already have removed the image.
+        if (
+          typeof error === 'object' &&
+          error !== null &&
+          'code' in error &&
+          error.code === 404
+        )
+          continue;
+        if (!options?.bestEffort) throw error;
+        logger.warn(`Failed to delete slide image: ${path}`);
+      }
+    }
+  } finally {
+    if (deletedBytes > 0) {
+      await adjustUserStorageUsage({ userId, deltaBytes: -deletedBytes }).catch(
+        () => undefined,
+      );
+    }
   }
 }
 

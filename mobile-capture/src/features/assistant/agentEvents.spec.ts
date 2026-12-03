@@ -42,6 +42,17 @@ function entry(
 }
 
 describe('fromConversationEntry', () => {
+  it('keeps the shared approval reference on a saved chat message', () => {
+    const reference = {
+      threadId: 'library-thread',
+      proposalId: 'library-proposal',
+    };
+    expect(
+      fromConversationEntry(entry({ libraryProposal: reference }))
+        .libraryProposal,
+    ).toEqual(reference);
+  });
+
   it('shows a live turn as streaming with its status', () => {
     const message = fromConversationEntry(
       entry({

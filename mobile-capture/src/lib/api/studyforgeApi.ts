@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { httpsCallable } from 'firebase/functions';
 import type {
+  ApproveAgentLibraryChangesRequest,
+  ApproveAgentLibraryChangesResponse,
   CancelAgentTurnRequest,
   CancelAgentTurnResponse,
   StartAgentTurnRequest,
@@ -20,6 +22,7 @@ import type {
   StartDocumentNarrationResponse,
 } from '@shared-types';
 import {
+  approveAgentLibraryChangesResponseSchema,
   cancelAgentTurnResponseSchema,
   evaluateDocumentNarratabilityResponseSchema,
   NARRATION_PRICE_CHANGED_CODE,
@@ -182,6 +185,17 @@ export async function startAgentTurn(
     'startAgentTurn',
     request,
     startAgentTurnResponseSchema,
+    30_000,
+  );
+}
+
+export async function approveAgentLibraryChanges(
+  request: ApproveAgentLibraryChangesRequest,
+): Promise<ApproveAgentLibraryChangesResponse> {
+  return callSharedFunction(
+    'approveAgentLibraryChanges',
+    request,
+    approveAgentLibraryChangesResponseSchema,
     30_000,
   );
 }

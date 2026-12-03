@@ -1,3 +1,7 @@
+import {
+  createLibraryChangeTools,
+  type ILibraryChangeToolState,
+} from '../library-changes/library-change-tools';
 import type {
   AgentActionKind,
   AgentActionResult,
@@ -110,6 +114,7 @@ export interface AgentToolRuntimeContext {
   abortSignal?: AbortSignal;
   /** Set on free onboarding starter-course turns. */
   starterCourse?: IStarterCourseRuntime;
+  libraryChanges?: ILibraryChangeToolState;
 }
 
 export interface AgentToolDefinition {
@@ -602,6 +607,20 @@ async function reserveDocumentGeneration(
     throw error;
   }
 }
+
+const LIBRARY_PREVIEW_TOOLS = new Set([
+  'search_knowledge',
+  'list_directories',
+  'list_documents',
+  'get_document_content',
+  'list_artifacts',
+  'present_items',
+  'list_rules',
+  'list_quizzes',
+  'get_quiz_statistics',
+  'get_quiz_answer_details',
+  'propose_delete_rule',
+]);
 
 export function createAgentToolDefinitions(
   context: AgentToolRuntimeContext,
@@ -1832,6 +1851,12 @@ export function createAgentToolDefinitions(
       },
     },
   ];
+  if (context.libraryChanges) {
+    return [
+      ...definitions.filter(({ name }) => LIBRARY_PREVIEW_TOOLS.has(name)),
+      ...createLibraryChangeTools(context.userId, context.libraryChanges),
+    ];
+  }
   const starter = context.starterCourse;
   if (context.scope === 'workspace' && !starter) {
     definitions.push(

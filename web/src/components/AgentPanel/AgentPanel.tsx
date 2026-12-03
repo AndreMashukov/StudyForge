@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
-import { Bot, ChevronDown, Send, Square } from 'lucide-react';
+import { Bot, ChevronDown, FolderTree, Send, Square } from 'lucide-react';
 import type { AgentProposedDelete } from '@shared-types';
 import { Button } from '../ui/Button';
 import { Textarea } from '../ui/Textarea';
@@ -90,6 +90,7 @@ export const AgentPanel: React.FC<IAgentPanel> = ({
   const { user } = useAuth();
   const userId = user?.uid;
   const [input, setInput] = useState(initialInput ?? '');
+  const [organizeLibrary, setOrganizeLibrary] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [contextDismissed, setContextDismissed] = useState(false);
   const [pendingTurn, setPendingTurn] = useState<IAgentPendingTurn | null>(
@@ -224,6 +225,13 @@ export const AgentPanel: React.FC<IAgentPanel> = ({
       ? openQuestions
       : null;
 
+  const canOrganize = scope === 'workspace' && !pinnedThreadId;
+  const answeringLibraryQuestions =
+    visibleQuestions?.libraryChangeApprovals === true;
+  const libraryChangeApprovals = canOrganize
+    ? organizeLibrary || answeringLibraryQuestions
+    : undefined;
+
   const canStop =
     Boolean(turn) && isWorking && !turn?.cancelRequested && !isStopping;
 
@@ -232,7 +240,10 @@ export const AgentPanel: React.FC<IAgentPanel> = ({
     if (slashMenu.isOpen) {
       return;
     }
-    void handleSend(input, { agentPrompt: slashMenu.picked ?? undefined });
+    void handleSend(input, {
+      agentPrompt: slashMenu.picked ?? undefined,
+      libraryChangeApprovals,
+    });
   };
 
   return (
@@ -259,8 +270,14 @@ export const AgentPanel: React.FC<IAgentPanel> = ({
               activeThreadId={threadId}
               isLoading={isThreadListLoading}
               disabled={false}
-              onSelectThread={handleSelectThread}
-              onNewChat={handleNewChat}
+              onSelectThread={(id) => {
+                setOrganizeLibrary(false);
+                handleSelectThread(id);
+              }}
+              onNewChat={() => {
+                setOrganizeLibrary(false);
+                handleNewChat();
+              }}
             />
           )}
           {isWorking ? <Spinner size="xs" /> : null}
@@ -300,16 +317,19 @@ export const AgentPanel: React.FC<IAgentPanel> = ({
               actions with tools.
             </div>
             <div className="flex flex-wrap gap-2">
-              {EMPTY_STATE_PROMPTS[suggestionKind].map((prompt) => (
-                <button
-                  key={prompt}
-                  type="button"
-                  className="rounded-full border border-border px-3 py-1.5 text-left text-xs text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
-                  onClick={() => void handleSend(prompt)}
-                >
-                  {prompt}
-                </button>
-              ))}
+              {!libraryChangeApprovals &&
+                EMPTY_STATE_PROMPTS[suggestionKind].map((prompt) => (
+                  <button
+                    key={prompt}
+                    type="button"
+                    className="rounded-full border border-border px-3 py-1.5 text-left text-xs text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
+                    onClick={() =>
+                      void handleSend(prompt, { libraryChangeApprovals })
+                    }
+                  >
+                    {prompt}
+                  </button>
+                ))}
             </div>
           </div>
         ) : (
@@ -347,7 +367,10 @@ export const AgentPanel: React.FC<IAgentPanel> = ({
             questions={visibleQuestions.questions}
             disabled={isWorking}
             onSubmit={(message) =>
-              void handleSend(message, { fromQuestionCard: true })
+              void handleSend(message, {
+                fromQuestionCard: true,
+                libraryChangeApprovals,
+              })
             }
             onDismiss={() => setDismissedQuestionsId(visibleQuestions.entryId)}
           />
@@ -381,9 +404,11 @@ export const AgentPanel: React.FC<IAgentPanel> = ({
                   ? 'Or reply in your own words...'
                   : slashMenu.picked
                     ? 'Add details for this run (optional)...'
-                    : pinnedThreadId
-                      ? 'Ask the agent...'
-                      : 'Ask the agent, or type / for saved prompts...'
+                    : libraryChangeApprovals
+                      ? 'Describe how to organize your library...'
+                      : pinnedThreadId
+                        ? 'Ask the agent...'
+                        : 'Ask the agent, or type / for saved prompts...'
               }
               rows={3}
               maxLength={MAX_MESSAGE_LENGTH}
@@ -394,7 +419,21 @@ export const AgentPanel: React.FC<IAgentPanel> = ({
             />
           </div>
           <div className="mt-2 flex items-center justify-between gap-2">
-            <div className="min-w-0 flex-1">
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+              {canOrganize ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={libraryChangeApprovals ? 'secondary' : 'outline'}
+                  aria-pressed={libraryChangeApprovals}
+                  disabled={isWorking || answeringLibraryQuestions}
+                  onClick={() => setOrganizeLibrary((selected) => !selected)}
+                  className="gap-1.5"
+                >
+                  <FolderTree size={14} aria-hidden="true" />
+                  Organize library
+                </Button>
+              ) : null}
               {locationContext && !contextDismissed ? (
                 <AgentContextPill
                   locationContext={locationContext}

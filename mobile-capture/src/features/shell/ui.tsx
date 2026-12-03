@@ -277,6 +277,8 @@ export interface IComposer {
   onSend: (text: string, agentPrompt?: IAgentPromptMenuItem) => void;
   /** Typing "/" lists saved agent prompts (ADR 017). */
   agentPrompts?: boolean;
+  organizeLibrary?: boolean;
+  onOrganizeLibraryChange?: (enabled: boolean) => void;
   onCapture?: () => void;
   disabled?: boolean;
   /** A reply is in progress: the send button becomes Stop (when onStop is set). */
@@ -295,6 +297,8 @@ export function Composer({
   onStop,
   stopDisabled = false,
   agentPrompts = false,
+  organizeLibrary = false,
+  onOrganizeLibraryChange,
 }: IComposer) {
   const [text, setText] = useState('');
   const [picked, setPicked] = useState<IAgentPromptMenuItem | null>(null);
@@ -318,6 +322,23 @@ export function Composer({
   };
   return (
     <SafeAreaView edges={['bottom']} className="bg-background px-3 pb-2 pt-1.5">
+      {onOrganizeLibraryChange || organizeLibrary ? (
+        <Pressable
+          accessibilityRole="togglebutton"
+          accessibilityState={{
+            checked: organizeLibrary,
+            disabled: disabled || !onOrganizeLibraryChange,
+          }}
+          disabled={disabled || !onOrganizeLibraryChange}
+          onPress={() => onOrganizeLibraryChange?.(!organizeLibrary)}
+          className={cn(
+            'mb-2 self-start rounded-full border border-border px-3 py-2',
+            organizeLibrary && 'bg-muted',
+          )}
+        >
+          <Text variant="caption">Organize library</Text>
+        </Pressable>
+      ) : null}
       {promptMenu.open ? (
         <AgentPromptMenuView menu={promptMenu} onPick={handlePick} />
       ) : null}
@@ -350,7 +371,9 @@ export function Composer({
               ? OFFLINE_MESSAGE
               : picked
                 ? 'Add details (optional)'
-                : placeholder
+                : organizeLibrary
+                  ? 'Describe how to organize your library'
+                  : placeholder
           }
           placeholderTextColor={mobileUiColors.placeholder}
           editable={online && !disabled}

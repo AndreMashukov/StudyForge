@@ -35,7 +35,14 @@ function run(
     systemPrompt: 'system',
     objective,
     history: [],
-    tools: [],
+    tools: [
+      {
+        name: 'create_document',
+        description: 'Create a document',
+        parameters: {},
+        execute: async () => ({ id: 'doc-1' }),
+      },
+    ],
     useMemoryCheckpointer: true,
     onQuestions,
   });
