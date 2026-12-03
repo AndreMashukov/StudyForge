@@ -108,6 +108,10 @@ export async function plannerNode(
   logNodeEnter(NODE_NAME, state);
   try {
     const runtime = readWorkspaceAgentConfig(config);
+    const toolCatalog = runtime.toolSession.listToolCatalog();
+    const canCreateDocument = toolCatalog.some(
+      ({ name }) => name === 'create_document',
+    );
     const objective = state[WORKSPACE_AGENT_STATE_KEYS.objective];
     const systemPrompt = state[WORKSPACE_AGENT_STATE_KEYS.systemPrompt];
     const history = state[WORKSPACE_AGENT_STATE_KEYS.history] ?? [];
@@ -137,7 +141,7 @@ export async function plannerNode(
       0,
       requestedDocuments - submittedDocuments,
     );
-    const needsDocumentWork = remainingDocuments > 0;
+    const needsDocumentWork = canCreateDocument && remainingDocuments > 0;
     const hasCreatedFolder = allToolOutcomes.some(
       (outcome) => outcome.ok && outcome.name === 'create_directory',
     );
@@ -184,10 +188,10 @@ export async function plannerNode(
           history,
           pastSteps,
           remainingPlan: isReplan && !isFinal ? planSteps : undefined,
-          remainingDocuments,
+          remainingDocuments: canCreateDocument ? remainingDocuments : 0,
           forceFinalResponse: isFinal,
         }),
-        toolCatalog: runtime.toolSession.listToolCatalog(),
+        toolCatalog,
         isReplan: isReplan || isFinal,
         recoverOutcomes: allToolOutcomes,
         signal: runtime.abortSignal,

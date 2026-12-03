@@ -190,6 +190,7 @@ export async function recalculateStatsForDirectoryMove(
   movedDirectoryId: string,
   oldParentId: string | null,
   newParentId: string | null,
+  receipts?: FirebaseFirestore.CollectionReference,
 ): Promise<void> {
   // Build old ancestor chain (excluding the moved directory itself)
   const oldAncestors = oldParentId
@@ -252,7 +253,7 @@ export async function recalculateStatsForDirectoryMove(
 
   const addWrite = () => {
     writesInBatch++;
-    if (writesInBatch >= BATCH_LIMIT) {
+    if (writesInBatch >= BATCH_LIMIT - (receipts ? 1 : 0)) {
       currentBatch = db.batch();
       batches.push(currentBatch);
       writesInBatch = 0;
@@ -335,8 +336,20 @@ export async function recalculateStatsForDirectoryMove(
   }
 
   // Commit all batches sequentially
-  for (const batch of batches) {
-    await batch.commit();
+  for (const [index, batch] of batches.entries()) {
+    if (!receipts) {
+      await batch.commit();
+      continue;
+    }
+    // Commit the receipt alongside the increments so a worker retry cannot
+    // apply the same batch twice.
+    const receipt = receipts.doc(String(index));
+    batch.create(receipt, { applied: true });
+    try {
+      await batch.commit();
+    } catch (error) {
+      if (!(await receipt.get()).exists) throw error;
+    }
   }
 
   logger.info('Interaction stats recalculated after directory move', {

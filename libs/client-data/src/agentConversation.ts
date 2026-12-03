@@ -1,5 +1,6 @@
 import type {
   AgentActionResult,
+  ApproveAgentLibraryChangesRequest,
   AgentMessageTurnStatus,
   AgentPromptContext,
   AgentProposedDelete,
@@ -36,6 +37,8 @@ export interface IAgentConversationEntry {
   agentPromptName?: string;
   executedActions: AgentActionResult[];
   proposedDeletes: AgentProposedDelete[];
+  libraryProposal?: ApproveAgentLibraryChangesRequest;
+  libraryChangeApprovals?: boolean;
   referencedItems: AgentReferencedItem[];
   /** Clarifying questions this finished assistant reply asks. */
   questions?: AgentQuestion[];
@@ -53,6 +56,7 @@ export interface IAgentPendingUserMessage {
   createdAt: string;
   promptContext?: AgentPromptContext;
   agentPromptName?: string;
+  libraryChangeApprovals?: boolean;
 }
 
 export function isAgentTurnActive(turn: AgentTurn | null | undefined): boolean {
@@ -96,6 +100,15 @@ function fromThreadMessage(
       : {}),
     executedActions: message.executedActions ?? [],
     proposedDeletes: message.proposedDeletes ?? [],
+    ...(message.libraryChangeApprovals ? { libraryChangeApprovals: true } : {}),
+    ...(message.libraryProposalId
+      ? {
+          libraryProposal: {
+            threadId: message.threadId,
+            proposalId: message.libraryProposalId,
+          },
+        }
+      : {}),
     referencedItems: message.referencedItems ?? [],
     ...(message.questions?.length ? { questions: message.questions } : {}),
     ...(message.turnId ? { turnId: message.turnId } : {}),
@@ -134,6 +147,7 @@ function fromTurn(turn: AgentTurn, nowMs: number): IAgentConversationEntry {
 export interface IOpenAgentQuestions {
   entryId: string;
   questions: AgentQuestion[];
+  libraryChangeApprovals?: boolean;
 }
 
 /**
@@ -159,7 +173,19 @@ export function findOpenAgentQuestions(
   ) {
     return null;
   }
-  return { entryId: last.id, questions: last.questions };
+  const organizeLibrary =
+    last.turnId &&
+    entries.some(
+      (entry) =>
+        entry.role === 'user' &&
+        entry.turnId === last.turnId &&
+        entry.libraryChangeApprovals,
+    );
+  return {
+    entryId: last.id,
+    questions: last.questions,
+    ...(organizeLibrary ? { libraryChangeApprovals: true } : {}),
+  };
 }
 
 /**
@@ -194,6 +220,9 @@ export function mergeAgentConversation(input: {
       proposedDeletes: [],
       referencedItems: [],
       turnId: pending.turnId,
+      ...(pending.libraryChangeApprovals
+        ? { libraryChangeApprovals: true }
+        : {}),
       pending: true,
     });
     ids.add(buildAgentUserMessageId(pending.turnId));

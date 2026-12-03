@@ -1,4 +1,8 @@
 import { baseApi } from '../baseApi';
+import {
+  getAgentLibraryProposal,
+  subscribeAgentLibraryProposal,
+} from '@studyforge/client-data/agentLibraryProposal';
 import { auth } from '../../../config/firebase';
 import {
   getAgentThreadFromFirestore,
@@ -18,6 +22,9 @@ import {
 } from '../../../services/firestoreReadUtils';
 import type {
   AgentTurn,
+  AgentLibraryProposal,
+  ApproveAgentLibraryChangesRequest,
+  ApproveAgentLibraryChangesResponse,
   CancelAgentTurnRequest,
   CancelAgentTurnResponse,
   GetAgentThreadRequest,
@@ -33,6 +40,10 @@ import type {
   IGetAgentTurnRequest,
   IListDirectoryAgentThreadsRequest,
 } from './IAgentThreadApi';
+
+interface IGetAgentLibraryProposal extends ApproveAgentLibraryChangesRequest {
+  userId: string;
+}
 
 function mutationError(error: unknown) {
   return customError(error instanceof Error ? error.message : 'Unknown error');
@@ -229,7 +240,74 @@ export const agentThreadApi = baseApi.injectEndpoints({
       keepUnusedDataFor: 30,
     }),
 
-    startAgentTurn: builder.mutation<StartAgentTurnResponse, StartAgentTurnRequest>({
+    getAgentLibraryProposal: builder.query<
+      AgentLibraryProposal | null,
+      IGetAgentLibraryProposal
+    >({
+      async queryFn(input) {
+        if (auth.currentUser?.uid !== input.userId) return authRequiredError();
+        try {
+          return { data: await getAgentLibraryProposal(input.userId, input) };
+        } catch (error) {
+          return mutationError(error);
+        }
+      },
+      async onCacheEntryAdded(
+        input,
+        { cacheDataLoaded, cacheEntryRemoved, updateCachedData, dispatch },
+      ) {
+        try {
+          await cacheDataLoaded;
+        } catch {
+          return;
+        }
+        if (auth.currentUser?.uid !== input.userId) return;
+        let refreshed = false;
+        const unsubscribe = subscribeAgentLibraryProposal(
+          input.userId,
+          input,
+          (proposal) => {
+            updateCachedData(() => proposal);
+            if (
+              !refreshed &&
+              proposal &&
+              proposal.completedCount > 0 &&
+              (proposal.status === 'completed' || proposal.status === 'failed')
+            ) {
+              refreshed = true;
+              dispatch(
+                baseApi.util.invalidateTags([
+                  'Directory',
+                  'Documents',
+                  'DocumentQuizzes',
+                  'InteractionStats',
+                ]),
+              );
+            }
+          },
+          () => {
+            updateCachedData(() => null);
+          },
+        );
+        try {
+          await cacheEntryRemoved;
+        } finally {
+          unsubscribe();
+        }
+      },
+    }),
+
+    approveAgentLibraryChanges: builder.mutation<
+      ApproveAgentLibraryChangesResponse,
+      ApproveAgentLibraryChangesRequest
+    >({
+      query: (data) => ({ functionName: 'approveAgentLibraryChanges', data }),
+    }),
+
+    startAgentTurn: builder.mutation<
+      StartAgentTurnResponse,
+      StartAgentTurnRequest
+    >({
       query: (data) => ({
         functionName: 'startAgentTurn',
         data,
@@ -266,6 +344,8 @@ export const {
   useListDirectoryAgentThreadsQuery,
   useGetAgentTurnQuery,
   useStartAgentTurnMutation,
+  useGetAgentLibraryProposalQuery,
+  useApproveAgentLibraryChangesMutation,
   useCancelAgentTurnMutation,
   useListSuggestedAgentPromptsQuery,
 } = agentThreadApi;

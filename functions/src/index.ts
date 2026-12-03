@@ -141,3 +141,8 @@ export {
   supportLeanProject,
   supportTicketLeanProject,
 } from './triggers/support-cdc';
+
+export {
+  approveAgentLibraryChanges,
+  runAgentLibraryChanges,
+} from './endpoints/agent-library-changes';

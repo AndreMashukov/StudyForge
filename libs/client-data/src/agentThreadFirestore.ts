@@ -16,6 +16,7 @@ import type {
 } from '@shared-types';
 import {
   agentActionResultSchema,
+  agentClientIdSchema,
   agentMessageTurnStatusSchema,
   agentPromptContextSchema,
   agentPromptRunSchema,
@@ -108,6 +109,7 @@ export function mapAgentThreadMessage(
   const agentPrompt = agentPromptRunSchema.safeParse(data.agentPrompt);
   const turnStatus = agentMessageTurnStatusSchema.safeParse(data.turnStatus);
   const turnId = optionalString(data.turnId);
+  const proposal = agentClientIdSchema.safeParse(data.libraryProposalId);
   const questions = parseList(data.questions, agentQuestionSchema);
   return {
     id,
@@ -122,6 +124,10 @@ export function mapAgentThreadMessage(
     referencedItems: parseList(data.referencedItems, agentReferencedItemSchema),
     ...(questions && questions.length > 0 ? { questions } : {}),
     ...(turnId ? { turnId } : {}),
+    ...(proposal.success ? { libraryProposalId: proposal.data } : {}),
+    ...(data.libraryChangeApprovals === true
+      ? { libraryChangeApprovals: true }
+      : {}),
     ...(turnStatus.success ? { turnStatus: turnStatus.data } : {}),
   };
 }

@@ -1,9 +1,5 @@
 import { useMemo } from 'react';
-import type {
-  AgentPromptContext,
-  AgentTurn,
-  GetAgentThreadResponse,
-} from '@shared-types';
+import type { AgentTurn, GetAgentThreadResponse } from '@shared-types';
 import {
   useGetAgentThreadQuery,
   useGetAgentTurnQuery,
@@ -12,18 +8,13 @@ import {
   isAgentTurnActive,
   mergeAgentConversation,
   type IAgentConversationEntry,
+  type IAgentPendingUserMessage,
 } from '../../../services/agentConversation';
 import { useNowWhile } from './useNowWhile';
 
 /** A message the user just sent; `started` once startAgentTurn returned. */
-export interface IAgentPendingTurn {
+export interface IAgentPendingTurn extends IAgentPendingUserMessage {
   threadId: string;
-  turnId: string;
-  content: string;
-  createdAt: string;
-  promptContext?: AgentPromptContext;
-  /** The saved agent prompt this message runs, if any. */
-  agentPromptName?: string;
   started: boolean;
 }
 
@@ -81,15 +72,7 @@ export function useAgentConversation(input: {
       mergeAgentConversation({
         messages: threadData?.messages ?? [],
         turn,
-        pendingUser: pending
-          ? {
-              turnId: pending.turnId,
-              content: pending.content,
-              createdAt: pending.createdAt,
-              promptContext: pending.promptContext,
-              agentPromptName: pending.agentPromptName,
-            }
-          : null,
+        pendingUser: pending,
         nowMs,
       }),
     [nowMs, pending, threadData?.messages, turn],

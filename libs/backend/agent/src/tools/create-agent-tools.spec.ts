@@ -165,6 +165,7 @@ import {
   toAgentReadableDocumentContent,
   type AgentToolRuntimeContext,
 } from './create-agent-tools';
+import { createAgentToolSession } from './agent-tool-session';
 import { AgentRequestAbortedError } from '../runner/agent-request-abort';
 import { emptyGenerationPlanCounts } from '../runner/agent-generation-plan';
 import { HttpsError } from 'firebase-functions/v2/https';
@@ -236,6 +237,51 @@ function createTestUsageReservation(
     ...overrides,
   };
 }
+
+it('shares only discovery and proposal tools with preview turns', async () => {
+  const session = createAgentToolSession(
+    createAgentToolDefinitions(
+      createContext({
+        libraryChanges: { proposalId: 'turn', threadId: 'chat' },
+      }),
+    ),
+  );
+  const names = session.listToolCatalog().map(({ name }) => name);
+  expect(names).toEqual(
+    expect.arrayContaining([
+      'find_library_documents',
+      'list_directories',
+      'propose_library_changes',
+      'propose_delete_rule',
+    ]),
+  );
+  expect(session.listOpenAiTools().map((tool) => tool.function.name)).toEqual(
+    names,
+  );
+  for (const name of [
+    'create_directory',
+    'create_document',
+    'generate_quiz',
+    'generate_slide_deck',
+    'create_rule',
+    'propose_delete_documents',
+  ]) {
+    expect(names).not.toContain(name);
+    await expect(session.callTool(name, {})).rejects.toThrow('Unknown tool');
+  }
+
+  const standard = createAgentToolDefinitions(createContext()).map(
+    ({ name }) => name,
+  );
+  expect(standard).toEqual(
+    expect.arrayContaining([
+      'create_directory',
+      'create_document',
+      'generate_quiz',
+    ]),
+  );
+  expect(standard).not.toContain('propose_library_changes');
+});
 
 describe('createAgentToolDefinitions rule tools', () => {
   beforeEach(() => {

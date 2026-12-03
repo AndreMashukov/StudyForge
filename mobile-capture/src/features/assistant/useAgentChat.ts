@@ -26,6 +26,7 @@ import {
   findOpenAgentQuestions,
   isAgentTurnActive,
   mergeAgentConversation,
+  type IAgentPendingUserMessage,
 } from '@studyforge/client-data/agentConversation';
 import {
   cancelAgentTurn,
@@ -43,14 +44,8 @@ export interface IAgentChatScope {
   promptContext?: AgentPromptContext;
 }
 
-interface IPendingTurn {
+interface IPendingTurn extends IAgentPendingUserMessage {
   threadId: string;
-  turnId: string;
-  content: string;
-  createdAt: string;
-  promptContext?: AgentPromptContext;
-  /** Name of the saved agent prompt this message runs. */
-  agentPromptName?: string;
   /** startAgentTurn returned; the turn doc exists. */
   started: boolean;
 }
@@ -301,15 +296,7 @@ export function useAgentChat(
       mergeAgentConversation({
         messages: threadData?.messages ?? [],
         turn,
-        pendingUser: pending
-          ? {
-              turnId: pending.turnId,
-              content: pending.content,
-              createdAt: pending.createdAt,
-              promptContext: pending.promptContext,
-              agentPromptName: pending.agentPromptName,
-            }
-          : null,
+        pendingUser: pending,
         nowMs,
       }),
     [nowMs, pending, threadData?.messages, turn],
@@ -327,7 +314,11 @@ export function useAgentChat(
   const isWorking = Boolean(pending && !turn) || turnActive;
 
   const send = useCallback(
-    async (text: string, agentPrompt?: IAgentPromptMenuItem) => {
+    async (
+      text: string,
+      agentPrompt?: IAgentPromptMenuItem,
+      libraryChangeApprovals = false,
+    ) => {
       const message = text.trim();
       if ((!message && !agentPrompt) || isWorking || !userId) return;
       const targetThreadId = threadId ?? newId('thread');
@@ -341,6 +332,7 @@ export function useAgentChat(
         createdAt: new Date().toISOString(),
         promptContext: chatScope.promptContext,
         ...(agentPrompt ? { agentPromptName: agentPrompt.name } : {}),
+        libraryChangeApprovals,
         started: false,
       });
       if (!threadId) {
@@ -368,8 +360,11 @@ export function useAgentChat(
           turnId,
           message,
           clientLocalDate: localIsoDate(),
+          libraryChangeApprovals,
           ...(agentPrompt
-            ? { agentPrompt: { source: agentPrompt.source, id: agentPrompt.id } }
+            ? {
+                agentPrompt: { source: agentPrompt.source, id: agentPrompt.id },
+              }
             : {}),
         });
         markStarted();

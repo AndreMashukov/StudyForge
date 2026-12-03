@@ -295,6 +295,11 @@ service cloud.firestore {
           allow write: if false;
         }
 
+        match /libraryProposals/{proposalId} {
+          allow get: if canAccessWorkspace(userId);
+          allow list, write: if false;
+        }
+
         // Durable agent turn (ADR 010): clients follow one turn by id.
         // Written only by Functions; Stop goes through cancelAgentTurn.
         match /turns/{turnId} {

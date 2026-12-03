@@ -32,6 +32,7 @@ export function AssistantChatScreen() {
   const params = useLocalSearchParams<{
     threadId: string;
     message?: string;
+    organizeLibrary?: string;
     directoryId?: string;
     documentId?: string;
     label?: string;
@@ -72,6 +73,7 @@ export function AssistantChatScreen() {
       router.setParams({
         threadId,
         message: '',
+        organizeLibrary: '',
         promptSource: '',
         promptId: '',
         promptName: '',
@@ -83,6 +85,9 @@ export function AssistantChatScreen() {
     onThreadCreated: handleThreadCreated,
   });
   const sentInitial = useRef(false);
+  const [organizeLibrary, setOrganizeLibrary] = useState(
+    () => params.organizeLibrary === 'true',
+  );
   const listRef = useRef<FlatList>(null);
   const [dismissedQuestionsId, setDismissedQuestionsId] = useState<
     string | null
@@ -91,6 +96,10 @@ export function AssistantChatScreen() {
     chat.openQuestions && chat.openQuestions.entryId !== dismissedQuestionsId
       ? chat.openQuestions
       : null;
+
+  const answeringLibraryQuestions =
+    openQuestions?.libraryChangeApprovals === true;
+  const libraryChangeApprovals = organizeLibrary || answeringLibraryQuestions;
 
   useEffect(() => {
     const first = param(params.message);
@@ -103,18 +112,19 @@ export function AssistantChatScreen() {
       promptName
         ? { source: promptSource, id: promptId, name: promptName }
         : undefined;
-    if (
-      !initialThreadId &&
-      (first || firstPrompt) &&
-      !sentInitial.current
-    ) {
+    if (!initialThreadId && (first || firstPrompt) && !sentInitial.current) {
       sentInitial.current = true;
-      void chat.send(first ?? '', firstPrompt);
+      void chat.send(
+        first ?? '',
+        firstPrompt,
+        params.organizeLibrary === 'true',
+      );
     }
   }, [
     chat,
     initialThreadId,
     params.message,
+    params.organizeLibrary,
     params.promptId,
     params.promptName,
     params.promptSource,
@@ -171,12 +181,18 @@ export function AssistantChatScreen() {
           key={openQuestions.entryId}
           questions={openQuestions.questions}
           disabled={chat.isWorking || chat.limitReached}
-          onSubmit={(message) => void chat.send(message)}
+          onSubmit={(message) =>
+            void chat.send(message, undefined, libraryChangeApprovals)
+          }
           onDismiss={() => setDismissedQuestionsId(openQuestions.entryId)}
         />
       ) : null}
       <Composer
         agentPrompts
+        organizeLibrary={libraryChangeApprovals}
+        onOrganizeLibraryChange={
+          answeringLibraryQuestions ? undefined : setOrganizeLibrary
+        }
         placeholder={
           openQuestions
             ? 'Or reply in your own words'
@@ -189,7 +205,9 @@ export function AssistantChatScreen() {
         stopDisabled={!chat.canStop}
         onStop={() => void chat.stop()}
         onCapture={() => openCapture(directoryId ?? null)}
-        onSend={(message, agentPrompt) => void chat.send(message, agentPrompt)}
+        onSend={(message, agentPrompt) =>
+          void chat.send(message, agentPrompt, libraryChangeApprovals)
+        }
       />
     </KeyboardAwareView>
   );

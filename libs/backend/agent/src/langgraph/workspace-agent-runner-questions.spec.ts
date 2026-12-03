@@ -29,6 +29,7 @@ function run(
   onQuestions: (questions: AgentQuestion[]) => void,
   objective = 'Make flashcards',
   priorToolOutcomes?: AgentToolOutcome[],
+  allowDocumentCreation = true,
 ) {
   return WorkspaceAgentRunner.run({
     userId: 'user-1',
@@ -38,7 +39,16 @@ function run(
     objective,
     priorToolOutcomes,
     history: [],
-    tools: [],
+    tools: allowDocumentCreation
+      ? [
+          {
+            name: 'create_document',
+            description: 'Create a document',
+            parameters: {},
+            execute: async () => ({ id: 'doc-1' }),
+          },
+        ]
+      : [],
     useMemoryCheckpointer: true,
     onQuestions,
   });
@@ -145,6 +155,23 @@ describe('WorkspaceAgentRunner clarifying questions', () => {
     expect(executorMock).toHaveBeenCalledTimes(1);
     expect(reply).toContain('I couldn’t start generating the document.');
     expect(onQuestions).not.toHaveBeenCalled();
+  });
+
+  it('does not force document creation when the tool is unavailable', async () => {
+    plannerMock.mockResolvedValue({
+      output: { type: 'response', response: 'Review the proposed changes.' },
+      streamedUserReply: '',
+    });
+
+    await expect(
+      run(
+        vi.fn(),
+        'Create a new document for my biology folder',
+        undefined,
+        false,
+      ),
+    ).resolves.toBe('Review the proposed changes.');
+    expect(executorMock).not.toHaveBeenCalled();
   });
 
   it('continues after a folder-only step and one partial submission', async () => {

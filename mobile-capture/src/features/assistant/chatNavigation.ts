@@ -5,6 +5,7 @@ export interface IStartChat {
   message: string;
   /** A saved agent prompt to run first ("/" menu, ADR 017). */
   agentPrompt?: IAgentPromptMenuItem;
+  organizeLibrary?: boolean;
   directoryId?: string | null;
   documentId?: string;
   label?: string;
@@ -20,6 +21,7 @@ export function startChat(
     params: {
       threadId: 'new',
       message: input.message,
+      ...(input.organizeLibrary ? { organizeLibrary: 'true' } : {}),
       ...(input.directoryId ? { directoryId: input.directoryId } : {}),
       ...(input.documentId ? { documentId: input.documentId } : {}),
       ...(input.label ? { label: input.label } : {}),

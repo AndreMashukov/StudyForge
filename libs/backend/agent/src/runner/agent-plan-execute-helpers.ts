@@ -83,6 +83,28 @@ export function formatVerifiedToolResults(
         return `- ${outcome.name}: FAILED (${outcome.error ?? 'unknown error'})`;
       }
 
+      if (
+        outcome.name === 'find_library_documents' &&
+        isRecord(outcome.result) &&
+        Array.isArray(outcome.result.matches)
+      ) {
+        const matches = outcome.result.matches.flatMap((match) => {
+          if (!isRecord(match)) return [];
+          return [
+            formatEntityRef(match),
+            asString(match.folder),
+            asString(match.description),
+            asString(match.excerpt),
+          ]
+            .filter(Boolean)
+            .join(' · ');
+        });
+        const coverage = outcome.result.incomplete
+          ? ' Search coverage is incomplete.'
+          : '';
+        return `- ${outcome.name}: OK, ${matches.length} candidates.${coverage}\n${matches.join('\n')}`;
+      }
+
       if (Array.isArray(outcome.result)) {
         const items = outcome.result.slice(0, 40).map((item) => {
           const ref = formatEntityRef(item);
@@ -255,15 +277,24 @@ export function buildPlannerPrompt(input: {
     'Rules:',
     '- The response string is JSON: escape every backslash and double quote inside it (write \\\\frac for \\frac in a formula, \\" for a quote in a plotly block or diagram label) and use \\n for line breaks.',
     '- Steps must be plain language, not tool JSON.',
+    ...(input.tools.some(({ name }) => name === 'propose_library_changes')
+      ? [
+          '- Use discovery and end with one call to propose_library_changes for requests to create folders, move library items or delete library items. If the topic grouping destination is unspecified, return a question for the destination before planning any changes.',
+        ]
+      : []),
     '- Each step should be achievable with the available tools in one focused pass.',
     '- Do not include steps that were already completed.',
     '- Prefer a direct response when no tools are needed.',
     '- Resolve follow-ups such as "that document", "regenerate", or "try again" from Recent conversation. Do not ask the user to restate an item the prior turn already named.',
     '- Never invent document, directory, or rule IDs.',
-    '- Never claim a document was created unless TOOL RESULTS include create_document: OK with an id= value.',
-    '- create_document queues documentFromPrompt. Tell the user generation is in progress; do not claim the HTML is already written.',
-    '- If the user asked to create a document now and create_document did not succeed, return a plan step that calls create_document. Do not return type=response claiming it exists.',
-    '- If the user asked to suggest, propose, or validate a study plan first, return type=response with the plan. Do not call create_document until they approve.',
+    ...(input.tools.some(({ name }) => name === 'create_document')
+      ? [
+          '- Never claim a document was created unless TOOL RESULTS include create_document: OK with an id= value.',
+          '- create_document queues documentFromPrompt. Tell the user generation is in progress; do not claim the HTML is already written.',
+          '- If the user asked to create a document now and create_document did not succeed, return a plan step that calls create_document. Do not return type=response claiming it exists.',
+          '- If the user asked to suggest, propose, or validate a study plan first, return type=response with the plan. Do not call create_document until they approve.',
+        ]
+      : []),
     '- When listing a folder, only name items that appear in list_documents TOOL RESULTS. Do not add items from executor notes or earlier chat.',
     '- When the user asks to find, open, show, or pick documents, artifacts, or folders, plan a step that locates them (list_documents, list_artifacts, list_directories) and then calls present_items with the matching ones, so they appear as tappable cards.',
     '- list_directories already includes document counts. After listing directories, return type=response with that listing unless the user asked for every document title in every folder.',

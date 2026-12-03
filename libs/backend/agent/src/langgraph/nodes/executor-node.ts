@@ -15,7 +15,6 @@ import { logNodeEnter, logNodeExitError, logNodeExitOk } from './node-logger';
 import { throwIfAgentRequestAborted } from '../../runner/agent-request-abort';
 
 const NODE_NAME = 'executor';
-
 export type ExecutorNodeResult = Partial<WorkspaceAgentState>;
 
 export async function executorNode(
@@ -86,13 +85,18 @@ export async function executorNode(
       toolOutcomes: stepResult.toolOutcomes,
     });
 
+    const proposed = stepResult.toolOutcomes.some(
+      (outcome) => outcome.ok && outcome.name === 'propose_library_changes',
+    );
     logNodeExitOk(NODE_NAME, state);
     return {
       [WORKSPACE_AGENT_STATE_KEYS.pastSteps]: [nextPastStep],
       [WORKSPACE_AGENT_STATE_KEYS.allToolOutcomes]: stepResult.toolOutcomes,
       [WORKSPACE_AGENT_STATE_KEYS.executedStepCount]: executedStepCount + 1,
-      [WORKSPACE_AGENT_STATE_KEYS.planSteps]: planSteps.slice(1),
-      [WORKSPACE_AGENT_STATE_KEYS.plannerIntent]: 'replan',
+      [WORKSPACE_AGENT_STATE_KEYS.planSteps]: proposed
+        ? []
+        : planSteps.slice(1),
+      [WORKSPACE_AGENT_STATE_KEYS.plannerIntent]: proposed ? 'final' : 'replan',
     };
   } catch (err) {
     logNodeExitError(NODE_NAME, state, err);
