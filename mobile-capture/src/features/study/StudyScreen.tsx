@@ -15,6 +15,7 @@ import { recordRecentlyOpened } from '../../lib/storage/recentlyOpened';
 import { BackOrMenuButton } from '../shell/HeaderButtons';
 import { OfflineBanner } from '../shell/ui';
 import { openItemOnWeb } from '../library/itemNavigation';
+import { getArtifactSourceColors } from '../library/sourceColors';
 import { FlashcardPlayer } from './FlashcardPlayer';
 import { QuizPlayer } from './QuizPlayer';
 import { useFlashcardSetQuery, useQuizQuery } from './studyData';
@@ -45,8 +46,16 @@ export function StudyScreen() {
         id: record.id,
         title: record.title,
         directoryId: record.directoryId,
+        accentColors: getArtifactSourceColors(record),
       });
-  }, [kind, record?.id, record?.title, record?.directoryId]);
+  }, [
+    kind,
+    record?.id,
+    record?.title,
+    record?.directoryId,
+    record?.documentColor,
+    record?.documentColors,
+  ]);
 
   if (!kind || !id) {
     return (

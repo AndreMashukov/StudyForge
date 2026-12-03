@@ -9,12 +9,17 @@ import { queryKeys } from '../../lib/api/queryKeys';
 import { getRecentlyOpened } from '../../lib/storage/recentlyOpened';
 import { useDirectoryItems } from '../library/libraryData';
 import type { ILibraryItemRef } from '../library/itemNavigation';
+import {
+  getDocumentSourceColor,
+  getRecentItemSourceColors,
+} from '../library/sourceColors';
 
 export interface IHomeSuggestion {
   key: 'continue' | 'review' | 'capture';
   label: string;
   title: string;
   item: ILibraryItemRef;
+  accentColors?: string[];
 }
 
 /** Statistics failure groups from the last 30 days, grouped per flashcard set. */
@@ -107,6 +112,11 @@ export function useHomeSuggestions(
         key: 'continue',
         label: 'Continue reading',
         title: lastDocument.title,
+        accentColors: getRecentItemSourceColors(
+          'document',
+          lastDocument.id,
+          lastDocument.accentColors,
+        ),
         item: {
           itemType: 'document',
           id: lastDocument.id,
@@ -136,6 +146,7 @@ export function useHomeSuggestions(
         key: 'capture',
         label: 'New capture',
         title: newest.title,
+        accentColors: [getDocumentSourceColor(newest.sourceId, newest.color)],
         item: {
           itemType: 'document',
           id: newest.sourceId,

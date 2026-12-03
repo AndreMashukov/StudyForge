@@ -8,6 +8,10 @@ import {
   itemKindLabel,
   type ILibraryItemRef,
 } from './itemNavigation';
+import {
+  getArtifactSourceColors,
+  getDocumentSourceColor,
+} from './sourceColors';
 
 export function toItemRef(item: DirectoryItemSummary): ILibraryItemRef | null {
   if (item.itemType === 'subdirectory') return null;
@@ -42,6 +46,11 @@ export function LibraryItemRow({
   return (
     <ItemRow
       icon={itemIcon(ref.itemType)}
+      accentColors={
+        ref.itemType === 'document'
+          ? [getDocumentSourceColor(ref.id, item.color)]
+          : getArtifactSourceColors(item)
+      }
       title={item.title}
       subtitle={
         subtitle ??

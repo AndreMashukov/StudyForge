@@ -38,7 +38,7 @@ function Snippet({ segments }: { segments: ISearchSnippetSegment[] }) {
       variant="caption"
       tone="muted"
       numberOfLines={2}
-      className="-mt-1.5 mb-1.5 pl-12"
+      className="-mt-1.5 mb-1.5 pl-16"
     >
       {segments.map((segment, index) =>
         segment.highlighted ? (

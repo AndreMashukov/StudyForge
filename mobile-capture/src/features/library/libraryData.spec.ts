@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fetchDocumentContent, parseDirectoryItems, subscribeDirectoryItems, type ILibraryDocument } from './libraryData';
+import { getArtifactSourceColors, getDocumentSourceColor } from './sourceColors';
 
 const mocks = vi.hoisted(() => ({ getDownloadURL: vi.fn(), ref: vi.fn((_storage: unknown, path: string) => path), onSnapshot: vi.fn(), collection: vi.fn() }));
 vi.mock('../../lib/firebase', () => ({ db: {}, storage: {} }));
@@ -19,6 +20,50 @@ describe('library data', () => {
       { id: 'bad', data: () => ({ sourceId: 'bad', itemType: 'document' }) },
     ];
     expect(parseDirectoryItems(docs).map((item) => item.id)).toEqual(['good']);
+  });
+
+  it('preserves source colors on index rows without losing items with invalid color data', () => {
+    const base = { directoryId: 'dir', title: 'Item', createdAt: new Date() };
+    const [source, artifact, legacy] = parseDirectoryItems([
+      {
+        id: 'source',
+        data: () => ({
+          ...base,
+          itemType: 'document',
+          sourceId: 'doc',
+          color: ' #123456 ',
+        }),
+      },
+      {
+        id: 'artifact',
+        data: () => ({
+          ...base,
+          itemType: 'quiz',
+          sourceId: 'quiz',
+          documentColor: '#123456',
+          documentColors: ['#123456', null, '#abcdef'],
+        }),
+      },
+      {
+        id: 'legacy',
+        data: () => ({
+          ...base,
+          itemType: 'document',
+          sourceId: 'legacy',
+          color: null,
+        }),
+      },
+    ]);
+
+    expect(source.color).toBe('#123456');
+    expect(getArtifactSourceColors(artifact)).toEqual(['#123456', '#abcdef']);
+    expect(getArtifactSourceColors({ documentColor: source.color })).toEqual([
+      '#123456',
+    ]);
+    expect(legacy.color).toBeUndefined();
+    const fallbackColor = getDocumentSourceColor(legacy.sourceId, legacy.color);
+    expect(fallbackColor).toBe(getDocumentSourceColor(legacy.sourceId));
+    expect(getArtifactSourceColors({}, fallbackColor)).toEqual([fallbackColor]);
   });
 
   it('falls back from missing HTML to legacy Markdown', async () => {

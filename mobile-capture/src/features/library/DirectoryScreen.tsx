@@ -2,7 +2,6 @@ import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useIsFocused } from '@react-navigation/native';
-import { MaterialIcons } from '@expo/vector-icons';
 import {
   HeaderIconButton,
   Heading,
@@ -10,7 +9,6 @@ import {
   Screen,
   ScreenHeader,
   Text,
-  mobileUiColors,
 } from '@studyforge/mobile-ui';
 import { useAuthUser } from '../auth/hooks/useAuthUser';
 import { useDirectoryTreeQuery } from '../directories/api/directoryQueries';
@@ -18,10 +16,20 @@ import { useDirectoryAgentThreads } from '../assistant/useAgentChat';
 import { startChat } from '../assistant/chatNavigation';
 import { BackOrMenuButton } from '../shell/HeaderButtons';
 import { useShellStore } from '../shell/shellStore';
-import { Composer, ItemRow, OfflineBanner, SectionLabel } from '../shell/ui';
+import {
+  Composer,
+  ItemIconTile,
+  ItemRow,
+  OfflineBanner,
+  SectionLabel,
+} from '../shell/ui';
 import { getCallableErrorMessage } from '../../lib/api/studyforgeApi';
-import { directoryAppearance, directoryRowIcon } from './directoryAppearance';
-import { flattenTree, getBreadcrumbs } from './libraryUtils';
+import { directoryRowIcon } from './directoryAppearance';
+import {
+  directoryContentsLabel,
+  flattenTree,
+  getBreadcrumbs,
+} from './libraryUtils';
 import { useDirectoryItems, useLiveDirectoryTree } from './libraryData';
 import { LibraryItemRow } from './libraryRows';
 import {
@@ -62,7 +70,6 @@ export function DirectoryScreen() {
   );
   const directory =
     directories.find((entry) => entry.id === directoryId) ?? null;
-  const appearance = directory ? directoryAppearance(directory) : null;
   const breadcrumbs = useMemo(
     () => getBreadcrumbs(directories, directoryId),
     [directories, directoryId],
@@ -202,21 +209,8 @@ export function DirectoryScreen() {
           </ScrollView>
 
           <View className="mt-3 mb-1 flex-row items-center gap-3">
-            <View
-              className="h-12 w-12 items-center justify-center rounded-2xl bg-card"
-              style={
-                appearance?.tint
-                  ? { backgroundColor: appearance.tint }
-                  : undefined
-              }
-            >
-              <MaterialIcons
-                name={appearance?.icon ?? 'folder'}
-                size={24}
-                color={appearance?.color ?? mobileUiColors.foreground}
-              />
-            </View>
-            <View className="flex-1">
+            <ItemIconTile {...directoryRowIcon(directory)} />
+            <View className="min-w-0 flex-1">
               <Heading level={2} numberOfLines={2}>
                 {directory.name}
               </Heading>
@@ -235,7 +229,7 @@ export function DirectoryScreen() {
                   key={child.id}
                   {...directoryRowIcon(child)}
                   title={child.name}
-                  subtitle={`${child.documentCount} documents`}
+                  subtitle={directoryContentsLabel(child)}
                   onPress={() =>
                     router.push({
                       pathname: '/dir/[id]',

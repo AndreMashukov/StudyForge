@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Pressable, ScrollView } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useIsFocused } from '@react-navigation/native';
 import { MaterialIcons } from '@expo/vector-icons';
@@ -8,7 +8,6 @@ import {
   Heading,
   Screen,
   ScreenHeader,
-  Text,
   mobileUiColors,
 } from '@studyforge/mobile-ui';
 import { useAuthUser } from '../auth/hooks/useAuthUser';
@@ -18,9 +17,15 @@ import {
   useDirectoryTreeQuery,
 } from '../directories/api/directoryQueries';
 import { useHomeSuggestions } from '../home/useHomeSuggestions';
+import { itemIcon } from '../library/itemNavigation';
 import { MenuButton } from '../shell/HeaderButtons';
 import { useShellStore } from '../shell/shellStore';
-import { Composer, KeyboardAwareView, OfflineBanner } from '../shell/ui';
+import {
+  Composer,
+  ItemRow,
+  KeyboardAwareView,
+  OfflineBanner,
+} from '../shell/ui';
 import { openLibraryItem } from './ChatMessageView';
 import { startChat } from './chatNavigation';
 import { ScopeSheet } from './ScopeSheet';
@@ -107,19 +112,19 @@ export function AssistantHomeScreen() {
               className="-mx-container px-container"
             >
               {suggestions.map((suggestion) => (
-                <Pressable
+                <View
                   key={suggestion.key}
-                  accessibilityRole="button"
-                  onPress={() => openLibraryItem(router, suggestion.item)}
-                  className="w-52 gap-0.5 rounded-2xl border border-border px-3.5 py-3"
+                  className="w-60 justify-center rounded-2xl border border-border px-3.5"
                 >
-                  <Text className="font-sans-semibold" variant="caption">
-                    {suggestion.label}
-                  </Text>
-                  <Text tone="muted" variant="caption" numberOfLines={1}>
-                    {suggestion.title}
-                  </Text>
-                </Pressable>
+                  <ItemRow
+                    icon={itemIcon(suggestion.item.itemType)}
+                    accentColors={suggestion.accentColors}
+                    title={suggestion.title}
+                    subtitle={suggestion.label}
+                    onPress={() => openLibraryItem(router, suggestion.item)}
+                    trailingIcon={null}
+                  />
+                </View>
               ))}
             </ScrollView>
           ) : null}

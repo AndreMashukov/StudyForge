@@ -14,6 +14,7 @@ const recentItemSchema = z.object({
   id: z.string(),
   title: z.string(),
   directoryId: z.string().optional(),
+  accentColors: z.array(z.string()).optional(),
   openedAt: z.string(),
 });
 

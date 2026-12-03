@@ -6,12 +6,14 @@ import {
   quizRef,
 } from '@studyforge/client-data/firestorePaths';
 import { queryKeys } from '../../lib/api/queryKeys';
+import { artifactSourceColorsSchema } from '../library/sourceColors';
 
 const generationStatusSchema = z
   .enum(['pending', 'completed', 'failed'])
   .optional();
 
 const quizSchema = z.object({
+  ...artifactSourceColorsSchema.shape,
   title: z.string(),
   directoryId: z.string(),
   documentId: z.string().optional(),
@@ -30,6 +32,7 @@ const quizSchema = z.object({
 });
 
 const flashcardSetSchema = z.object({
+  ...artifactSourceColorsSchema.shape,
   title: z.string(),
   directoryId: z.string(),
   documentId: z.string().optional(),

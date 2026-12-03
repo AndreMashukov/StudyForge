@@ -22,8 +22,10 @@ import {
   buildDirectoryTreeFromDirectories,
   toDirectory,
 } from '../../lib/api/directoryTreeFirestore';
+import { artifactSourceColorsSchema, sourceColorSchema } from './sourceColors';
 
 const itemSchema = z.object({
+  ...artifactSourceColorsSchema.shape,
   id: z.string(),
   sourceId: z.string(),
   directoryId: z.string(),
@@ -44,6 +46,7 @@ const itemSchema = z.object({
   sortOrder: z.number().optional(),
   generationStatus: z.enum(['pending', 'completed', 'failed']).optional(),
   generationError: z.string().optional(),
+  color: sourceColorSchema,
 });
 
 export function parseDirectoryItems(
@@ -173,6 +176,7 @@ export interface ILibraryDocument {
   id: string;
   title: string;
   directoryId: string;
+  color?: string;
   storagePath?: string;
   contentFormat?: 'html' | 'markdown';
   generationStatus?: 'pending' | 'completed' | 'failed';
@@ -200,6 +204,7 @@ const scratchPadSchema = z.object({
 const documentSchema = z.object({
   title: z.string(),
   directoryId: z.string(),
+  color: sourceColorSchema,
   storagePath: z.string().optional(),
   contentFormat: z.enum(['html', 'markdown']).optional(),
   generationStatus: z.enum(['pending', 'completed', 'failed']).optional(),
