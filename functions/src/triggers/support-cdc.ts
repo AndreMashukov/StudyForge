@@ -1,3 +1,4 @@
+import { buildUsagePeriodKey } from '@shared-types';
 import { GoogleAuth } from 'google-auth-library';
 import { getFirestore } from 'firebase-admin/firestore';
 import { logger } from 'firebase-functions';
@@ -74,7 +75,9 @@ export function billingFieldsChanged(
   after: FirebaseFirestore.DocumentData | undefined,
 ): boolean {
   return BILLING_FIELDS.some(
-    (field) => JSON.stringify(before?.[field] ?? null) !== JSON.stringify(after?.[field] ?? null),
+    (field) =>
+      JSON.stringify(before?.[field] ?? null) !==
+      JSON.stringify(after?.[field] ?? null),
   );
 }
 
@@ -85,14 +88,10 @@ export function spentCreditsChanged(
   return (before?.spentCredits ?? null) !== (after?.spentCredits ?? null);
 }
 
-function currentUsagePeriodKey(now = new Date()): string {
-  const year = now.getUTCFullYear();
-  const month = String(now.getUTCMonth() + 1).padStart(2, '0');
-  return `${year}-${month}`;
-}
-
 function asInt(value: unknown): number {
-  return typeof value === 'number' && Number.isFinite(value) ? Math.trunc(value) : 0;
+  return typeof value === 'number' && Number.isFinite(value)
+    ? Math.trunc(value)
+    : 0;
 }
 
 function stringField(
@@ -107,10 +106,14 @@ export function userGroupChanged(
   before: FirebaseFirestore.DocumentData | undefined,
   after: FirebaseFirestore.DocumentData | undefined,
 ): boolean {
-  return stringField(before, 'userGroupId') !== stringField(after, 'userGroupId');
+  return (
+    stringField(before, 'userGroupId') !== stringField(after, 'userGroupId')
+  );
 }
 
-async function accountSnapshotPayload(userId: string): Promise<JsonMap | null> {
+export async function accountSnapshotPayload(
+  userId: string,
+): Promise<JsonMap | null> {
   const db = getFirestore();
   const userRef = db.collection('users').doc(userId);
   const userSnap = await userRef.get();
@@ -128,17 +131,25 @@ async function accountSnapshotPayload(userId: string): Promise<JsonMap | null> {
   }
   let includedCredits = 0;
   if (setupId) {
-    const setupSnap = await db.collection('usageLimitsSetups').doc(setupId).get();
+    const setupSnap = await db
+      .collection('usageLimitsSetups')
+      .doc(setupId)
+      .get();
     includedCredits = asInt(setupSnap.data()?.monthlyCreditAllowance);
   }
-  const periodKey = currentUsagePeriodKey();
-  const periodSnap = await userRef.collection('usagePeriods').doc(periodKey).get();
+  const now = new Date();
+  const periodKey = buildUsagePeriodKey(now);
+  const periodSnap = await userRef
+    .collection('usagePeriods')
+    .doc(periodKey)
+    .get();
   const periodEnd = stringField(billing, 'subscriptionCurrentPeriodEnd');
   return {
     v: 1,
     event_type: 'account.snapshot.updated',
     user_id: userId,
-    updated_at: new Date().toISOString(),
+    updated_at: now.toISOString(),
+    period_key: periodKey,
     subscription_status: stringField(billing, 'subscriptionStatus'),
     billing_status: stringField(billing, 'billingStatus'),
     usage_limits_setup_id: setupId,
@@ -170,7 +181,10 @@ export const accountSnapshotFromBilling = onDocumentWritten(
       return;
     }
     await publishSupportEvent(payload);
-    logger.info('support-cdc published account.snapshot.updated from billing', userId);
+    logger.info(
+      'support-cdc published account.snapshot.updated from billing',
+      userId,
+    );
   },
 );
 
@@ -212,7 +226,10 @@ export const accountSnapshotFromUsage = onDocumentWritten(
       return;
     }
     await publishSupportEvent(payload);
-    logger.info('support-cdc published account.snapshot.updated from usage', userId);
+    logger.info(
+      'support-cdc published account.snapshot.updated from usage',
+      userId,
+    );
   },
 );
 
@@ -277,8 +294,7 @@ async function projectAskCompleted(payload: JsonMap): Promise<void> {
   if (payload.ticket_id) {
     doc.ticketId = payload.ticket_id;
   }
-  doc.createdAt =
-    existingData?.createdAt ?? payload.created_at ?? null;
+  doc.createdAt = existingData?.createdAt ?? payload.created_at ?? null;
   await ref.set(doc);
   const messages = Array.isArray(payload.messages) ? payload.messages : [];
   for (const raw of messages) {
@@ -287,13 +303,16 @@ async function projectAskCompleted(payload: JsonMap): Promise<void> {
     if (!messageId) {
       continue;
     }
-    await ref.collection('messages').doc(messageId).set({
-      authorType: message.author_type ?? '',
-      authorId: message.author_id ?? null,
-      body: message.body ?? '',
-      createdAt: message.created_at ?? null,
-      write_id: writeId,
-    });
+    await ref
+      .collection('messages')
+      .doc(messageId)
+      .set({
+        authorType: message.author_type ?? '',
+        authorId: message.author_id ?? null,
+        body: message.body ?? '',
+        createdAt: message.created_at ?? null,
+        write_id: writeId,
+      });
   }
 }
 
@@ -317,7 +336,9 @@ function ticketActivityFromPayload(payload: JsonMap): {
       latestBody = String(message.body ?? '');
     }
   }
-  const fallbackCreated = payload.created_at ? String(payload.created_at) : null;
+  const fallbackCreated = payload.created_at
+    ? String(payload.created_at)
+    : null;
   const updatedAt = latestCreated ?? fallbackCreated;
   const trimmed = latestBody.trim();
   const lastMessagePreview = trimmed
@@ -371,13 +392,16 @@ async function projectTicketUpdated(payload: JsonMap): Promise<void> {
     if (!messageId) {
       continue;
     }
-    await ref.collection('messages').doc(messageId).set({
-      authorType: message.author_type ?? '',
-      authorId: message.author_id ?? null,
-      body: message.body ?? '',
-      createdAt: message.created_at ?? null,
-      write_id: message.write_id ?? writeId,
-    });
+    await ref
+      .collection('messages')
+      .doc(messageId)
+      .set({
+        authorType: message.author_type ?? '',
+        authorId: message.author_id ?? null,
+        body: message.body ?? '',
+        createdAt: message.created_at ?? null,
+        write_id: message.write_id ?? writeId,
+      });
   }
 }
 
