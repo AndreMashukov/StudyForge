@@ -28,7 +28,12 @@ export function AgentLibraryProposalCard({
   async function handleApproval() {
     setError('');
     try {
-      await approve(request).unwrap();
+      await approve({
+        ...request,
+        ...(proposal?.canRetry && proposal.status === 'failed'
+          ? { retry: true }
+          : {}),
+      }).unwrap();
       setSubmitted(true);
     } catch {
       setError('Could not approve the changes. Try again.');
@@ -47,7 +52,9 @@ export function AgentLibraryProposalCard({
   const applying =
     proposal.status === 'applying' ||
     (proposal.status === 'pending' && submitted);
-  const canApprove = proposal.status === 'pending' && !expired && !submitted;
+  const canApprove =
+    (proposal.status === 'pending' && !expired && !submitted) ||
+    (proposal.status === 'failed' && proposal.canRetry === true);
   const changes = proposal.entries.map((entry, index) => ({
     entry,
     done: index < proposal.completedCount,
@@ -92,7 +99,9 @@ export function AgentLibraryProposalCard({
           ? `Applying changes… ${proposal.completedCount} of ${proposal.entries.length}`
           : null}
         {proposal.status === 'completed'
-          ? `Applied ${proposal.completedCount} changes.`
+          ? proposal.completedCount
+            ? `Applied ${proposal.completedCount} changes.`
+            : 'Items were already deleted.'
           : null}
         {proposal.status === 'pending' && expired
           ? 'This preview expired. Ask the agent for a fresh plan.'
@@ -115,7 +124,11 @@ export function AgentLibraryProposalCard({
           disabled={approving}
           onClick={() => void handleApproval()}
         >
-          {approving ? 'Approving…' : 'Apply changes'}
+          {approving
+            ? 'Approving…'
+            : proposal.status === 'failed'
+              ? 'Retry remaining'
+              : 'Apply changes'}
         </Button>
       ) : null}
     </section>

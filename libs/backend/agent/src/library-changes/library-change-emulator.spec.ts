@@ -40,6 +40,7 @@ import {
   type LibraryChangeRequest,
 } from './library-change-plan';
 import {
+  prepareAgentDelete,
   approveAgentLibraryChanges,
   prepareLibraryProposal,
   runAgentLibraryChanges,
@@ -371,10 +372,80 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)(
         });
         expect((await inbox.get()).exists).toBe(true);
         expect(cleanup).toHaveBeenCalledTimes(5);
+        expect((await ref.get()).get('canRetry')).toBe(true);
+        cleanup.mockResolvedValue(undefined);
+        await approveAgentLibraryChanges(userId, {
+          threadId,
+          proposalId,
+          retry: true,
+        });
+        expect((await ref.collection('retries').get()).size).toBe(1);
+        await runAgentLibraryChanges(userId, threadId, proposalId);
+        expect((await ref.get()).get('status')).toBe('completed');
+        expect((await inbox.get()).exists).toBe(false);
       } finally {
         cleanup.mockRestore();
       }
     }, 20_000);
+
+    it('treats a reviewed target deleted elsewhere as complete without decrementing counts twice', async () => {
+      const { userId, web } = await seed();
+      const ref = await preview(
+        userId,
+        libraryChangeRequestSchema.parse({
+          deletes: [{ itemType: 'matchQuiz', id: 'delete-me' }],
+        }),
+      );
+      await libraryCollections.matchQuiz(userId).doc('delete-me').delete();
+      await web.update({ matchQuizCount: 0 });
+      await approveAgentLibraryChanges(userId, { threadId, proposalId });
+      await runAgentLibraryChanges(userId, threadId, proposalId);
+      expect((await ref.get()).get('status')).toBe('completed');
+      expect((await web.get()).get('matchQuizCount')).toBe(0);
+    });
+
+    it('persists a grouped historical deletion preview and resumes it after repeated preparation', async () => {
+      const { userId } = await seed();
+      const message = FirestorePaths.agentThreadMessages(userId, threadId).doc(
+        'assistant-historical',
+      );
+      await message.set({
+        proposedDeletes: [
+          { targetType: 'document', targetId: 'react', label: 'React' },
+          { targetType: 'quiz', targetId: 'quiz', label: 'Quiz' },
+        ],
+      });
+      const input = {
+        threadId,
+        messageId: message.id,
+        targetType: 'document' as const,
+        targetId: 'react',
+      };
+      const first = await prepareAgentDelete(userId, input);
+      expect(first.proposalId).toBeTruthy();
+      expect((await message.get()).get('libraryProposalId')).toBe(
+        first.proposalId,
+      );
+      expect(await prepareAgentDelete(userId, input)).toEqual(first);
+      const ref = libraryProposalRef(
+        userId,
+        threadId,
+        first.proposalId ?? 'missing',
+      );
+      expect((await ref.get()).get('entries')).toHaveLength(2);
+      await FirestorePaths.agentThread(userId, threadId).set(
+        { scope: 'directory' },
+        { merge: true },
+      );
+      await approveAgentLibraryChanges(userId, {
+        threadId,
+        proposalId: first.proposalId ?? 'missing',
+      });
+      expect((await ref.get()).get('status')).toBe('applying');
+      await expect(prepareAgentDelete('other-user', input)).rejects.toThrow(
+        'not found',
+      );
+    });
 
     it('finds a document with a generic title by its indexed text', async () => {
       const { userId } = await seed();

@@ -143,6 +143,8 @@ export {
 } from './triggers/support-cdc';
 
 export {
+  retryAgentLibraryChanges,
+  prepareAgentDelete,
   approveAgentLibraryChanges,
   runAgentLibraryChanges,
 } from './endpoints/agent-library-changes';

@@ -301,3 +301,79 @@ describe('WorkspaceAgentRunner clarifying questions', () => {
     expect(onQuestions).not.toHaveBeenCalled();
   });
 });
+
+it('refreshes generation status before composing a reply, overriding pending submission evidence', async () => {
+  plannerMock.mockReset();
+  plannerMock.mockResolvedValue({
+    output: { type: 'response', response: 'The document completed.' },
+    streamedUserReply: '',
+  });
+  const statusRead = vi.fn(async () => [
+    { id: 'doc-1', itemType: 'document', generationStatus: 'completed' },
+  ]);
+  await WorkspaceAgentRunner.run({
+    userId: 'user-1',
+    studyForgeThreadId: 'thread-1',
+    turnId: 'fresh-status-test',
+    systemPrompt: 'system',
+    objective: 'Check progress',
+    history: [],
+    useMemoryCheckpointer: true,
+    priorToolOutcomes: [
+      {
+        name: 'create_document',
+        ok: true,
+        result: { id: 'doc-1', generationStatus: 'pending' },
+      },
+    ],
+    tools: [
+      {
+        name: 'get_generation_status',
+        description: 'Current status',
+        parameters: {},
+        execute: statusRead,
+      },
+    ],
+  });
+  expect(statusRead).toHaveBeenCalledWith({
+    items: [{ id: 'doc-1', itemType: 'document' }],
+  });
+  expect(plannerMock.mock.calls.at(-1)?.[0].userMessage).toContain(
+    '"generationStatus":"completed"',
+  );
+});
+
+it.each([
+  ['generate_quiz', { quizId: 'quiz-1' }, { id: 'quiz-1', itemType: 'quiz' }],
+  [
+    'generate_flashcards',
+    { flashcardSetId: 'set-1' },
+    { id: 'set-1', itemType: 'flashcard' },
+  ],
+])('refreshes the status of %s results', async (name, result, item) => {
+  plannerMock.mockReset();
+  plannerMock.mockResolvedValue({
+    output: { type: 'response', response: 'Checked.' },
+    streamedUserReply: '',
+  });
+  const statusRead = vi.fn(async () => []);
+  await WorkspaceAgentRunner.run({
+    userId: 'user-1',
+    studyForgeThreadId: 'thread-1',
+    turnId: `fresh-status-${name}`,
+    systemPrompt: 'system',
+    objective: 'Check progress',
+    history: [],
+    useMemoryCheckpointer: true,
+    priorToolOutcomes: [{ name, ok: true, result }],
+    tools: [
+      {
+        name: 'get_generation_status',
+        description: 'Current status',
+        parameters: {},
+        execute: statusRead,
+      },
+    ],
+  });
+  expect(statusRead).toHaveBeenCalledWith({ items: [item] });
+});

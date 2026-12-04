@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import {
   DIRECTORY_CONSTRAINTS,
@@ -48,6 +49,7 @@ export const libraryChangeRequestSchema = z.object({
     )
     .max(MAX_LIBRARY_CHANGES)
     .default([]),
+  includeLinkedArtifacts: z.boolean().default(false),
   deletes: z.array(itemRefSchema).max(MAX_LIBRARY_CHANGES).default([]),
 });
 
@@ -57,6 +59,7 @@ export const libraryItemSchema = itemRefSchema.extend({
   path: z.string().optional(),
   version: z.string(),
   primaryDocumentId: z.string().optional(),
+  documentIds: z.array(z.string()).optional(),
   pending: z.boolean().optional(),
 });
 
@@ -99,8 +102,27 @@ export function isSameReviewedItem(
     expected.path === actual.path &&
     expected.version === actual.version &&
     expected.primaryDocumentId === actual.primaryDocumentId &&
+    // Older previews did not record documentIds; `version` still covers edits.
+    (expected.documentIds === undefined ||
+      JSON.stringify(expected.documentIds) ===
+        JSON.stringify(actual.documentIds ?? [])) &&
     expected.pending === actual.pending
   );
+}
+
+/** Compares a stored preview with a rebuilt one, allowing for older item shapes. */
+export function matchesReviewedSteps(
+  reviewed: LibraryChangeStep[],
+  rebuilt: LibraryChangeStep[],
+): boolean {
+  const comparable = rebuilt.map((step, index) => {
+    const stored = reviewed[index]?.item;
+    if (!step.item || !stored || stored.documentIds !== undefined) return step;
+    const item = { ...step.item };
+    delete item.documentIds;
+    return { ...step, item };
+  });
+  return isDeepStrictEqual(comparable, reviewed);
 }
 
 function joinFolder(parentPath: string, name: string): string {
@@ -227,6 +249,31 @@ export function buildLibraryChangePlan(
     if (previous && previous.destinationId !== destinationId)
       throw new Error('An item has two destinations.');
     requestedMoves.set(key, { item, destinationId });
+  }
+
+  if (request.includeLinkedArtifacts) {
+    for (const { item, destinationId } of [...requestedMoves.values()]) {
+      if (item.itemType !== 'document') continue;
+      for (const artifact of items.values()) {
+        if (
+          artifact.itemType === 'directory' ||
+          artifact.itemType === 'document'
+        )
+          continue;
+        if (
+          artifact.primaryDocumentId !== item.id &&
+          !artifact.documentIds?.includes(item.id)
+        )
+          continue;
+        const key = libraryItemKey(artifact.itemType, artifact.id);
+        const previous = requestedMoves.get(key);
+        if (previous && previous.destinationId !== destinationId)
+          throw new Error(
+            'A shared artifact has two destinations. Choose its destination explicitly in a separate plan.',
+          );
+        requestedMoves.set(key, { item: artifact, destinationId });
+      }
+    }
   }
 
   const pendingFolderMoves = new Set(

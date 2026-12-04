@@ -1,9 +1,13 @@
 import { logger } from 'firebase-functions/v2';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { onDocumentCreated } from 'firebase-functions/v2/firestore';
-import { approveAgentLibraryChangesRequestSchema } from '@shared-types';
+import {
+  prepareAgentDeleteRequestSchema,
+  approveAgentLibraryChangesRequestSchema,
+} from '@shared-types';
 import { validateVerifiedAuth } from '@study-forge/backend-core/lib/auth';
 import {
+  prepareAgentDelete as prepareDelete,
   approveAgentLibraryChanges as approveChanges,
   runAgentLibraryChanges as applyChanges,
 } from '@study-forge/backend-agent';
@@ -47,5 +51,33 @@ export const runAgentLibraryChanges = onDocumentCreated(
       });
       throw error;
     }
+  },
+);
+
+export const prepareAgentDelete = onCall(
+  { region: 'asia-east1', cors: true, timeoutSeconds: 60 },
+  async (request) => {
+    const userId = await validateVerifiedAuth(request);
+    const parsed = prepareAgentDeleteRequestSchema.safeParse(request.data);
+    if (!parsed.success)
+      throw new HttpsError(
+        'invalid-argument',
+        'A stored delete proposal is required.',
+      );
+    return prepareDelete(userId, parsed.data);
+  },
+);
+
+export const retryAgentLibraryChanges = onDocumentCreated(
+  {
+    document:
+      'users/{userId}/agentThreads/{threadId}/libraryProposals/{proposalId}/retries/{retryId}',
+    region: 'asia-east1',
+    timeoutSeconds: 540,
+    retry: true,
+  },
+  async (event) => {
+    const { userId, threadId, proposalId } = event.params;
+    await applyChanges(userId, threadId, proposalId);
   },
 );

@@ -1,3 +1,5 @@
+import { libraryCollections } from '../library-changes/library-change-firestore';
+import { z } from 'zod';
 import {
   createLibraryChangeTools,
   type ILibraryChangeToolState,
@@ -682,6 +684,66 @@ export function createAgentToolDefinitions(
           });
         }
         return found;
+      },
+    },
+    {
+      name: 'get_generation_status',
+      description:
+        'Read current generation status for known documents or artifacts without reading their content.',
+      parameters: {
+        type: 'object',
+        properties: {
+          items: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                itemType: {
+                  type: 'string',
+                  enum: agentReferencedItemTypeSchema.options.filter(
+                    (type) => type !== 'directory',
+                  ),
+                },
+                id: { type: 'string' },
+              },
+              required: ['itemType', 'id'],
+            },
+          },
+        },
+        required: ['items'],
+      },
+      execute: async (args) => {
+        const items = z
+          .array(
+            z.object({
+              itemType: agentReferencedItemTypeSchema,
+              id: z
+                .string()
+                .min(1)
+                .refine((id) => !id.includes('/')),
+            }),
+          )
+          .max(40)
+          .parse(args.items);
+        return Promise.all(
+          items.map(async (item) => {
+            const snapshot = await libraryCollections[item.itemType](
+              context.userId,
+            )
+              .doc(item.id)
+              .get();
+            const data = snapshot.data();
+            if (!data) return { ...item, generationStatus: 'missing' };
+            assertDirectoryInScope(context, String(data.directoryId ?? ''));
+            return {
+              ...item,
+              title: data.title,
+              generationStatus: data.generationStatus ?? 'completed',
+              generationError: data.generationError ?? '',
+              observedAt: new Date().toISOString(),
+            };
+          }),
+        );
       },
     },
     {
@@ -1877,7 +1939,7 @@ export function createAgentToolDefinitions(
       },
     },
   ];
-  if (context.libraryChanges) {
+  if (context.libraryChanges?.previewOnly !== false && context.libraryChanges) {
     return [
       ...definitions.filter(({ name }) => LIBRARY_PREVIEW_TOOLS.has(name)),
       ...createLibraryChangeTools(context.userId, context.libraryChanges),
@@ -1897,6 +1959,16 @@ export function createAgentToolDefinitions(
         });
       }),
     );
+  }
+  if (context.libraryChanges) {
+    const legacyDeletes = new Set([
+      'propose_delete_directory',
+      'propose_delete_documents',
+    ]);
+    return [
+      ...definitions.filter(({ name }) => !legacyDeletes.has(name)),
+      ...createLibraryChangeTools(context.userId, context.libraryChanges),
+    ];
   }
   return starter
     ? definitions.filter((tool) =>

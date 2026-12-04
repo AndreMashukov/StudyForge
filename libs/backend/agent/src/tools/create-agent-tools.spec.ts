@@ -2024,3 +2024,22 @@ describe('createAgentToolDefinitions list_documents', () => {
     expect(listed[2]).not.toHaveProperty('generationStatus');
   });
 });
+
+it('offers durable previews alongside generation in ordinary workspace chats', () => {
+  const tools = createAgentToolDefinitions(
+    createContext({
+      libraryChanges: {
+        proposalId: 'turn',
+        threadId: 'chat',
+        previewOnly: false,
+      },
+    }),
+  );
+  const names = tools.map(({ name }) => name);
+  expect(names).toContain('propose_library_changes');
+  expect(names).toContain('create_document');
+  expect(names).toContain('generate_quiz');
+  expect(names).toContain('get_generation_status');
+  expect(names).not.toContain('propose_delete_documents');
+  expect(names).not.toContain('propose_delete_directory');
+});

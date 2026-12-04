@@ -1,13 +1,15 @@
 import React, { useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import { Button } from '../ui/Button';
-import { useDeleteDirectoryMutation } from '../../store/api/Directory/DirectoryApi';
-import { useDeleteDocumentMutation } from '../../store/api/Documents/documentsApi';
-import { useDeleteQuizMutation } from '../../store/api/Quiz/QuizApi';
+import { usePrepareAgentDeleteMutation } from '../../store/api/AgentThread/AgentThreadApi';
+import { AgentLibraryProposalCard } from './AgentLibraryProposalCard';
 import { useDeleteRuleMutation } from '../../store/api/Rules/rulesApi';
 import { IAgentDeleteProposalCard } from './IAgentPanel';
 
-const DELETE_TARGET_LABELS: Record<IAgentDeleteProposalCard['proposal']['targetType'], string> = {
+const DELETE_TARGET_LABELS: Record<
+  IAgentDeleteProposalCard['proposal']['targetType'],
+  string
+> = {
   directory: 'folder',
   document: 'document',
   quiz: 'quiz',
@@ -15,12 +17,12 @@ const DELETE_TARGET_LABELS: Record<IAgentDeleteProposalCard['proposal']['targetT
 };
 
 export const AgentDeleteProposalCard: React.FC<IAgentDeleteProposalCard> = ({
+  threadId,
+  messageId,
   proposal,
   onConfirmed,
 }) => {
-  const [deleteDirectory] = useDeleteDirectoryMutation();
-  const [deleteDocument] = useDeleteDocumentMutation();
-  const [deleteQuiz] = useDeleteQuizMutation();
+  const [prepareDelete, { data: review }] = usePrepareAgentDeleteMutation();
   const [deleteRule] = useDeleteRuleMutation();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -30,18 +32,16 @@ export const AgentDeleteProposalCard: React.FC<IAgentDeleteProposalCard> = ({
     setError(null);
 
     try {
-      if (proposal.targetType === 'directory') {
-        await deleteDirectory(proposal.targetId).unwrap();
-      } else if (proposal.targetType === 'document') {
-        await deleteDocument({ documentId: proposal.targetId }).unwrap();
-      } else if (proposal.targetType === 'quiz') {
-        await deleteQuiz({ quizId: proposal.targetId }).unwrap();
-      } else if (proposal.targetType === 'rule') {
-        await deleteRule({ ruleId: proposal.targetId }).unwrap();
-      } else {
-        const unsupported: never = proposal.targetType;
-        throw new Error(`Unsupported delete target: ${String(unsupported)}`);
+      if (proposal.targetType !== 'rule') {
+        await prepareDelete({
+          threadId,
+          messageId,
+          targetType: proposal.targetType,
+          targetId: proposal.targetId,
+        }).unwrap();
+        return;
       }
+      await deleteRule({ ruleId: proposal.targetId }).unwrap();
       onConfirmed();
     } catch (confirmError) {
       setError(
@@ -51,6 +51,19 @@ export const AgentDeleteProposalCard: React.FC<IAgentDeleteProposalCard> = ({
       setLoading(false);
     }
   };
+
+  if (review?.alreadyDeleted)
+    return (
+      <p className="text-sm text-muted-foreground">
+        Already deleted: {proposal.label}
+      </p>
+    );
+  if (review?.proposalId)
+    return (
+      <AgentLibraryProposalCard
+        request={{ threadId, proposalId: review.proposalId }}
+      />
+    );
 
   return (
     <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm">
@@ -71,7 +84,11 @@ export const AgentDeleteProposalCard: React.FC<IAgentDeleteProposalCard> = ({
         disabled={loading}
         onClick={() => void handleConfirm()}
       >
-        {loading ? 'Deleting...' : 'Confirm delete'}
+        {loading
+          ? 'Loading...'
+          : proposal.targetType === 'rule'
+            ? 'Confirm delete'
+            : 'Review deletion'}
       </Button>
     </div>
   );

@@ -26,9 +26,9 @@ Generation (LLM work, usage billing, job enqueue) must stay server-side for secr
 
 ## Workspace Agent library approvals
 
-Web and mobile users select **Organize library** in the chat composer to preview library changes. The planner and executor use the same preview tool catalog for these turns. The Workspace Agent records one server-written proposal with the exact items and paths affected. The verified owner can read that proposal and approve it through `approveAgentLibraryChanges`. The approval transition starts a Functions worker that revalidates the plan and journals each step. Ordinary library reads and edits still use the Firestore and Storage SDKs.
+Workspace chats preview moves and deletions through durable library proposals. **Organize library** limits a turn to discovery and preview; normal chats retain generation tools alongside proposals. The planner and executor use the same preview tool catalog for these turns. The Workspace Agent records one server-written proposal with the exact items and paths affected. The verified owner can read that proposal and approve it through `approveAgentLibraryChanges`. The approval transition starts a Functions worker that revalidates the plan and journals each step. Ordinary library reads and edits still use the Firestore and Storage SDKs.
 
-Deploy the proposal rules and both Functions before releasing clients that opt in. Older chat clients and historical delete cards use the original path.
+Deploy the proposal rules, approval worker, retry worker, and historical-delete preparation callable before releasing clients. Historical web delete cards prepare a grouped preview from the stored message, attach its ID to the message, and show its durable result on later visits. Prompt deletion remains separate. Cleanup retries resume the approved journal; changed items require a fresh preview. Moves may explicitly include artifacts linked through any source document ID, without rewriting content or source links.
 
 ## Consequences
 

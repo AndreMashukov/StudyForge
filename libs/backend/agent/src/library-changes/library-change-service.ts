@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto';
-import { isDeepStrictEqual } from 'node:util';
 import { deleteSlideDeckImagesForUser } from '@study-forge/backend-artifacts/artifact-delete';
 import {
   FieldValue,
@@ -13,6 +12,9 @@ import { HttpsError } from 'firebase-functions/v2/https';
 import { z } from 'zod';
 import {
   agentLibraryProposalSchema,
+  agentProposedDeleteSchema,
+  type PrepareAgentDeleteRequest,
+  type PrepareAgentDeleteResponse,
   buildDirectoryItemId,
   type AgentReferencedItemType,
   type ApproveAgentLibraryChangesRequest,
@@ -37,6 +39,7 @@ import {
 import {
   buildLibraryChangePlan,
   isSameReviewedItem,
+  matchesReviewedSteps,
   libraryPlanSchema,
   type LibraryChangeRequest,
   type LibraryChangeStep,
@@ -142,8 +145,24 @@ export async function approveAgentLibraryChanges(
       thread,
     );
     const parsed = storedProposalSchema.safeParse(snapshot.data());
-    if (!parsed.success || threadSnapshot.get('scope') !== 'workspace') {
+    if (!parsed.success || !threadSnapshot.exists) {
       throw new HttpsError('not-found', 'Library change proposal not found.');
+    }
+    if (
+      input.retry &&
+      parsed.data.status === 'failed' &&
+      parsed.data.canRetry &&
+      parsed.data.cleanup
+    ) {
+      transaction.update(proposal, {
+        status: 'applying',
+        failedAttempts: 0,
+        error: FieldValue.delete(),
+      });
+      transaction.create(proposal.collection('retries').doc(), {
+        approvedAt: FieldValue.serverTimestamp(),
+      });
+      return;
     }
     if (parsed.data.status !== 'pending') return;
     if (Date.parse(parsed.data.expiresAt) <= Date.now()) {
@@ -170,13 +189,34 @@ async function validateProposal(
   const library = await readLibraryForChanges(userId, transaction);
   let rebuilt: LibraryPlan;
   try {
-    rebuilt = buildLibraryChangePlan(plan.request, library, (key) =>
-      folderIdFor(threadId, proposalId, key),
+    const missingDeletes = new Set(
+      plan.steps
+        .filter(
+          (step) =>
+            step.entry.operation === 'delete' &&
+            !library.some(
+              (item) =>
+                item.itemType === step.entry.itemType &&
+                item.id === step.entry.id,
+            ),
+        )
+        .map((step) => `${step.entry.itemType}:${step.entry.id}`),
+    );
+    // Restore reviewed missing targets only for comparison. New dependents still invalidate the preview.
+    const reviewedMissing = plan.steps.flatMap((step) =>
+      missingDeletes.has(`${step.entry.itemType}:${step.entry.id}`) && step.item
+        ? [step.item]
+        : [],
+    );
+    rebuilt = buildLibraryChangePlan(
+      plan.request,
+      [...library, ...reviewedMissing],
+      (key) => folderIdFor(threadId, proposalId, key),
     );
   } catch {
     throw new LibraryChangedError();
   }
-  if (!isDeepStrictEqual(rebuilt.steps, plan.steps))
+  if (!matchesReviewedSteps(plan.steps, rebuilt.steps))
     throw new LibraryChangedError();
 }
 
@@ -454,6 +494,8 @@ async function applyStep(
   }
 
   const snapshot = await transaction.get(ref);
+  if (!snapshot.exists && operation === 'delete')
+    return cleanupForDelete(step.entry, snapshot);
   const actual = toReviewedLibraryItem(itemType, snapshot);
   if (!step.item || !actual || !isSameReviewedItem(step.item, actual))
     throw new LibraryChangedError();
@@ -604,6 +646,7 @@ export async function runAgentLibraryChanges(
 
       transaction.update(ref, {
         ...(failedAttempts !== undefined ? { failedAttempts } : {}),
+        canRetry: !stale && Boolean(proposal?.cleanup),
         status: stale && proposal?.completedCount === 0 ? 'stale' : 'failed',
         error: stale
           ? error.message
@@ -622,4 +665,80 @@ export async function runAgentLibraryChanges(
       error,
     });
   }
+}
+
+/** Historical cards are reviewed against the current library before approval. */
+export async function prepareAgentDelete(
+  userId: string,
+  input: PrepareAgentDeleteRequest,
+): Promise<PrepareAgentDeleteResponse> {
+  if (input.targetType === 'rule')
+    throw new HttpsError(
+      'invalid-argument',
+      'Use prompt deletion for prompts.',
+    );
+  const itemType = input.targetType;
+  const proposalId = createHash('sha256')
+    .update(`${input.messageId}:legacy-library-deletes`)
+    .digest('hex');
+  const ref = libraryProposalRef(userId, input.threadId, proposalId);
+  return ref.firestore.runTransaction(async (transaction) => {
+    const message = await transaction.get(
+      FirestorePaths.agentThreadMessages(userId, input.threadId).doc(
+        input.messageId,
+      ),
+    );
+    const proposals = z
+      .array(agentProposedDeleteSchema)
+      .safeParse(message.get('proposedDeletes'));
+    if (
+      !proposals.success ||
+      !proposals.data.some(
+        (proposal) =>
+          proposal.targetType === itemType &&
+          proposal.targetId === input.targetId,
+      )
+    )
+      throw new HttpsError('not-found', 'Delete proposal not found.');
+    const existing = await transaction.get(ref);
+    if (existing.exists)
+      return { success: true, proposalId, alreadyDeleted: false };
+    const library = await readLibraryForChanges(userId, transaction);
+    const deletes = proposals.data.flatMap((proposal) => {
+      if (proposal.targetType === 'rule') return [];
+      const targetType = proposal.targetType;
+      return library.some(
+        (item) => item.itemType === targetType && item.id === proposal.targetId,
+      )
+        ? [{ itemType: targetType, id: proposal.targetId }]
+        : [];
+    });
+    if (deletes.length) {
+      const plan = buildLibraryChangePlan(
+        { folders: [], moves: [], deletes, includeLinkedArtifacts: false },
+        library,
+        () => '',
+      );
+      writeLibraryProposal(
+        transaction,
+        userId,
+        input.threadId,
+        proposalId,
+        plan,
+        new Date(),
+      );
+    } else {
+      transaction.create(ref, {
+        entries: [],
+        status: 'completed',
+        completedCount: 0,
+        expiresAt: new Date().toISOString(),
+      });
+    }
+    transaction.update(message.ref, { libraryProposalId: proposalId });
+    transaction.update(FirestorePaths.agentThread(userId, input.threadId), {
+      lastMessageAt: FieldValue.serverTimestamp(),
+    });
+    return { success: true, proposalId, alreadyDeleted: false };
+  });
 }

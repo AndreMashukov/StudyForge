@@ -1,4 +1,9 @@
-import { deleteObject, ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import {
+  deleteObject,
+  ref,
+  uploadBytes,
+  getDownloadURL,
+} from 'firebase/storage';
 import {
   deleteDoc,
   getDoc,
@@ -37,17 +42,20 @@ function countWords(content: string): number {
   return text.split(/\s+/).filter(Boolean).length;
 }
 
-function shouldDecrementDocumentCount(generationStatus: GenerationStatus | undefined): boolean {
+function shouldDecrementDocumentCount(
+  generationStatus: GenerationStatus | undefined,
+): boolean {
   return !generationStatus || generationStatus === 'completed';
 }
 
 async function deleteDocumentStorage(
   userId: string,
   documentId: string,
-  contentFormat?: string,
+  storagePath?: string,
 ): Promise<void> {
-  const paths = contentFormat === 'markdown'
-    ? [getDocumentMarkdownStoragePath(userId, documentId)]
+  // Without a stored path the body format is uncertain, so try both files.
+  const paths = storagePath
+    ? [storagePath]
     : [
         getDocumentHtmlStoragePath(userId, documentId),
         getDocumentMarkdownStoragePath(userId, documentId),
@@ -56,8 +64,14 @@ async function deleteDocumentStorage(
   for (const path of paths) {
     try {
       await deleteObject(ref(storage, path));
-    } catch {
-      /* file may not exist */
+    } catch (error) {
+      if (
+        typeof error !== 'object' ||
+        error === null ||
+        !('code' in error) ||
+        error.code !== 'storage/object-not-found'
+      )
+        throw error;
     }
   }
 }
@@ -78,17 +92,22 @@ export async function updateDocumentInFirestore(
   };
 
   if (updates.title !== undefined) firestoreUpdates.title = updates.title;
-  if (updates.description !== undefined) firestoreUpdates.description = updates.description;
+  if (updates.description !== undefined)
+    firestoreUpdates.description = updates.description;
   if (updates.tags !== undefined) firestoreUpdates.tags = updates.tags;
   if (updates.status !== undefined) firestoreUpdates.status = updates.status;
 
   if (updates.content !== undefined) {
     if (contentFormat === 'markdown') {
-      throw new Error('Legacy markdown documents are read-only and cannot be edited.');
+      throw new Error(
+        'Legacy markdown documents are read-only and cannot be edited.',
+      );
     }
     const htmlPath = getDocumentHtmlStoragePath(userId, documentId);
     const blob = new Blob([updates.content], { type: 'text/html' });
-    await uploadBytes(ref(storage, htmlPath), blob, { contentType: 'text/html' });
+    await uploadBytes(ref(storage, htmlPath), blob, {
+      contentType: 'text/html',
+    });
     const downloadUrl = await getDownloadURL(ref(storage, htmlPath));
     firestoreUpdates.storageUrl = downloadUrl;
     firestoreUpdates.wordCount = countWords(updates.content);
@@ -117,15 +136,27 @@ export async function deleteDocumentInFirestore(
   }
 
   await deleteArtifactsByDocumentId(userId, documentId);
-  await deleteDocumentStorage(userId, documentId, document.contentFormat);
+  await deleteDocumentStorage(
+    userId,
+    documentId,
+    document.storagePath || undefined,
+  );
 
   if (document.directoryId) {
     await syncIndexSafely('deleteDocument', () =>
-      removeDirectoryItem(userId, document.directoryId as string, 'document', documentId),
+      removeDirectoryItem(
+        userId,
+        document.directoryId as string,
+        'document',
+        documentId,
+      ),
     );
   }
 
-  if (document.directoryId && shouldDecrementDocumentCount(document.generationStatus)) {
+  if (
+    document.directoryId &&
+    shouldDecrementDocumentCount(document.generationStatus)
+  ) {
     try {
       await updateDoc(directoryRef(userId, document.directoryId), {
         documentCount: increment(-1),
@@ -148,7 +179,10 @@ export async function moveDocumentInFirestore(
     throw new Error('targetDirectoryId is required');
   }
 
-  const targetDir = await fetchDirectoryFromFirestore(userId, request.targetDirectoryId);
+  const targetDir = await fetchDirectoryFromFirestore(
+    userId,
+    request.targetDirectoryId,
+  );
   if (!targetDir) {
     throw new Error(`Directory ${request.targetDirectoryId} does not exist.`);
   }
@@ -185,7 +219,12 @@ export async function moveDocumentInFirestore(
 
   if (oldDirectoryId && item) {
     await syncIndexSafely('moveDocument', () =>
-      moveDirectoryItem(userId, oldDirectoryId, request.targetDirectoryId, item),
+      moveDirectoryItem(
+        userId,
+        oldDirectoryId,
+        request.targetDirectoryId,
+        item,
+      ),
     );
   } else {
     await syncIndexSafely('moveDocument', () =>

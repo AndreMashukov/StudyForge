@@ -1,4 +1,10 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  subscribeAgentGenerationStatus,
+  type IAgentGenerationStatus,
+} from '@studyforge/client-data/agentGenerationStatus';
+import { useAuthUser } from '../auth/hooks/useAuthUser';
+import { agentReferencedItemTypeSchema } from '@shared-types';
 import { View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Button, Spinner, Text } from '@studyforge/mobile-ui';
@@ -66,6 +72,33 @@ function DeleteProposalCard({ proposal }: { proposal: AgentProposedDelete }) {
       />
     </View>
   );
+}
+
+interface IGenerationStatusProps {
+  itemType: string;
+  id: string;
+}
+
+function GenerationStatus({ itemType, id }: IGenerationStatusProps) {
+  const { user } = useAuthUser();
+  const [status, setStatus] = useState<IAgentGenerationStatus>();
+  const userId = user?.uid;
+  useEffect(() => {
+    const kind = agentReferencedItemTypeSchema.safeParse(
+      itemType === 'flashcardSet' ? 'flashcard' : itemType,
+    );
+    if (!userId || !kind.success || kind.data === 'directory') return;
+    return subscribeAgentGenerationStatus(
+      { userId, itemType: kind.data, id },
+      setStatus,
+      () => setStatus({ title: '', status: 'Status unavailable' }),
+    );
+  }, [userId, itemType, id]);
+  return status ? (
+    <Text variant="caption" tone="muted">
+      {status.title || 'Item'} · {status.status}
+    </Text>
+  ) : null;
 }
 
 export function ChatMessageView({ message }: { message: IChatMessage }) {
@@ -147,15 +180,31 @@ export function ChatMessageView({ message }: { message: IChatMessage }) {
           ))}
         </View>
       ) : null}
+      {message.actions
+        .filter(
+          (action) => action.jobId && action.entityId && action.entityType,
+        )
+        .map((action) => (
+          <GenerationStatus
+            key={action.entityId}
+            itemType={action.entityType ?? ''}
+            id={action.entityId ?? ''}
+          />
+        ))}
       {message.libraryProposal ? (
         <AgentLibraryProposalCard request={message.libraryProposal} />
       ) : null}
-      {message.deletes.map((proposal) => (
-        <DeleteProposalCard
-          key={`${proposal.targetType}:${proposal.targetId}`}
-          proposal={proposal}
-        />
-      ))}
+      {message.deletes
+        .filter(
+          (proposal) =>
+            !message.libraryProposal || proposal.targetType === 'rule',
+        )
+        .map((proposal) => (
+          <DeleteProposalCard
+            key={`${proposal.targetType}:${proposal.targetId}`}
+            proposal={proposal}
+          />
+        ))}
     </View>
   );
 }

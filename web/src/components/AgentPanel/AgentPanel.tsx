@@ -337,6 +337,7 @@ export const AgentPanel: React.FC<IAgentPanel> = ({
             {entries.map((entry) => (
               <AgentChatMessage
                 key={entry.id}
+                threadId={threadId ?? ''}
                 entry={entry}
                 proposedDeletes={entry.proposedDeletes.filter(
                   (proposal) =>

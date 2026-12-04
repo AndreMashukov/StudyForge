@@ -370,3 +370,24 @@ describe('planner conversation history', () => {
     );
   });
 });
+
+it('keeps generation status and validation failures in planner evidence', () => {
+  const result = composeExecutorStepResult('Still waiting', [
+    {
+      name: 'list_documents',
+      ok: true,
+      result: [
+        {
+          id: 'failed-doc',
+          title: 'Vector addition',
+          generationStatus: 'failed',
+          generationError: 'Inline styles forbidden',
+          jobId: 'job',
+        },
+      ],
+    },
+  ]);
+  expect(result).toContain('generationStatus=failed');
+  expect(result).toContain('generationError=Inline styles forbidden');
+  expect(result).toContain('jobId=job');
+});

@@ -179,12 +179,88 @@ export async function plannerNode(
           : 'Planning...',
     });
 
+    const generated = allToolOutcomes.flatMap((outcome) => {
+      if (!outcome.ok || !outcome.result || typeof outcome.result !== 'object')
+        return [];
+      if (
+        outcome.name === 'list_documents' ||
+        outcome.name === 'list_artifacts'
+      ) {
+        return Array.isArray(outcome.result)
+          ? outcome.result.flatMap((item) => {
+              if (
+                !item ||
+                typeof item !== 'object' ||
+                !('id' in item) ||
+                typeof item.id !== 'string'
+              )
+                return [];
+              return [
+                {
+                  id: item.id,
+                  itemType:
+                    outcome.name === 'list_documents'
+                      ? 'document'
+                      : 'itemType' in item && typeof item.itemType === 'string'
+                        ? item.itemType
+                        : '',
+                },
+              ];
+            })
+          : [];
+      }
+      if (
+        outcome.name !== 'create_document' &&
+        !outcome.name.startsWith('generate_')
+      )
+        return [];
+      const result = outcome.result;
+      // These two tools name their IDs differently from the other generators.
+      if ('quizId' in result && typeof result.quizId === 'string')
+        return [{ id: result.quizId, itemType: 'quiz' }];
+      if (
+        'flashcardSetId' in result &&
+        typeof result.flashcardSetId === 'string'
+      )
+        return [{ id: result.flashcardSetId, itemType: 'flashcard' }];
+      const id =
+        'id' in result && typeof result.id === 'string' ? result.id : undefined;
+      const itemType =
+        outcome.name === 'create_document'
+          ? 'document'
+          : 'itemType' in result && typeof result.itemType === 'string'
+            ? result.itemType
+            : undefined;
+      return id && itemType ? [{ id, itemType }] : [];
+    });
+    let currentStatus = '';
+    if (
+      generated.length &&
+      !allToolOutcomes.some(
+        (outcome) => outcome.ok && outcome.name === 'propose_library_changes',
+      ) &&
+      runtime.toolSession
+        .listToolCatalog()
+        .some(({ name }) => name === 'get_generation_status')
+    ) {
+      try {
+        const snapshot = await runtime.toolSession.callTool(
+          'get_generation_status',
+          { items: generated.slice(-40) },
+        );
+        currentStatus = `\nCurrent generation status (fresh canonical reads; overrides older status claims):\n${JSON.stringify(snapshot)}\nA missing record is deleted, not failed. Completed means generated, not content-verified.`;
+      } catch {
+        currentStatus =
+          '\nCurrent generation status could not be verified. Do not claim it is still pending or completed from an old snapshot.';
+      }
+    }
+
     const { output: plannerOutput, streamedUserReply } =
       await callWorkspacePlannerModel({
         userId: runtime.userId,
         systemPrompt,
         userMessage: buildPlannerUserMessage({
-          objective,
+          objective: objective + currentStatus,
           history,
           pastSteps,
           remainingPlan: isReplan && !isFinal ? planSteps : undefined,

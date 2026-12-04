@@ -1,5 +1,8 @@
 import { z } from 'zod';
-import { agentReferencedItemTypeSchema } from './agent';
+import {
+  agentProposedDeleteSchema,
+  agentReferencedItemTypeSchema,
+} from './agent';
 import { agentClientIdSchema } from './agent-turn';
 
 export const agentLibraryChangeStatusSchema = z.enum([
@@ -25,11 +28,13 @@ export const agentLibraryProposalSchema = z.object({
   expiresAt: z.string(),
   completedCount: z.number().int().nonnegative(),
   error: z.string().optional(),
+  canRetry: z.boolean().optional(),
 });
 
 export const approveAgentLibraryChangesRequestSchema = z.object({
   threadId: agentClientIdSchema,
   proposalId: agentClientIdSchema,
+  retry: z.boolean().optional(),
 });
 
 export const approveAgentLibraryChangesResponseSchema = z.object({
@@ -63,3 +68,24 @@ export function formatAgentLibraryChange(
     return `${label} · ${entry.from} → ${entry.to}`;
   return `${label} · ${entry.from ?? entry.to ?? '/'}`;
 }
+
+export const prepareAgentDeleteRequestSchema = z.object({
+  threadId: agentClientIdSchema,
+  messageId: agentClientIdSchema,
+  targetId: z
+    .string()
+    .min(1)
+    .refine((id) => !id.includes('/')),
+  targetType: agentProposedDeleteSchema.shape.targetType,
+});
+export const prepareAgentDeleteResponseSchema = z.object({
+  success: z.literal(true),
+  proposalId: agentClientIdSchema.optional(),
+  alreadyDeleted: z.boolean(),
+});
+export type PrepareAgentDeleteRequest = z.infer<
+  typeof prepareAgentDeleteRequestSchema
+>;
+export type PrepareAgentDeleteResponse = z.infer<
+  typeof prepareAgentDeleteResponseSchema
+>;

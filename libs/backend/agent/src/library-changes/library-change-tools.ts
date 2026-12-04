@@ -10,6 +10,7 @@ import {
 import { prepareLibraryProposal } from './library-change-service';
 
 export interface ILibraryChangeToolState {
+  previewOnly?: boolean;
   proposalId: string;
   threadId: string;
   request?: LibraryChangeRequest;
@@ -58,6 +59,11 @@ export function createLibraryChangeTools(
       parameters: {
         type: 'object',
         properties: {
+          includeLinkedArtifacts: {
+            type: 'boolean',
+            description:
+              'Set true when moving documents with their artifacts. Includes artifacts linked by any source ID; the preview lists each move.',
+          },
           folders: {
             type: 'array',
             items: {

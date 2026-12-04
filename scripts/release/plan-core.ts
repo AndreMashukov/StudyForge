@@ -33,6 +33,13 @@ function escapeRegExp(value: string): string {
  * Members an LLM grant may target: this project's service accounts and Google service agents.
  * Never allUsers — public invoker grants come only from the deterministic rule in mergePlan().
  */
+/** Library workers with `retry: true`. Firebase needs --force when one is first deployed. */
+const RETRY_ENABLED_WORKERS = new Set(['runAgentLibraryChanges', 'retryAgentLibraryChanges']);
+
+export function newRetryWorkers(functions: IReleasePlan['functions']): IReleasePlan['functions'] {
+  return functions.filter((entry) => RETRY_ENABLED_WORKERS.has(entry.name) && entry.sources.includes('new'));
+}
+
 export function isAllowedMember(member: string, project: string, projectNumber: string): boolean {
   const projectSa = new RegExp(`^serviceAccount:[a-z][a-z0-9-]{4,28}[a-z0-9]@${escapeRegExp(project)}\\.iam\\.gserviceaccount\\.com$`);
   const appEngineSa = new RegExp(`^serviceAccount:${escapeRegExp(project)}@appspot\\.gserviceaccount\\.com$`);

@@ -3,6 +3,7 @@ import { agentReferencedItemTypeSchema } from '@shared-types';
 import {
   buildLibraryChangePlan,
   libraryChangeRequestSchema,
+  matchesReviewedSteps,
   type LibraryItem,
 } from './library-change-plan';
 
@@ -135,5 +136,100 @@ describe('library change preview', () => {
     expect(() => buildLibraryChangePlan(conflict, library, () => '')).toThrow(
       'also be deleted',
     );
+  });
+});
+
+describe('moving documents with artifacts', () => {
+  it('includes secondary-source artifacts once and preserves all source IDs', () => {
+    const shared: LibraryItem = {
+      id: 'shared',
+      itemType: 'flashcard',
+      title: 'Shared',
+      parentId: 'old',
+      version: '1',
+      primaryDocumentId: 'other',
+      documentIds: ['other', 'math'],
+    };
+    const plan = buildLibraryChangePlan(
+      libraryChangeRequestSchema.parse({
+        folders: [{ key: 'math', name: 'Math Foundations', parentId: 'llms' }],
+        moves: [{ itemType: 'document', id: 'math', newFolderKey: 'math' }],
+        includeLinkedArtifacts: true,
+      }),
+      [
+        folder('old', '/Old'),
+        folder('llms', '/LLMs'),
+        document('math', 'old'),
+        document('other', 'old'),
+        shared,
+      ],
+      () => 'math-folder',
+    );
+    expect(plan.steps.map(({ entry }) => [entry.operation, entry.id])).toEqual([
+      ['create', 'math-folder'],
+      ['move', 'math'],
+      ['move', 'shared'],
+    ]);
+    expect(plan.steps.at(-1)?.item?.documentIds).toEqual(['other', 'math']);
+    expect(shared.parentId).toBe('old');
+  });
+  it('requires a separate decision when shared artifacts have conflicting destinations', () => {
+    const request = libraryChangeRequestSchema.parse({
+      moves: [
+        { itemType: 'document', id: 'a', destinationId: 'left' },
+        { itemType: 'document', id: 'b', destinationId: 'right' },
+      ],
+      includeLinkedArtifacts: true,
+    });
+    expect(() =>
+      buildLibraryChangePlan(
+        request,
+        [
+          folder('old', '/Old'),
+          folder('left', '/Left'),
+          folder('right', '/Right'),
+          document('a', 'old'),
+          document('b', 'old'),
+          {
+            id: 'shared',
+            title: 'Shared',
+            itemType: 'quiz',
+            parentId: 'old',
+            version: '1',
+            documentIds: ['a', 'b'],
+          },
+        ],
+        () => '',
+      ),
+    ).toThrow('two destinations');
+  });
+});
+
+describe('previews stored before documentIds was recorded', () => {
+  const library = [folder('a', '/A'), folder('b', '/B')];
+  const quiz: LibraryItem = {
+    id: 'q1',
+    itemType: 'quiz',
+    title: 'Quiz',
+    parentId: 'a',
+    version: '1',
+  };
+  const request = libraryChangeRequestSchema.parse({
+    moves: [{ itemType: 'quiz', id: 'q1', destinationId: 'b' }],
+  });
+  const stepsFor = (item: LibraryItem) =>
+    buildLibraryChangePlan(request, [...library, item], () => '').steps;
+
+  it('still matches when the item now reports its source documents', () => {
+    const current = stepsFor({ ...quiz, documentIds: ['d1'] });
+    expect(matchesReviewedSteps(stepsFor(quiz), current)).toBe(true);
+  });
+
+  it('rejects an edited item and changed source documents', () => {
+    const edited = stepsFor({ ...quiz, version: '2', documentIds: ['d1'] });
+    expect(matchesReviewedSteps(stepsFor(quiz), edited)).toBe(false);
+    const reviewed = stepsFor({ ...quiz, documentIds: ['d1'] });
+    const changed = stepsFor({ ...quiz, documentIds: ['d2'] });
+    expect(matchesReviewedSteps(reviewed, changed)).toBe(false);
   });
 });

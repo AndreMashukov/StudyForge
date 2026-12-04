@@ -327,6 +327,7 @@ function buildSystemPrompt(input: {
   platformKnowledgeBlock?: string;
   starterCourseBlock?: string;
   libraryChangeApprovals?: boolean;
+  libraryProposals?: boolean;
   today: string;
   yesterday: string;
 }): string {
@@ -352,6 +353,12 @@ function buildSystemPrompt(input: {
     '- Rule UI context: use the preloaded current rule body when present.',
     '- Never invent code samples, expressions, or quotes that are not present in the retrieved source content.',
     'Use the available tools to fulfill the request.',
+    ...(input.libraryProposals
+      ? [
+          'For moving or reorganizing existing documents and artifacts, use propose_library_changes. Include destination folders and linked artifacts in one preview. Preserve IDs, content and source links. Never substitute paid regeneration for a move. Regenerate only when the user explicitly requests rewritten content.',
+          'For document, artifact or folder deletion use propose_library_changes so the card records the approval and its result. Show all cascading deletions in that preview. A chat yes never applies it.',
+        ]
+      : []),
     'After using tools, always reply with a clear final answer for the user. Never end a turn with only tool calls and no text.',
     'Naming: the app shows rules to users as "prompts". In replies, call them prompts (for example "I created the prompt Biology format" or "attached 2 prompts"). When the user says "prompt" about saved instructions, they mean a rule. Tool names, tool arguments and IDs keep "rule".',
     'Never invent document, directory, or rule IDs. Only cite IDs returned by tools.',
@@ -376,9 +383,11 @@ function buildSystemPrompt(input: {
           'After propose_library_changes succeeds, say the changes are ready to review using Apply changes in the card. Do not run additional tools or claim any changes were applied. A chat reply saying yes does not apply a proposal.',
           'Use propose_delete_rule for saved prompt deletions.',
         ].join('\n')
-      : 'Never perform destructive deletes directly. Use propose_delete_* tools and wait for user confirmation.',
-    input.libraryChangeApprovals === false
-      ? 'For moves or reorganization, ask the user to turn on Organize library and describe the change there.'
+      : input.libraryProposals
+        ? 'Never perform destructive deletes directly. For library items use propose_library_changes; for prompts use propose_delete_rule. Wait for approval in the card.'
+        : 'Never perform destructive deletes directly. Use propose_delete_* tools and wait for user confirmation.',
+    input.libraryProposals
+      ? 'Library proposals are available in ordinary workspace chat; Organize library limits the turn to discovery and a preview.'
       : undefined,
     'Directory names cannot contain / \\ : * ? " < > |. Use hyphens instead of slashes (for example, "AI-ML" not "AI/ML").',
     ...(!input.libraryChangeApprovals
@@ -656,10 +665,12 @@ export async function executeAgentTurn(
     : undefined;
 
   const libraryChanges: ILibraryChangeToolState | undefined =
-    request.libraryChangeApprovals &&
-    request.scope === 'workspace' &&
-    !starterCourse
-      ? { proposalId: turnId, threadId }
+    request.scope === 'workspace' && !starterCourse
+      ? {
+          proposalId: turnId,
+          threadId,
+          previewOnly: request.libraryChangeApprovals === true,
+        }
       : undefined;
   const runtimeContext: AgentToolRuntimeContext = {
     userId,
@@ -723,7 +734,7 @@ export async function executeAgentTurn(
     ? retry.originalRequest.promptContext
     : request.promptContext;
   const priorOutcomes = retry?.priorOutcomes ?? [];
-  const requestedDocuments = libraryChanges
+  const requestedDocuments = libraryChanges?.previewOnly
     ? 0
     : getRequestedDocumentCount(objective);
   const explicitCount = getExplicitDocumentCount(objective);
@@ -773,7 +784,8 @@ export async function executeAgentTurn(
           isRetry: starterCourse.isRetry,
         })
       : undefined,
-    libraryChangeApprovals: libraryChanges
+    libraryProposals: Boolean(libraryChanges),
+    libraryChangeApprovals: libraryChanges?.previewOnly
       ? true
       : request.scope === 'workspace' && !starterCourse
         ? request.libraryChangeApprovals

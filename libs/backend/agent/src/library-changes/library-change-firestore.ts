@@ -50,6 +50,9 @@ export function toReviewedLibraryItem(
   const rawTitle = itemType === 'directory' ? data.name : data.title;
   const parentId = itemType === 'directory' ? data.parentId : data.directoryId;
   const version = snapshot.updateTime;
+  const documentIds = Array.isArray(data.documentIds)
+    ? data.documentIds.filter((id): id is string => typeof id === 'string')
+    : [];
   return {
     id: snapshot.id,
     itemType,
@@ -65,6 +68,7 @@ export function toReviewedLibraryItem(
     ...(typeof data.documentId === 'string'
       ? { primaryDocumentId: data.documentId }
       : {}),
+    ...(documentIds.length ? { documentIds } : {}),
     ...(data.generationStatus === 'pending' ? { pending: true } : {}),
   };
 }
@@ -88,7 +92,13 @@ export async function readLibraryForChanges(
       const fields =
         itemType === 'directory'
           ? ['name', 'parentId', 'path']
-          : ['title', 'directoryId', 'documentId', 'generationStatus'];
+          : [
+              'title',
+              'directoryId',
+              'documentId',
+              'documentIds',
+              'generationStatus',
+            ];
       const query = libraryCollections[itemType](userId).select(...fields);
       return reviewedItems(
         itemType,

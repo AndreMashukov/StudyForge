@@ -88,6 +88,13 @@ function formatEntityRef(value: unknown): string {
     (asString(value.title) ?? asString(value.name))
       ? `title=${asString(value.title) ?? asString(value.name)}`
       : undefined,
+    asString(value.generationStatus)
+      ? `generationStatus=${asString(value.generationStatus)}`
+      : undefined,
+    asString(value.generationError)
+      ? `generationError=${asString(value.generationError)}`
+      : undefined,
+    asString(value.jobId) ? `jobId=${asString(value.jobId)}` : undefined,
     asString(value.path) ? `path=${asString(value.path)}` : undefined,
     asString(value.summary) ? `summary=${asString(value.summary)}` : undefined,
   ].filter((part): part is string => Boolean(part));

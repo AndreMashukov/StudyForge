@@ -37,7 +37,12 @@ export function AgentLibraryProposalCard({
     setError('');
     setApproving(true);
     try {
-      await approveAgentLibraryChanges(request);
+      await approveAgentLibraryChanges({
+        ...request,
+        ...(proposal?.canRetry && proposal.status === 'failed'
+          ? { retry: true }
+          : {}),
+      });
       setSubmitted(true);
     } catch {
       setError('Could not approve the changes. Try again.');
@@ -60,7 +65,9 @@ export function AgentLibraryProposalCard({
   const applying =
     proposal.status === 'applying' ||
     (proposal.status === 'pending' && submitted);
-  const canApprove = proposal.status === 'pending' && !expired && !submitted;
+  const canApprove =
+    (proposal.status === 'pending' && !expired && !submitted) ||
+    (proposal.status === 'failed' && proposal.canRetry === true);
   const changes = proposal.entries.map((entry, index) => ({
     entry,
     done: index < proposal.completedCount,
@@ -114,7 +121,13 @@ export function AgentLibraryProposalCard({
       ) : null}
       {canApprove ? (
         <Button
-          label={approving ? 'Approving…' : 'Apply changes'}
+          label={
+            approving
+              ? 'Approving…'
+              : proposal.status === 'failed'
+                ? 'Retry remaining'
+                : 'Apply changes'
+          }
           size="sm"
           variant={deletes.length > 0 ? 'destructive' : 'primary'}
           disabled={approving}
