@@ -26,11 +26,11 @@ import {
   getCallableErrorMessage,
 } from '../../lib/api/studyforgeApi';
 import { OFFLINE_MESSAGE, useIsOnline } from '../../lib/network/online';
-import { directoryAppearance } from '../library/directoryAppearance';
+import { directoryRowIcon } from '../library/directoryAppearance';
 import { directoryPath } from '../library/directoryPath';
 import { DirectoryPicker } from '../shell/DirectoryPicker';
 import { useShellStore } from '../shell/shellStore';
-import { Sheet } from '../shell/ui';
+import { ItemRow, Sheet } from '../shell/ui';
 
 type Step = 'sources' | 'destination' | 'paste' | 'link';
 type IconName = keyof typeof MaterialIcons.glyphMap;
@@ -175,9 +175,6 @@ export function CaptureSheet() {
   const destination = directories.find(
     (directory) => directory.id === destinationId,
   );
-  const destinationAppearance = destination
-    ? directoryAppearance(destination)
-    : null;
 
   return (
     <Sheet
@@ -186,29 +183,15 @@ export function CaptureSheet() {
       onClose={close}
     >
       {step !== 'destination' ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityHint="Choose a different directory"
-          onPress={() => setStep('destination')}
-          className="mb-3 flex-row items-center gap-3 rounded-2xl bg-card px-4 py-3"
-        >
-          <MaterialIcons
-            name={destinationAppearance?.icon ?? 'folder'}
-            size={20}
-            color={
-              destinationAppearance?.color ?? mobileUiColors.mutedForeground
-            }
+        <View className="mb-3 rounded-2xl bg-card px-4">
+          <ItemRow
+            {...directoryRowIcon(destination ?? {})}
+            title={destinationName}
+            subtitle="Save to"
+            accessibilityHint="Choose a different directory"
+            onPress={() => setStep('destination')}
           />
-          <View className="flex-1">
-            <Text variant="caption" tone="muted">
-              Save to
-            </Text>
-            <Text numberOfLines={1} className="font-sans-medium">
-              {destinationName}
-            </Text>
-          </View>
-          <Text tone="accent">Change</Text>
-        </Pressable>
+        </View>
       ) : null}
 
       {step === 'destination' ? (

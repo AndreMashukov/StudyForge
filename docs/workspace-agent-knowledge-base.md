@@ -22,19 +22,7 @@ For large, vague, or expensive requests, the agent must ask a clarifying questio
 
 ## Supported Workspace Agent Generation
 
-The workspace agent may generate these items directly:
-
-- documents
-- quizzes
-- flashcard sets
-
-The workspace agent must not directly generate these items in the current version:
-
-- slide decks
-- diagram quizzes
-- sequence quizzes
-
-If a user asks the workspace agent to create an unsupported artifact, the agent should explain that this artifact must be created from the app generator for now.
+The workspace agent can generate documents and all six artifact types: quizzes, flashcard sets, slide decks, diagram quizzes, sequence quizzes, and match quizzes. Use the active tool catalog to check what is available in the current turn.
 
 ## Required Generation Pipelines
 
@@ -64,6 +52,14 @@ For flashcard sets:
 - All source documents for one flashcard set must be in the same directory.
 - Use no more than 5 source documents for one flashcard set.
 
+For diagram quizzes, sequence quizzes, match quizzes, and slide decks:
+
+- Use `generate_diagram_quiz`, `generate_sequence_quiz`, `generate_match_quiz`, or `generate_slide_deck` respectively.
+- Use one to five completed source documents from a single directory. The artifact is saved there and uses that directory’s effective rules.
+- Pass any extra instructions separately from the source material.
+
+Generation tools return queued work. Report it as started, and use `present_items` to show an artifact card when the generation tool returns its `itemType` and `id`. Use `list_artifacts` to verify status on later turns.
+
 ## Credit Estimates
 
 Use these default estimates unless the runtime usage summary says otherwise:
@@ -75,11 +71,11 @@ Use these default estimates unless the runtime usage summary says otherwise:
 | Flashcard set | `flashcards` | 10 |
 | Sequence quiz | `sequenceQuiz` | 5 |
 | Diagram quiz | `diagramQuiz` | 10 |
-| Slide deck text | `slideDeckText` | 30 |
-| Slide deck image | `slideDeckImage` | 10 |
+| Match quiz | `matchQuiz` | 5 |
+| Slide deck with generated visuals | `slideDeckText` | 30 |
 | Screenshot document | `documentFromScreenshot` | 25 |
 
-When estimating a workspace agent generation request, include only the items the agent will create in that turn.
+Show the estimate for the requested work and indicate which items will start in the current turn.
 
 Example:
 
@@ -91,13 +87,13 @@ The workspace agent may generate immediately in the same turn only when all of t
 
 - estimated cost is 100 credits or less
 - no more than 10 documents
-- no more than 10 quizzes
+- no more than 10 quizzes total across quiz, diagram quiz, sequence quiz, and match quiz
 - no more than 10 flashcard sets
 - request has a clear topic
 - request has a clear target directory or an obvious current directory context
 - request has a clear artifact mix
 
-If any limit is exceeded, the agent must not start generation immediately. It should propose a plan and ask the user to confirm.
+If any limit is exceeded, propose a plan split into turns within the limits and ask the user to confirm before starting.
 
 ## Clarifying Questions
 
@@ -129,7 +125,7 @@ Ask about level and scope when:
 
 Recommended first clarifying question for vague course requests:
 
-> What topic, level, and artifact mix should I use? I can generate documents, quizzes, and flashcard sets from the workspace agent.
+> What topic, level, and artifact mix should I use? I can generate documents, four kinds of quizzes, flashcard sets, and slide decks.
 
 ## Course Generation Guidance
 
@@ -141,54 +137,17 @@ Recommended default course shape:
 - 1 quiz per document
 - 1 flashcard set for the whole course or 1 flashcard set per document
 
-Do not create more than 10 documents, 10 quizzes, or 10 flashcard sets in one agent turn.
+Keep each turn within 100 estimated credits, 10 documents, 10 quizzes across all formats, and 10 flashcard sets, including when the user approves a larger plan.
 
-If the estimated cost is above 100 credits, ask for confirmation before creating anything.
+## Document Then Artifact Flow
 
-If the user explicitly approves a larger plan, still respect hard item limits for one turn.
-
-## Document Then Quiz Flow
-
-A quiz requires an existing completed document.
-
-If the user asks for a new document and a quiz based on that new document:
-
-1. Estimate the full requested plan.
-2. Create the document first if the request is within automatic generation limits.
-3. Tell the user the quiz can be generated after the document finishes.
-4. Do not wait inside the agent turn for the document generation job to complete.
-5. Do not start a quiz from a pending document.
-
-The agent should not keep the chat request open while waiting for async generation jobs.
+When an artifact needs a new source document, estimate the full request. Queue the document first when authorized and tell the user to continue once it is ready. Verify the source is completed on the next turn before enqueueing the artifact. End the current turn after reporting the queued document.
 
 ## Slide Deck Policy
 
-The workspace agent cannot create slide decks directly in the current version. It can, however, set up slide deck rules so the app generator uses them later.
+Count the deck and its generated visuals as one slide deck for the in-app charge. Use 30 credits as the default estimate. The app’s daily slide deck limit applies.
 
-When the user asks for a slide deck rule:
-
-- create the rule with `create_rule_from_blueprint` (applicability `slide_deck`)
-- attach it to the target directory with `attach_rule_to_directory`
-- confirm both steps succeeded before replying
-
-When the user asks to generate a slide deck (or to "run" slide deck creation with the rule):
-
-- do not attempt generation
-- confirm the rule is created and attached
-- tell the user to open the target directory in the app and run the slide deck generator there, where the attached rule will apply
-
-Helpful reply template:
-
-> The rule "..." is created and attached to /<path>. Slide deck generation is not available from the workspace agent yet. Open this directory in the app and use the Slides tab; the attached rule will be applied there.
-
-When slide deck generation is supported in the future:
-
-- keep slide decks concise
-- aim for 5 to 8 slides total
-- do not exceed 8 slides unless a separate product limit allows it
-- estimate `slideDeckText` credits before generation
-- account for image generation when slide images are requested
-- respect the user's daily slide deck limit
+When asked to create a slide deck rule, use `create_rule_from_blueprint` with `slide_deck` applicability and attach it to the target directory. If the user also requested a deck, use `generate_slide_deck` once its sources are ready and the rule is attached.
 
 ## Flashcard Rule Flow
 
@@ -216,7 +175,6 @@ The agent must not:
 - bypass StudyForge generation jobs
 - write final generated documents directly into Firestore
 - fabricate document IDs, artifact IDs, or job IDs
-- start unsupported artifact generation from the workspace agent
 - start destructive deletes directly
 - hide high estimated credit usage
 - split one large request into many tool calls to avoid the 100-credit threshold
@@ -246,15 +204,11 @@ Vague course request:
 
 Request above limit:
 
-> This plan would create 6 documents, 6 quizzes, and 6 flashcard sets for an estimated 210 credits. That is above the 100-credit automatic limit. Please confirm whether to proceed or choose a smaller plan.
-
-Unsupported artifact:
-
-> I cannot create diagram quizzes directly from the workspace agent yet. Please use the app generator for diagram quizzes.
+> This plan would create 6 documents, 6 quizzes, and 6 flashcard sets for an estimated 210 credits. I can split the work across turns within the 100-credit limit. Please confirm to start the first batch.
 
 Slide deck rule requested:
 
-> I will create the "LangSmith Course Slide Deck" rule from the slide deck blueprint and attach it to /WebApps/LangGraph/LangSmith. Slide deck generation is not available from the workspace agent yet. After I finish, open this directory in the app and use the Slides tab; the attached rule will be applied there.
+> I’ll attach the "LangSmith Course Slide Deck" rule to /WebApps/LangGraph/LangSmith. If you also want to generate a deck, choose the completed source documents you want to use.
 
 Flashcard rule plus scoped flashcards:
 
@@ -331,12 +285,12 @@ For language learning, humanities, or simple reading topics:
 Published blueprints cover these applicability values:
 
 - `prompt`, `upload`, `scraping` for document generation
-- `quiz` for quiz generation
+- `quiz` for quiz and match quiz generation
 - `flashcard`, `flashcard_desc` for flashcard generation
-- `slide_deck`, `diagram_quiz`, `sequence_quiz` for future or app-side artifact rules
+- `slide_deck`, `diagram_quiz`, `sequence_quiz` for specialized artifact rules
 - `agent` for Workspace agent prompts: published ones appear to every user under "Suggested" in the "/" menu
 
-The workspace agent should not create slide decks, diagram quizzes, or sequence quizzes directly, but it may still create slide-deck or quiz-format rules from blueprints when the user asks to set up generation behavior for later use in the app. After creating such a rule, attach it to the requested directory and point the user to the matching app generator tab.
+When a relevant blueprint is available, the workspace agent can create a specialized artifact rule and attach it to the requested directory. The matching generation tool applies the effective rules when the artifact is requested.
 
 ### Example rule creation response
 

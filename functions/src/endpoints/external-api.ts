@@ -34,6 +34,7 @@ import {
   withExternalUsageReservation,
 } from '@study-forge/backend-generation/generation-limits';
 import { enqueueGenerationJob } from '@study-forge/backend-generation/generation-enqueue';
+import { submitExternalDocument } from '@study-forge/backend-generation/external-document-submission';
 import {
   completePendingDiagramQuiz,
   completePendingFlashcardSet,
@@ -218,52 +219,20 @@ export const api = onRequest(
         }
         const data = b as unknown as CreateDocumentRequest;
 
-        const usageReservation = await enforceExternalDualGenerationLimits(
+        const { documentId, jobId } = await submitExternalDocument(
           userId,
           authResult.limiterKey,
-          'documentFromPrompt'
+          data
         );
-        const usageReservationId = usageReservation.id;
-
-        const pendingDocumentId = await DocumentCrudService.createPendingDocument(userId, {
-          directoryId: data.directoryId,
-          title: data.title,
-          description: data.description || '',
-          sourceType: data.sourceType,
-          tags: data.tags || [],
+        const doc = await DocumentCrudService.getDocument(userId, documentId);
+        res.status(201).json({
+          success: true,
+          data: {
+            ...doc,
+            jobId,
+            generationStatus: 'pending',
+          },
         });
-
-        try {
-          const jobId = await enqueueGenerationJob({
-            userId,
-            directoryId: data.directoryId,
-            recordId: pendingDocumentId,
-            kind: 'documentFromContent',
-            payload: {
-              sourceKind: 'content',
-              title: data.title,
-              description: data.description,
-              tags: data.tags,
-              sourceText: data.content,
-            },
-            usageReservationId,
-          });
-
-          const doc = await DocumentCrudService.getDocument(userId, pendingDocumentId);
-          res.status(201).json({
-            success: true,
-            data: {
-              ...doc,
-              jobId,
-              generationStatus: 'pending',
-            },
-          });
-        } catch (innerError) {
-          const msg = innerError instanceof Error ? innerError.message : String(innerError);
-          await DocumentCrudService.failPendingDocument(userId, pendingDocumentId, msg).catch(() => { /* best-effort */ });
-          await refundUsageReservationSafe(userId, usageReservationId);
-          throw innerError;
-        }
         return;
       }
 

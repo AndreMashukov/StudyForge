@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PROJECT_NUMBER, WORKSPACE_AGENT_KNOWLEDGE_PATH } from './config';
-import { isAllowedMember, mergePlan, validateProposal } from './plan-core';
+import { isAllowedMember, mergePlan, newRetryWorkers, validateProposal } from './plan-core';
 import { renderPlanMarkdown } from './render';
 import type { IFunctionExport, IReleaseFacts } from './schema';
 import { workspaceAgentKnowledgeFacts } from './workspace-agent-knowledge';
@@ -250,5 +250,17 @@ describe('mergePlan', () => {
     const plan = mergePlan({ ...base, functions: { ...base.functions, deletedFunctions: ['oldFn'] } }, emptyProposal, 'model');
     expect(plan.functions.map((entry) => entry.name)).not.toContain('oldFn');
     expect(plan.manualActions.join('\n')).toContain('oldFn');
+  });
+});
+
+describe('newRetryWorkers', () => {
+  it('selects only newly deployed retry-enabled workers', () => {
+    const planned = (name: string, source: 'new' | 'graph') => ({ name, sources: [source], reasons: [] });
+    const selected = newRetryWorkers([
+      planned('runAgentLibraryChanges', 'graph'),
+      planned('retryAgentLibraryChanges', 'new'),
+      planned('prepareAgentDelete', 'new'),
+    ]);
+    expect(selected.map((entry) => entry.name)).toEqual(['retryAgentLibraryChanges']);
   });
 });

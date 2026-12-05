@@ -14,3 +14,8 @@ export { AgentKnowledgeLifecycle } from './knowledge/agent-knowledge-lifecycle';
 export { AgentKnowledgeIndexService } from './knowledge/agent-knowledge-index-service';
 export { PlatformAgentKnowledgeIndexService } from './knowledge/platform-agent-knowledge-index-service';
 export { AgentEmbeddingService } from './knowledge/agent-embedding-service';
+export {
+  prepareAgentDelete,
+  approveAgentLibraryChanges,
+  runAgentLibraryChanges,
+} from './library-changes/library-change-service';

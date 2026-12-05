@@ -196,7 +196,7 @@ export const DocumentViewerPageContainer = () => {
 
   return (
     <Page showSidebar={true}>
-      <div className="mx-auto min-w-0 max-w-4xl space-y-6 max-xl:pb-24 max-xl:pr-20">
+      <div className="mx-auto min-w-0 max-w-4xl space-y-6 max-xl:pb-24">
         {/* Header */}
         <div className="bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 sticky top-0 z-10 border-b">
           <div className="flex min-w-0 flex-wrap items-center gap-3 px-4 py-2">

@@ -17,9 +17,10 @@ import { join } from 'node:path';
 import { MIGRATIONS_DIR, PROJECT_ID, REGION } from './config';
 import { readArg, requireArg, runOrThrow } from './exec';
 import { isApplied, recordApplied } from './migrations';
-import { TASK_QUEUE_PATTERN, TOPIC_PATTERN } from './plan-core';
+import { newRetryWorkers, TASK_QUEUE_PATTERN, TOPIC_PATTERN } from './plan-core';
 import { MIGRATION_PHASES, type IReleasePlan, type MigrationPhase } from './schema';
 import { publishWorkspaceAgentKnowledge } from './workspace-agent-knowledge';
+import { discoverExports } from './function-graph';
 
 const FIREBASE = './node_modules/.bin/firebase';
 const TSX = './node_modules/.bin/tsx';
@@ -64,8 +65,9 @@ function runStreaming(command: string, args: string[], env: NodeJS.ProcessEnv = 
   });
 }
 
-async function firebaseDeploy(only: string[], message: string): Promise<void> {
+async function firebaseDeploy(only: string[], message: string, force = false): Promise<void> {
   const args = ['deploy', '--only', only.join(','), '--project', PROJECT_ID, '--non-interactive', '--message', message];
+  if (force) args.push('--force');
   console.log(`$ firebase ${args.join(' ')}`);
   const { status } = await runStreaming(FIREBASE, args);
   if (status !== 0) throw new Error(`firebase deploy --only ${only.join(',')} failed (${status})`);
@@ -142,8 +144,27 @@ async function runMigrations(plan: IReleasePlan): Promise<void> {
 
 async function deployFunctions(plan: IReleasePlan): Promise<void> {
   if (plan.functions.length === 0) return;
+  const retryWorkers = newRetryWorkers(plan.functions);
+  if (retryWorkers.length > 0) {
+    // Firebase requires --force when a new event handler enables retries.
+    // Limit it to the built workers so other functions retain their normal safeguards.
+    const built = discoverExports();
+    for (const worker of retryWorkers) {
+      if (!built.some((entry) => entry.name === worker.name && entry.trigger === 'event')) {
+        throw new Error(`The retry-enabled worker ${worker.name} is missing from the built functions bundle.`);
+      }
+    }
+    await firebaseDeploy(
+      retryWorkers.map((entry) => `functions:${assertFunctionName(entry.name)}`),
+      `release ${plan.head.slice(0, 7)} retry workers`,
+      true,
+    );
+  }
   // Always an explicit list: `--only functions` would try to delete functions missing from source.
-  const only = plan.functions.map((entry) => `functions:${assertFunctionName(entry.name)}`);
+  const only = plan.functions
+    .filter((entry) => !retryWorkers.includes(entry))
+    .map((entry) => `functions:${assertFunctionName(entry.name)}`);
+  if (only.length === 0) return;
   await firebaseDeploy(only, `release ${plan.head.slice(0, 7)} functions`);
 }
 

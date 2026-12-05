@@ -83,6 +83,7 @@ export { generateFlashcards } from './endpoints/flashcards';
 export { generateSlideDeck } from './endpoints/slide-decks';
 
 export { api } from './endpoints/external-api';
+export { mcp } from './endpoints/mcp';
 
 export { agentMessageStream } from './endpoints/agent-message-stream';
 export {
@@ -140,3 +141,10 @@ export {
   supportLeanProject,
   supportTicketLeanProject,
 } from './triggers/support-cdc';
+
+export {
+  retryAgentLibraryChanges,
+  prepareAgentDelete,
+  approveAgentLibraryChanges,
+  runAgentLibraryChanges,
+} from './endpoints/agent-library-changes';

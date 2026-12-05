@@ -80,6 +80,7 @@ import type {
 import { generateFlashcardsChunked } from '@study-forge/backend-artifacts/flashcards/flashcard-chunked-generator';
 import { generateDiagramQuizChunked } from '@study-forge/backend-artifacts/diagram-quiz/diagram-quiz-chunked-generator';
 import { parseQuizJson } from './quiz-response-parser';
+import { parseScreenshotRuleCompliance } from './screenshot-rule-compliance';
 
 type FlashcardItem = IParsedFlashcardItem;
 
@@ -1571,30 +1572,7 @@ Respond with JSON only (no full document rewrite):
           toGeminiContentOptions(runtimeConfig),
         );
 
-    const jsonMatch = text.match(/\{[\s\S]*\}/);
-    if (!jsonMatch) {
-      return {
-        passed: true,
-        summary: 'Compliance review returned non-JSON; keeping draft',
-      };
-    }
-
-    try {
-      const parsed = JSON.parse(jsonMatch[0]) as {
-        passed?: boolean;
-        summary?: string;
-      };
-      return {
-        passed: parsed.passed !== false,
-        summary:
-          typeof parsed.summary === 'string' ? parsed.summary : undefined,
-      };
-    } catch {
-      return {
-        passed: true,
-        summary: 'Compliance review JSON parse failed; keeping draft',
-      };
-    }
+    return parseScreenshotRuleCompliance(text);
   }
 
   static async refineScreenshotDocumentForRules(

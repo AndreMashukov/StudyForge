@@ -1,3 +1,9 @@
+import { libraryCollections } from '../library-changes/library-change-firestore';
+import { z } from 'zod';
+import {
+  createLibraryChangeTools,
+  type ILibraryChangeToolState,
+} from '../library-changes/library-change-tools';
 import type {
   AgentActionKind,
   AgentActionResult,
@@ -69,6 +75,11 @@ import {
   RULE_COLOR_ENUM,
 } from './rule-tool-args';
 import { createQuizStatisticsToolDefinitions } from './quiz-statistics-tools';
+import {
+  createWorkspaceArtifactTools,
+  isWorkspaceArtifactTool,
+  workspaceArtifactCount,
+} from './workspace-artifact-tools';
 import { throwIfAgentRequestAborted } from '../runner/agent-request-abort';
 import {
   claimStarterCourseDocument,
@@ -101,10 +112,12 @@ export interface AgentToolRuntimeContext {
   /** Items returned by list/get tools this turn; present_items only accepts these. */
   seenItems: Map<string, AgentReferencedItem>;
   generationBatchCounts: IAgentGenerationPlanCounts;
+  documentSubmissionLimit?: number;
   onEvent?: (event: AgentMessageStreamEvent) => void;
   abortSignal?: AbortSignal;
   /** Set on free onboarding starter-course turns. */
   starterCourse?: IStarterCourseRuntime;
+  libraryChanges?: ILibraryChangeToolState;
 }
 
 export interface AgentToolDefinition {
@@ -220,8 +233,10 @@ export function restoreReferencedItemsFromOutcomes(
   const outcomes = asRecordArray(checkpointOutcomes);
   for (const outcome of outcomes) {
     if (outcome.ok !== true) continue;
+    const isGeneratedArtifact =
+      typeof outcome.name === 'string' && isWorkspaceArtifactTool(outcome.name);
     const rows =
-      outcome.name === 'get_document_content'
+      outcome.name === 'get_document_content' || isGeneratedArtifact
         ? asRecordArray([outcome.result])
         : asRecordArray(outcome.result);
     for (const row of rows) {
@@ -248,7 +263,7 @@ export function restoreReferencedItemsFromOutcomes(
             ? { directoryId: optionalId(row.directoryId) }
             : {}),
         });
-      } else if (outcome.name === 'list_artifacts') {
+      } else if (outcome.name === 'list_artifacts' || isGeneratedArtifact) {
         const itemType = agentReferencedItemTypeSchema.safeParse(row.itemType);
         if (itemType.success) {
           rememberSeenItem(context, {
@@ -340,6 +355,8 @@ export function seedRuntimeContextFromTurn(
       context.generationBatchCounts.quizzes += 1;
     } else if (action.kind === 'generate_flashcards') {
       context.generationBatchCounts.flashcardSets += 1;
+    } else if (isWorkspaceArtifactTool(action.kind)) {
+      context.generationBatchCounts[workspaceArtifactCount(action.kind)] += 1;
     }
   }
 }
@@ -594,6 +611,20 @@ async function reserveDocumentGeneration(
   }
 }
 
+const LIBRARY_PREVIEW_TOOLS = new Set([
+  'search_knowledge',
+  'list_directories',
+  'list_documents',
+  'get_document_content',
+  'list_artifacts',
+  'present_items',
+  'list_rules',
+  'list_quizzes',
+  'get_quiz_statistics',
+  'get_quiz_answer_details',
+  'propose_delete_rule',
+]);
+
 export function createAgentToolDefinitions(
   context: AgentToolRuntimeContext,
 ): AgentToolDefinition[] {
@@ -623,7 +654,11 @@ export function createAgentToolDefinitions(
           kind: 'search_knowledge',
           summary: `Retrieved ${results.length} knowledge chunks`,
         });
-        return results;
+        return results.map(({ text, sourceTitle, score }) => ({
+          text,
+          sourceTitle,
+          score,
+        }));
       },
     },
     {
@@ -649,6 +684,66 @@ export function createAgentToolDefinitions(
           });
         }
         return found;
+      },
+    },
+    {
+      name: 'get_generation_status',
+      description:
+        'Read current generation status for known documents or artifacts without reading their content.',
+      parameters: {
+        type: 'object',
+        properties: {
+          items: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                itemType: {
+                  type: 'string',
+                  enum: agentReferencedItemTypeSchema.options.filter(
+                    (type) => type !== 'directory',
+                  ),
+                },
+                id: { type: 'string' },
+              },
+              required: ['itemType', 'id'],
+            },
+          },
+        },
+        required: ['items'],
+      },
+      execute: async (args) => {
+        const items = z
+          .array(
+            z.object({
+              itemType: agentReferencedItemTypeSchema,
+              id: z
+                .string()
+                .min(1)
+                .refine((id) => !id.includes('/')),
+            }),
+          )
+          .max(40)
+          .parse(args.items);
+        return Promise.all(
+          items.map(async (item) => {
+            const snapshot = await libraryCollections[item.itemType](
+              context.userId,
+            )
+              .doc(item.id)
+              .get();
+            const data = snapshot.data();
+            if (!data) return { ...item, generationStatus: 'missing' };
+            assertDirectoryInScope(context, String(data.directoryId ?? ''));
+            return {
+              ...item,
+              title: data.title,
+              generationStatus: data.generationStatus ?? 'completed',
+              generationError: data.generationError ?? '',
+              observedAt: new Date().toISOString(),
+            };
+          }),
+        );
       },
     },
     {
@@ -875,7 +970,7 @@ export function createAgentToolDefinitions(
     {
       name: 'present_items',
       description:
-        'Show specific directories, documents, or artifacts to the user as tappable cards. Use whenever the user asks to find, open, show, or pick items. Only items returned by list_directories, list_documents, list_artifacts, or get_document_content earlier in this turn are accepted; call those first. Pass the itemType and id exactly as those tools returned them. At most 8 items.',
+        'Show specific directories, documents, or artifacts to the user as tappable cards. Use whenever the user asks to find, open, show, or pick items. Pass the itemType and id from an earlier library lookup or artifact generation tool in this turn. At most 8 items.',
       parameters: {
         type: 'object',
         properties: {
@@ -997,6 +1092,9 @@ export function createAgentToolDefinitions(
                 : undefined,
           },
         );
+        if (context.scope === 'directory' && parentId) {
+          context.directoryIds.push(directory.id);
+        }
         // Record the action as soon as the write lands, so a Stop during
         // indexing still reports the directory that now exists.
         pushAction(context, {
@@ -1027,26 +1125,39 @@ export function createAgentToolDefinitions(
     {
       name: 'create_document',
       description:
-        'Enqueue documentFromPrompt to generate a study document. Pass source text only in prompt (the material to transform or the topic). Do not paste rule bodies or write HTML or markdown yourself. Directory rules are injected by the generation pipeline.',
+        "Enqueue documentFromPrompt to generate a study document. Pass the source material or topic in prompt and the user's explicit corrections in generationInstructions. For regeneration, read the existing document first and preserve its source material. Do not paste rule bodies or write the output HTML yourself. Directory rules are injected by the generation pipeline. This creates a new pending document; it does not replace the original or verify the generated output.",
       parameters: {
         type: 'object',
         properties: {
           title: { type: 'string' },
           prompt: { type: 'string' },
+          generationInstructions: {
+            type: 'string',
+            description:
+              'Explicit user requirements, including exact annotation syntax and corrections. Preserve these verbatim; do not replace them with a generic request to follow folder rules.',
+          },
           directoryId: { type: 'string' },
         },
         required: ['prompt'],
       },
       execute: async (args) => {
-        const prompt = resolveCreateDocumentPrompt(args);
+        const sourcePrompt = resolveCreateDocumentPrompt(args);
+        const instructions =
+          typeof args.generationInstructions === 'string'
+            ? args.generationInstructions.trim()
+            : '';
+        const prompt = instructions
+          ? `${sourcePrompt}\n\nExplicit user requirements for this generation:\n${instructions}`
+          : sourcePrompt;
         const titleArg =
           typeof args.title === 'string' ? args.title.trim() : '';
         const starter = context.starterCourse;
         const directoryId =
           typeof args.directoryId === 'string' && args.directoryId.trim()
             ? args.directoryId.trim()
-            : (starter?.directoryId ?? (await resolveDefaultDirectoryId(context)));
-        if (!prompt || !directoryId) {
+            : (starter?.directoryId ??
+              (await resolveDefaultDirectoryId(context)));
+        if (!sourcePrompt || !directoryId) {
           throw new Error('prompt and directoryId are required');
         }
         if (starter && directoryId === starter.sampleDirectoryId) {
@@ -1054,12 +1165,21 @@ export function createAgentToolDefinitions(
             'Do not add the starter course to the sample folder. Create the course folder first, then pass its id.',
           );
         }
-        if (prompt.length < MIN_CREATE_DOCUMENT_PROMPT_CHARS) {
+        if (sourcePrompt.length < MIN_CREATE_DOCUMENT_PROMPT_CHARS) {
           throw new Error(
             `prompt must be at least ${MIN_CREATE_DOCUMENT_PROMPT_CHARS} characters`,
           );
         }
         assertDirectoryInScope(context, directoryId);
+        if (
+          context.documentSubmissionLimit !== undefined &&
+          context.generationBatchCounts.documents >=
+            context.documentSubmissionLimit
+        ) {
+          throw new Error(
+            'All requested document submissions are already accounted for.',
+          );
+        }
         assertGenerationBatchAllowed(context.generationBatchCounts, {
           documents: 1,
         });
@@ -1171,6 +1291,11 @@ export function createAgentToolDefinitions(
         if (!document?.directoryId) {
           throw new Error('Document not found');
         }
+        if ((document.generationStatus ?? 'completed') !== 'completed') {
+          throw new Error(
+            'Artifact generation requires completed source documents.',
+          );
+        }
         assertDirectoryInScope(context, document.directoryId);
         assertGenerationBatchAllowed(context.generationBatchCounts, {
           quizzes: 1,
@@ -1255,12 +1380,9 @@ export function createAgentToolDefinitions(
         if (documentIds.length === 0) {
           throw new Error('documentIds must include at least one document');
         }
-        if (
-          documentIds.length >
-          AGENT_GENERATION_LIMITS.maxSourceDocumentsPerFlashcardSet
-        ) {
+        if (documentIds.length > AGENT_GENERATION_LIMITS.maxSourceDocuments) {
           throw new Error(
-            `Maximum ${AGENT_GENERATION_LIMITS.maxSourceDocumentsPerFlashcardSet} source documents per flashcard set`,
+            `Maximum ${AGENT_GENERATION_LIMITS.maxSourceDocuments} source documents per flashcard set`,
           );
         }
 
@@ -1273,6 +1395,11 @@ export function createAgentToolDefinitions(
             if (!document?.content || !document.directoryId) {
               throw new Error(
                 `Document not found or has no content: ${documentId}`,
+              );
+            }
+            if ((document.generationStatus ?? 'completed') !== 'completed') {
+              throw new Error(
+                'Artifact generation requires completed source documents.',
               );
             }
             return document;
@@ -1812,7 +1939,37 @@ export function createAgentToolDefinitions(
       },
     },
   ];
+  if (context.libraryChanges?.previewOnly !== false && context.libraryChanges) {
+    return [
+      ...definitions.filter(({ name }) => LIBRARY_PREVIEW_TOOLS.has(name)),
+      ...createLibraryChangeTools(context.userId, context.libraryChanges),
+    ];
+  }
   const starter = context.starterCourse;
+  if (context.scope === 'workspace' && !starter) {
+    definitions.push(
+      ...createWorkspaceArtifactTools(context, (kind, artifact) => {
+        rememberSeenItem(context, artifact);
+        pushAction(context, {
+          kind,
+          summary: `Started generation for "${artifact.title}"`,
+          entityType: artifact.itemType,
+          entityId: artifact.id,
+          jobId: artifact.jobId,
+        });
+      }),
+    );
+  }
+  if (context.libraryChanges) {
+    const legacyDeletes = new Set([
+      'propose_delete_directory',
+      'propose_delete_documents',
+    ]);
+    return [
+      ...definitions.filter(({ name }) => !legacyDeletes.has(name)),
+      ...createLibraryChangeTools(context.userId, context.libraryChanges),
+    ];
+  }
   return starter
     ? definitions.filter((tool) =>
         isStarterCourseToolAvailable(tool.name, starter.phase),
@@ -1855,6 +2012,7 @@ export async function executeAgentTool(
 export function actionKindFromToolName(
   toolName: string,
 ): AgentActionKind | undefined {
+  if (isWorkspaceArtifactTool(toolName)) return toolName;
   const mapping: Record<string, AgentActionKind> = {
     search_knowledge: 'search_knowledge',
     create_directory: 'create_directory',

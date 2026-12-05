@@ -21,6 +21,9 @@ import { QuizGenerationProcessor } from '@study-forge/backend-generation/generat
 import { SequenceQuizGenerationProcessor } from '@study-forge/backend-generation/generation-processors/sequence-quiz';
 import { MatchQuizGenerationProcessor } from '@study-forge/backend-generation/generation-processors/match-quiz';
 import { SlideDeckGenerationProcessor } from '@study-forge/backend-generation/generation-processors/slide-deck';
+import { settleMcpSlideImageReservation } from '@study-forge/backend-generation/mcp-slide-image-settlement';
+import { GenerationJobPayloadStorage } from '@study-forge/backend-generation/generation-job-payload-storage';
+import { cleanGenerationUploads } from '@study-forge/backend-generation/mcp-generation-uploads';
 import { ProcessGenerationJobTaskPayload } from '@study-forge/backend-generation/generation-task-queue';
 import {
   buildProviderCostContext,
@@ -31,6 +34,7 @@ import {
   settleJobUsageReservation,
 } from '@study-forge/backend-core/services/usage-limits-service';
 import { langsmithApiKey } from '../langsmith-secret';
+import { FirestorePaths } from '@study-forge/backend-core/lib/firestore-paths';
 
 const geminiApiKey = defineSecret('GEMINI_API_KEY');
 const llmSettingsEncryptionKey = defineSecret('LLM_SETTINGS_ENCRYPTION_KEY');
@@ -45,6 +49,28 @@ async function settleGenerationJobReservations(
     dailySlideDeckReservationId: job.dailySlideDeckReservationId,
     succeeded,
   });
+}
+
+async function finalizeExternalGeneration(
+  job: GenerationJob,
+  succeeded: boolean,
+): Promise<void> {
+  if (!job.externalSubmission) return;
+  if (!succeeded) {
+    await GenerationJobPayloadStorage.delete(job.payloadStoragePath).catch(
+      () => {
+        logger.warn('Could not remove failed external generation payload', {
+          jobId: job.id,
+        });
+      },
+    );
+  }
+  await cleanGenerationUploads(job.id).catch(() =>
+    logger.warn('Could not clean up generation uploads'),
+  );
+  if (job.kind === 'slideDeck') {
+    await settleMcpSlideImageReservation(job.id, succeeded);
+  }
 }
 
 async function markFailedThenSettle(
@@ -73,6 +99,7 @@ async function markFailedThenSettle(
       error: settleError instanceof Error ? settleError.message : String(settleError),
     });
   });
+  await finalizeExternalGeneration(job, false);
   await maybeStartStarterCourseQuizSafe(job, 'failed');
 }
 
@@ -99,15 +126,20 @@ async function markCompletedThenSettle(job: GenerationJob): Promise<void> {
       error: settleError instanceof Error ? settleError.message : String(settleError),
     });
   });
+  await finalizeExternalGeneration(job, true);
   await maybeStartStarterCourseQuizSafe(job, 'completed');
 }
 
 async function processJobWithProviderCostContext(job: GenerationJob): Promise<void> {
+  const reservation = job.kind === 'documentFromContent' && job.usageReservationId
+    ? await FirestorePaths.usageReservation(job.userId, job.usageReservationId).get()
+    : undefined;
   const context = buildProviderCostContext({
     userId: job.userId,
     generationKind: mapJobKindToUsageGenerationKind(
       job.kind,
       job.artifactKind,
+      reservation?.get('generationKind'),
     ),
     reservationId: job.usageReservationId,
     jobId: job.id,
@@ -206,6 +238,14 @@ export const processGenerationJob = onTaskDispatched<ProcessGenerationJobTaskPay
     }
 
     if (claimResult.type === 'skip') {
+      const job = claimResult.job;
+      if (
+        job.externalSubmission &&
+        job.kind === 'slideDeck' &&
+        (job.status === 'completed' || job.status === 'failed')
+      ) {
+        await settleMcpSlideImageReservation(job.id, job.status === 'completed');
+      }
       logger.info('Skipping non-queued generation job', {
         userId,
         jobId,

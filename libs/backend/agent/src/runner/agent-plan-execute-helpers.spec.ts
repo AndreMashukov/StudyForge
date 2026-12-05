@@ -6,10 +6,10 @@ import {
   buildPlannerUserMessage,
   composeExecutorStepResult,
   formatConversationHistory,
-  hasSuccessfulCreateDocument,
+  countDocumentSubmissions,
+  getRequestedDocumentCount,
   isCreateDocumentObjective,
   parseAgentPlanOutput,
-  shouldBlockUngroundedCreateResponse,
 } from './agent-plan-execute-helpers';
 
 describe('parseAgentPlanOutput', () => {
@@ -91,95 +91,148 @@ describe('create_document grounding', () => {
     expect(isCreateDocumentObjective(createObjective)).toBe(true);
   });
 
-  it('blocks a create reply when create_document never returned an id', () => {
+  it('requires a document submission for an explicit regeneration request', () => {
     expect(
-      shouldBlockUngroundedCreateResponse({
-        objective: createObjective,
-        outcomes: [],
-      }),
-    ).toBe(true);
+      getRequestedDocumentCount(
+        'Regenerate this doc to follow rule (annotation format is wrong)',
+      ),
+    ).toBe(1);
+    expect(getRequestedDocumentCount('Regenerate document "93"')).toBe(1);
+    expect(getRequestedDocumentCount('Explain how to regenerate a quiz')).toBe(
+      0,
+    );
     expect(
-      shouldBlockUngroundedCreateResponse({
-        objective: createObjective,
-        outcomes: [
-          {
-            name: 'list_documents',
-            ok: true,
-            result: [{ id: 'drBg2dRZYhMUrdHtmFEo', title: 'Existing recap' }],
-          },
-        ],
-      }),
-    ).toBe(true);
+      getRequestedDocumentCount(
+        'Do not create anything; suggest a plan to regenerate this doc',
+      ),
+    ).toBe(0);
   });
 
-  it('lets a create request ask clarifying questions before creating', () => {
+  it('ignores non-document and negated regeneration requests', () => {
+    for (const objective of [
+      'Regenerate 5 quizzes for this folder',
+      "Regenerate this doc's flashcards",
+      "Don't regenerate this doc, just explain the annotations",
+      'Do not regenerate the document',
+    ]) {
+      expect(getRequestedDocumentCount(objective)).toBe(0);
+    }
+    expect(getRequestedDocumentCount('Regenerate these documents')).toBe(1);
+  });
+
+  it('keeps raw read output out of the user-facing reply', () => {
+    const reply = buildGroundedToolReply([
+      {
+        name: 'get_document_content',
+        ok: true,
+        result: { id: '92', content: '<p>secret body</p>' },
+      },
+    ]);
+    expect(reply).toContain('id=92');
+    expect(reply).not.toContain('secret body');
+  });
+
+  it('caps read evidence across past steps, keeping the newest', () => {
+    const pastSteps = ['a', 'b', 'c', 'd', 'e'].map((letter) => ({
+      step: `Read ${letter}`,
+      result: composeExecutorStepResult(`notes-${letter}`, [
+        {
+          name: 'get_document_content',
+          ok: true,
+          result: { content: letter.repeat(30_000) },
+        },
+      ]),
+    }));
+    const message = buildPlannerUserMessage({ objective: 'x', pastSteps });
+    expect(message.length).toBeLessThan(65_000);
+    expect(message).toContain('e'.repeat(1_000));
+    expect(message).not.toContain('a'.repeat(1_000));
+    expect(message).toContain('notes-a');
+  });
+
+  it('carries exact reference annotations and prompt requirements into the next step', () => {
+    const result = composeExecutorStepResult('Compared documents.', [
+      {
+        name: 'get_document_content',
+        ok: true,
+        result: {
+          id: '92',
+          title: '92',
+          content: '[了解] (liǎo jiě, understand)',
+        },
+      },
+      {
+        name: 'list_rules',
+        ok: true,
+        result: [{ id: 'rule', content: 'Use [Chinese] (Pinyin, English)' }],
+      },
+    ]);
+    const next = buildPlannerUserMessage({
+      objective: 'Regenerate doc 93',
+      pastSteps: [{ step: 'Read reference', result }],
+    });
+    expect(next).toContain('[了解] (liǎo jiě, understand)');
+    expect(next).toContain('Use [Chinese] (Pinyin, English)');
+  });
+
+  it('bounds read evidence and marks the missing portion', () => {
+    const result = composeExecutorStepResult('', [
+      {
+        name: 'get_document_content',
+        ok: true,
+        result: { content: 'x'.repeat(30_000) },
+      },
+    ]);
+    expect(result.length).toBeLessThan(21_000);
+    expect(result).toContain(
+      '[truncated read evidence; do not assume omitted content]',
+    );
+  });
+
+  it('uses the explicit document count in the course request', () => {
     expect(
-      shouldBlockUngroundedCreateResponse({
-        objective: createObjective,
-        outcomes: [],
-        questionCount: 1,
-      }),
-    ).toBe(false);
-    expect(
-      shouldBlockUngroundedCreateResponse({
-        objective: createObjective,
-        outcomes: [],
-        questionCount: 0,
-      }),
-    ).toBe(true);
+      getRequestedDocumentCount(
+        'Based on this document, create a LangSmith course in a nested folder (create 3 docs).',
+      ),
+    ).toBe(3);
+    expect(getRequestedDocumentCount('Create three new documents.')).toBe(3);
+    expect(getRequestedDocumentCount(createObjective)).toBe(1);
   });
 
   it('does not treat a propose-first study plan as a create-document request', () => {
     const studyPlanObjective =
       'In this dir I want you to create a study plan for learning Python - intermediate level (I already know the basics), each doc should contain explanation of several not trivial subjects with, code snippets, mermaid diagrams and table with comparison between javascript and python (modern python), you can attach existing rules to the dir (or create new rules if needed), so first before start suggest a study plan so that I can validate it';
 
-    expect(isCreateDocumentObjective(studyPlanObjective)).toBe(false);
-    expect(
-      shouldBlockUngroundedCreateResponse({
-        objective: studyPlanObjective,
-        outcomes: [],
-      }),
-    ).toBe(false);
+    expect(getRequestedDocumentCount(studyPlanObjective)).toBe(0);
   });
 
   it('does not force create when the user asks to validate a plan first', () => {
     const proposeThenCreate =
       'create documents for an intermediate Python course, but first suggest a study plan so I can validate it';
 
-    expect(isCreateDocumentObjective(proposeThenCreate)).toBe(false);
-    expect(
-      shouldBlockUngroundedCreateResponse({
-        objective: proposeThenCreate,
-        outcomes: [],
-      }),
-    ).toBe(false);
+    expect(getRequestedDocumentCount(proposeThenCreate)).toBe(0);
   });
 
-  it('allows a create reply only when create_document returned an id', () => {
+  it('counts unique accepted document IDs only', () => {
     expect(
-      shouldBlockUngroundedCreateResponse({
-        objective: createObjective,
-        outcomes: [
-          {
-            name: 'create_document',
-            ok: true,
-            result: { id: 'bX8p8Z9q3Gvx9oQLxH1R', title: 'New recap' },
-          },
-        ],
-      }),
-    ).toBe(false);
-  });
-
-  it('does not treat executor prose as a successful create', () => {
-    expect(
-      hasSuccessfulCreateDocument([
+      countDocumentSubmissions([
+        { name: 'create_document', ok: true, result: { id: 'lesson-1' } },
         {
           name: 'create_document',
           ok: true,
-          result: 'Your new document is ready',
+          result: { documentId: 'lesson-1' },
         },
+        {
+          name: 'create_document',
+          ok: true,
+          result: { documentId: 'lesson-2' },
+        },
+        { name: 'create_document', ok: false, error: 'Could not enqueue' },
+        { name: 'create_document', ok: true, result: 'Your document is ready' },
+        { name: 'list_documents', ok: true, result: { id: 'existing-doc' } },
+        { name: 'create_directory', ok: true, result: { id: 'course-folder' } },
       ]),
-    ).toBe(false);
+    ).toBe(2);
   });
 
   it('builds a grounded reply from the real create_document id', () => {
@@ -316,4 +369,25 @@ describe('planner conversation history', () => {
       'Decide whether to return the final user-facing response',
     );
   });
+});
+
+it('keeps generation status and validation failures in planner evidence', () => {
+  const result = composeExecutorStepResult('Still waiting', [
+    {
+      name: 'list_documents',
+      ok: true,
+      result: [
+        {
+          id: 'failed-doc',
+          title: 'Vector addition',
+          generationStatus: 'failed',
+          generationError: 'Inline styles forbidden',
+          jobId: 'job',
+        },
+      ],
+    },
+  ]);
+  expect(result).toContain('generationStatus=failed');
+  expect(result).toContain('generationError=Inline styles forbidden');
+  expect(result).toContain('jobId=job');
 });

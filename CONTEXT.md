@@ -84,6 +84,10 @@ _Avoid_: diagram test, mermaid quiz
 Ordering quiz: the learner arranges shuffled items into the correct sequence.
 _Avoid_: ordering quiz, sort quiz
 
+**Match quiz**:
+Quiz where the learner pairs each prompt with its matching option.
+_Avoid_: matching exercise (when naming the artifact type)
+
 **Flashcard set**:
 Front/back cards (with optional descriptions) derived from source documents.
 _Avoid_: deck (alone — prefer "flashcard set"), cards
@@ -237,6 +241,10 @@ _Avoid_: agent session, agent request, stream (when meaning the turn itself)
 Client-readable Firestore record of one **agent turn** (`agentThreads/{threadId}/turns/{turnId}`): status, live status line, reply text so far, actions and cards, then the terminal outcome. Written only by Functions; 7-day TTL. Distinct from the thread's messages (the durable transcript) and from the **workspace agent checkpoint** (graph state).
 _Avoid_: turn status (when meaning the whole record), job
 
+**Library change proposal**:
+A reviewable set of directory creations, moves and permanent deletions prepared by the workspace agent. Lists all affected items, including artifacts deleted with a document, and keeps its approval, progress and result across visits.
+_Avoid_: deletion confirmation, organization job
+
 **Active turn**:
 The **agent turn** a thread is still answering (`activeTurnId` on the thread). A thread has at most one; sending another message while it runs is refused.
 _Avoid_: current request, open stream
@@ -305,6 +313,12 @@ _Avoid_: plan payment (alone), Stripe plan (when meaning the StudyForge setup)
 Optional overage billing after included monthly credits are exhausted, billed separately from the subscription with a monthly cap.
 _Avoid_: PAYG (in user-facing copy), usage billing (when meaning overage only)
 
+## Integrations
+
+**StudyForge API key**:
+A revocable credential a learner creates in Settings → API Keys to let an external integration act on their behalf. Each key belongs to one StudyForge user and can access that user's library through the integration's available operations.
+_Avoid_: Firebase API key, Firebase ID token
+
 ## Release
 
 **Release plan**:
@@ -326,7 +340,7 @@ _Avoid_: migration order, pre/post hook
 ## Relationships
 
 - A **Directory** contains **Documents** and **Artifacts**
-- **Artifacts** are generated from one or more **Documents** in the same directory
+- **Artifacts** are generated from one or more **Documents** in the same directory; later moves preserve their source references even when their directories differ
 - **Rules** attach to **Directories** and inherit down the tree
 - A **Rule** attached to a **Directory** **always applies** there and in its subdirectories, unless a directory on the way switched it off
 - A **Generation job** drives async completion of every **Pending record** created by AI generation

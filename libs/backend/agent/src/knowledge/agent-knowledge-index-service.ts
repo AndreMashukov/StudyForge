@@ -15,6 +15,15 @@ export interface KnowledgeChunkIndexInput {
   documentId?: string;
 }
 
+interface IKnowledgeMatch {
+  text: string;
+  sourceTitle: string;
+  score: number;
+  sourceType?: string;
+  sourceId?: string;
+  directoryId?: string;
+}
+
 const MAX_MATCH_COUNT = 8;
 const MIN_SIMILARITY = 0.2;
 const MAX_BATCH_OPERATIONS = 400;
@@ -100,14 +109,14 @@ export class AgentKnowledgeIndexService {
     query: string;
     directoryIds?: string[];
     matchCount?: number;
-  }): Promise<Array<{ text: string; sourceTitle: string; score: number }>> {
+  }): Promise<IKnowledgeMatch[]> {
     const queryEmbedding = await AgentEmbeddingService.embedText(input.userId, input.query);
     const snapshot = await FirestorePaths.agentKnowledgeChunks(input.userId).get();
 
     const allowedDirectoryIds = input.directoryIds ? new Set(input.directoryIds) : null;
 
     const scored = snapshot.docs
-      .map((doc) => {
+      .map((doc): IKnowledgeMatch | null => {
         const data = doc.data();
         const embedding = Array.isArray(data.embedding)
           ? data.embedding.filter((value): value is number => typeof value === 'number')
@@ -121,9 +130,15 @@ export class AgentKnowledgeIndexService {
           text: typeof data.text === 'string' ? data.text : '',
           sourceTitle: typeof data.sourceTitle === 'string' ? data.sourceTitle : 'Untitled',
           score: cosineSimilarity(queryEmbedding, embedding),
+          sourceType:
+            typeof data.sourceType === 'string' ? data.sourceType : undefined,
+          sourceId:
+            typeof data.sourceId === 'string' ? data.sourceId : undefined,
+          directoryId:
+            typeof data.directoryId === 'string' ? data.directoryId : undefined,
         };
       })
-      .filter((entry): entry is { text: string; sourceTitle: string; score: number } => entry !== null)
+      .filter((entry): entry is IKnowledgeMatch => entry !== null)
       .filter((entry) => entry.score >= MIN_SIMILARITY)
       .sort((left, right) => right.score - left.score)
       .slice(0, input.matchCount ?? MAX_MATCH_COUNT);

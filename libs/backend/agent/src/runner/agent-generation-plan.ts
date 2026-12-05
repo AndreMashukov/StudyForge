@@ -5,13 +5,69 @@ export const AGENT_GENERATION_LIMITS = {
   maxDocuments: 10,
   maxQuizzes: 10,
   maxFlashcardSets: 10,
-  maxSourceDocumentsPerFlashcardSet: 5,
+  maxSourceDocuments: 5,
 } as const;
 
 export interface IAgentGenerationPlanCounts {
   documents: number;
   quizzes: number;
   flashcardSets: number;
+  diagramQuizzes: number;
+  sequenceQuizzes: number;
+  matchQuizzes: number;
+  slideDecks: number;
+}
+
+const generationItems = [
+  {
+    count: 'documents',
+    kind: 'documentFromPrompt',
+    singular: 'document',
+    plural: 'documents',
+  },
+  { count: 'quizzes', kind: 'quiz', singular: 'quiz', plural: 'quizzes' },
+  {
+    count: 'flashcardSets',
+    kind: 'flashcards',
+    singular: 'flashcard set',
+    plural: 'flashcard sets',
+  },
+  {
+    count: 'diagramQuizzes',
+    kind: 'diagramQuiz',
+    singular: 'diagram quiz',
+    plural: 'diagram quizzes',
+  },
+  {
+    count: 'sequenceQuizzes',
+    kind: 'sequenceQuiz',
+    singular: 'sequence quiz',
+    plural: 'sequence quizzes',
+  },
+  {
+    count: 'matchQuizzes',
+    kind: 'matchQuiz',
+    singular: 'match quiz',
+    plural: 'match quizzes',
+  },
+  {
+    count: 'slideDecks',
+    kind: 'slideDeckText',
+    singular: 'slide deck',
+    plural: 'slide decks',
+  },
+] as const;
+
+export function emptyGenerationPlanCounts(): IAgentGenerationPlanCounts {
+  return {
+    documents: 0,
+    quizzes: 0,
+    flashcardSets: 0,
+    diagramQuizzes: 0,
+    sequenceQuizzes: 0,
+    matchQuizzes: 0,
+    slideDecks: 0,
+  };
 }
 
 export interface IAgentGenerationPlanEvaluation {
@@ -24,10 +80,10 @@ export interface IAgentGenerationPlanEvaluation {
 export function estimateGenerationCredits(
   counts: IAgentGenerationPlanCounts,
 ): number {
-  return (
-    counts.documents * DEFAULT_USAGE_CREDIT_COSTS.documentFromPrompt +
-    counts.quizzes * DEFAULT_USAGE_CREDIT_COSTS.quiz +
-    counts.flashcardSets * DEFAULT_USAGE_CREDIT_COSTS.flashcards
+  return generationItems.reduce(
+    (total, item) =>
+      total + counts[item.count] * DEFAULT_USAGE_CREDIT_COSTS[item.kind],
+    0,
   );
 }
 
@@ -35,9 +91,14 @@ export function evaluateGenerationPlan(
   counts: IAgentGenerationPlanCounts,
 ): IAgentGenerationPlanEvaluation {
   const estimatedCredits = estimateGenerationCredits(counts);
+  const totalQuizzes =
+    counts.quizzes +
+    counts.diagramQuizzes +
+    counts.sequenceQuizzes +
+    counts.matchQuizzes;
   const exceedsHardLimits =
     counts.documents > AGENT_GENERATION_LIMITS.maxDocuments ||
-    counts.quizzes > AGENT_GENERATION_LIMITS.maxQuizzes ||
+    totalQuizzes > AGENT_GENERATION_LIMITS.maxQuizzes ||
     counts.flashcardSets > AGENT_GENERATION_LIMITS.maxFlashcardSets ||
     estimatedCredits > AGENT_GENERATION_LIMITS.maxCredits;
 
@@ -53,15 +114,13 @@ export function assertGenerationBatchAllowed(
   currentCounts: IAgentGenerationPlanCounts,
   next: Partial<IAgentGenerationPlanCounts>,
 ): void {
-  const merged: IAgentGenerationPlanCounts = {
-    documents: currentCounts.documents + (next.documents ?? 0),
-    quizzes: currentCounts.quizzes + (next.quizzes ?? 0),
-    flashcardSets: currentCounts.flashcardSets + (next.flashcardSets ?? 0),
-  };
-  const evaluation = evaluateGenerationPlan(merged);
-  if (evaluation.exceedsHardLimits) {
+  const merged = { ...currentCounts };
+  for (const { count } of generationItems) {
+    merged[count] += next[count] ?? 0;
+  }
+  if (evaluateGenerationPlan(merged).exceedsHardLimits) {
     throw new Error(
-      `Generation limit exceeded for this turn: max ${AGENT_GENERATION_LIMITS.maxDocuments} documents, ${AGENT_GENERATION_LIMITS.maxQuizzes} quizzes, ${AGENT_GENERATION_LIMITS.maxFlashcardSets} flashcard sets, and ${AGENT_GENERATION_LIMITS.maxCredits} credits. Propose a smaller plan and ask for confirmation before continuing.`,
+      `Generation limit exceeded for this turn: max ${AGENT_GENERATION_LIMITS.maxDocuments} documents, ${AGENT_GENERATION_LIMITS.maxQuizzes} quizzes across all formats, ${AGENT_GENERATION_LIMITS.maxFlashcardSets} flashcard sets, and ${AGENT_GENERATION_LIMITS.maxCredits} estimated credits. Propose a smaller plan and ask for confirmation before continuing.`,
     );
   }
 }
@@ -69,22 +128,13 @@ export function assertGenerationBatchAllowed(
 export function formatGenerationEstimate(
   counts: IAgentGenerationPlanCounts,
 ): string {
-  const credits = estimateGenerationCredits(counts);
-  const parts: string[] = [];
-  if (counts.documents > 0) {
-    parts.push(
-      `${counts.documents} document${counts.documents === 1 ? '' : 's'} (${DEFAULT_USAGE_CREDIT_COSTS.documentFromPrompt} credits each)`,
-    );
-  }
-  if (counts.quizzes > 0) {
-    parts.push(
-      `${counts.quizzes} quiz${counts.quizzes === 1 ? '' : 'zes'} (${DEFAULT_USAGE_CREDIT_COSTS.quiz} credits each)`,
-    );
-  }
-  if (counts.flashcardSets > 0) {
-    parts.push(
-      `${counts.flashcardSets} flashcard set${counts.flashcardSets === 1 ? '' : 's'} (${DEFAULT_USAGE_CREDIT_COSTS.flashcards} credits each)`,
-    );
-  }
-  return `${parts.join(', ')}. Estimated total: ${credits} credits.`;
+  const parts = generationItems.flatMap(({ count, kind, singular, plural }) => {
+    const quantity = counts[count];
+    return quantity > 0
+      ? [
+          `${quantity} ${quantity === 1 ? singular : plural} (${DEFAULT_USAGE_CREDIT_COSTS[kind]} credits each)`,
+        ]
+      : [];
+  });
+  return `${parts.join(', ')}. Estimated total: ${estimateGenerationCredits(counts)} credits.`;
 }

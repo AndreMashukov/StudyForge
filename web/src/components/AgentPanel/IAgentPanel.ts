@@ -29,6 +29,7 @@ export interface IAgentPanel {
 }
 
 export interface IAgentChatMessage {
+  threadId: string;
   entry: IAgentConversationEntry;
   /** Delete proposals still awaiting confirmation (confirmed ones are hidden). */
   proposedDeletes: AgentProposedDelete[];
@@ -36,6 +37,8 @@ export interface IAgentChatMessage {
 }
 
 export interface IAgentDeleteProposalCard {
+  threadId: string;
+  messageId: string;
   proposal: AgentProposedDelete;
   onConfirmed: () => void;
 }

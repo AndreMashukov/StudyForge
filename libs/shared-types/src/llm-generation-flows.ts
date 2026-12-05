@@ -207,14 +207,14 @@ export const DEFAULT_LLM_GENERATION_FLOWS: Record<
     disableReasoning: false,
   },
   'screenshot.compliance': {
-    maxOutputTokens: 1024,
+    maxOutputTokens: 8192,
     temperature: 0.2,
-    disableReasoning: false,
+    disableReasoning: true,
   },
   'screenshot.refine': {
     maxOutputTokens: 16_384,
     temperature: 0.3,
-    disableReasoning: false,
+    disableReasoning: true,
   },
 };
 

@@ -26,6 +26,10 @@ import {
   staleCutoffTimestamp,
 } from './generation-stale';
 import { FirestorePaths } from '@study-forge/backend-core/lib/firestore-paths';
+import { refundDailySlideDeckReservationSafe } from '@study-forge/backend-core/services/usage-quota-service';
+import { settleMcpSlideImageReservation } from './mcp-slide-image-settlement';
+import { cleanGenerationUploads } from './mcp-generation-uploads';
+import { GenerationJobPayloadStorage } from './generation-job-payload-storage';
 
 const SWEEP_PAGE_SIZE = 100;
 
@@ -125,7 +129,7 @@ async function failStaleGenerationJob(
       nowMs,
     );
   } catch (error) {
-    logger.error('Sweeper failed to mark generation job as failed', {
+    logger.error('Sweeper could not fail the stale generation job or refund its reservation', {
       userId,
       jobId,
       error: error instanceof Error ? error.message : String(error),
@@ -149,6 +153,33 @@ async function failStaleGenerationJob(
       error: error instanceof Error ? error.message : String(error),
     });
   });
+
+  if (failedJob.externalSubmission) {
+    if (failedJob.kind === 'slideDeck') {
+      await refundDailySlideDeckReservationSafe(
+        userId,
+        failedJob.dailySlideDeckReservationId,
+      );
+      await settleMcpSlideImageReservation(jobId, false).catch(() => {
+        logger.error(
+          'Could not refund the expired slide image credit reservation',
+          { jobId },
+        );
+      });
+    }
+    await GenerationJobPayloadStorage.delete(
+      failedJob.payloadStoragePath,
+    ).catch((error) => {
+      logger.warn('Failed to remove expired external generation payload', {
+        userId,
+        jobId,
+        error,
+      });
+    });
+    await cleanGenerationUploads(jobId).catch(() =>
+      logger.warn('Could not clean up expired generation uploads'),
+    );
+  }
 
   return true;
 }

@@ -9,6 +9,7 @@ import {
   evaluateFeatureAffordability,
   evaluateUsageLimitDecision,
   evaluateWaivedUsageDecision,
+  mapJobKindToUsageGenerationKind,
   resolveMaxAffordableQuantity,
   splitReservationForCommit,
   resolveUsageGenerationKind,
@@ -190,6 +191,12 @@ describe('usage-limits-logic', () => {
     expect(() => resolveUsageGenerationKind('retiredKind')).toThrow(
       'Unknown generation kind: retiredKind',
     );
+  });
+
+  it('tracks queued content and pasted-text jobs against their respective credit kinds', () => {
+    expect(mapJobKindToUsageGenerationKind('documentFromContent')).toBe('documentFromPrompt');
+    expect(mapJobKindToUsageGenerationKind('documentFromContent', undefined, 'sourceDocumentEnhancement'))
+      .toBe('sourceDocumentEnhancement');
   });
 
   it('computes remaining credits from reserved and spent totals', () => {

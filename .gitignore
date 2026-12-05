@@ -169,6 +169,7 @@ docs/*
 !docs/adr/**
 !docs/langsmith/
 !docs/langsmith/**
+!docs/studyforge-mcp-v1.md
 !docs/workspace-agent-knowledge-base.md
 
 # Firebase backups (contain sensitive data)

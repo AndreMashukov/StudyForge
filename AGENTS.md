@@ -23,6 +23,12 @@
 - Read `CONTEXT.md` when working with domain terminology. Follow `.claude/rules/typescript.md` for TypeScript and `.claude/rules/production-infra.md` when changing Firebase or GitHub Actions deployment configuration.
 - Never deploy Firebase Hosting from the local CLI or run `web:deploy` / `web:deploy-fresh`; CI deploys hosting on merge to `main`. Deploy functions only when explicitly requested. Do not force-push or expose secrets.
 
+## Debugging reported issues
+
+- Check runtime logs before diagnosing a reported failure or changing application code. For production issues, inspect Cloud Functions/Cloud Run logs first and correlate document, job, thread, and turn IDs with the incident time. For local issues, inspect the relevant local logs or reproduce the failure to capture them.
+- Use the `logs-first-debugging` skill when available. If logs are inaccessible, report the access blocker and label any code-based diagnosis as provisional.
+- Distinguish completed jobs with incorrect output, tool failures, timeouts, and cancellation. Do not call “Stopped” a crash without supporting evidence. Report the logs checked, findings, validation, and whether a fix is deployed or the affected content repaired.
+
 ## Project Overview
 
 React + TypeScript apps in an NX monorepo. The public app lives in `web/src/` (Vite + React Router v6 + Redux). The internal **admin** app lives in `admin/src/` (Next.js 16 App Router, RSC-first, Firebase Admin on the server, deployed to Vercel). UI uses shadcn/ui and Tailwind CSS in both apps.

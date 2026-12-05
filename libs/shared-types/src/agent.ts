@@ -80,6 +80,10 @@ export const agentActionKindSchema = z.enum([
   'move_document',
   'generate_quiz',
   'generate_flashcards',
+  'generate_diagram_quiz',
+  'generate_sequence_quiz',
+  'generate_match_quiz',
+  'generate_slide_deck',
   'update_quiz',
   'create_rule',
   'create_rule_from_blueprint',
@@ -345,6 +349,9 @@ export interface IAgentThreadMessage {
   promptContext?: AgentPromptContext;
   executedActions?: AgentActionResult[];
   proposedDeletes?: AgentProposedDelete[];
+  libraryProposalId?: string;
+  /** User messages only: whether this turn was sent in Organize library mode. */
+  libraryChangeApprovals?: boolean;
   referencedItems?: AgentReferencedItem[];
   /** Assistant messages only: clarifying questions for the user to answer. */
   questions?: AgentQuestion[];

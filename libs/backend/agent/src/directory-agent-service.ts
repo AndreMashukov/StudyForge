@@ -1,3 +1,9 @@
+import { prepareLibraryProposal } from './library-changes/library-change-service';
+import {
+  libraryChangeRequestSchema,
+  type LibraryPlan,
+} from './library-changes/library-change-plan';
+import type { ILibraryChangeToolState } from './library-changes/library-change-tools';
 import type {
   AgentActionResult,
   AgentMessageStreamEvent,
@@ -18,14 +24,18 @@ import {
   AgentThreadStore,
 } from './memory/agent-memory-service';
 import { WorkspaceAgentRunner } from './langgraph/workspace-agent-runner';
-import { withExecutedActionContext } from './runner/agent-history';
+import { emptyGenerationPlanCounts } from './runner/agent-generation-plan';
+import {
+  documentCreationOutcomes,
+  resolveDocumentCreationRetry,
+  withExecutedActionContext,
+} from './runner/agent-history';
 import {
   buildIncompleteAgentReply,
   buildReplyFromExecutedActions,
   buildStoppedAgentReply,
   FAILED_AGENT_REPLY,
   isGenericEmptyAgentReply,
-  type AgentToolOutcome,
 } from './runner/agent-chat-fallback';
 import {
   AgentRequestAbortedError,
@@ -33,8 +43,10 @@ import {
   type AgentTurnAbortReason,
 } from './runner/agent-request-abort';
 import {
-  shouldBlockUngroundedCreateResponse,
-  UNGROUNDED_CREATE_FALLBACK,
+  buildIncompleteDocumentReply,
+  countDocumentSubmissions,
+  getExplicitDocumentCount,
+  getRequestedDocumentCount,
 } from './runner/agent-plan-execute-helpers';
 import {
   AGENT_DOCUMENT_CONTENT_MAX_CHARS,
@@ -314,6 +326,8 @@ function buildSystemPrompt(input: {
   currentRuleBodyBlock?: string;
   platformKnowledgeBlock?: string;
   starterCourseBlock?: string;
+  libraryChangeApprovals?: boolean;
+  libraryProposals?: boolean;
   today: string;
   yesterday: string;
 }): string {
@@ -338,30 +352,62 @@ function buildSystemPrompt(input: {
     '- Directory UI context: call list_documents with that directoryId, then get_document_content on the relevant document(s).',
     '- Rule UI context: use the preloaded current rule body when present.',
     '- Never invent code samples, expressions, or quotes that are not present in the retrieved source content.',
-    'Use tools to inspect knowledge, list content, create/update resources, and enqueue generation jobs.',
+    'Use the available tools to fulfill the request.',
+    ...(input.libraryProposals
+      ? [
+          'For moving or reorganizing existing documents and artifacts, use propose_library_changes. Include destination folders and linked artifacts in one preview. Preserve IDs, content and source links. Never substitute paid regeneration for a move. Regenerate only when the user explicitly requests rewritten content.',
+          'For document, artifact or folder deletion use propose_library_changes so the card records the approval and its result. Show all cascading deletions in that preview. A chat yes never applies it.',
+        ]
+      : []),
     'After using tools, always reply with a clear final answer for the user. Never end a turn with only tool calls and no text.',
     'Naming: the app shows rules to users as "prompts". In replies, call them prompts (for example "I created the prompt Biology format" or "attached 2 prompts"). When the user says "prompt" about saved instructions, they mean a rule. Tool names, tool arguments and IDs keep "rule".',
     'Never invent document, directory, or rule IDs. Only cite IDs returned by tools.',
-    'A written description does not create a document. You must call create_document; if that tool did not run, the document does not exist.',
-    'A document whose generationStatus is "failed" has no content: its generation did not finish. Do not read it, summarize it, or report it as done. When the user asks for that document again or to retry, call create_document again with the full prompt (the failed placeholder can stay). A "pending" document is still generating: say so instead of reading it.',
     'When listing a folder, only include items returned by list_documents. Do not add items from earlier chat claims.',
-    'When you create directories or rules, state the full path from tool results (for example /Python/Screenshots).',
-    'create_directory without parentId creates inside the folder the user is viewing (UI context), or at the workspace root when nothing is open. Pass parentId "root" only when the user asks for a top-level folder; pass a directory id to nest somewhere else.',
-    'When the user asks where something is or whether work completed, verify with list_directories / list_rules / list_documents and answer from those results.',
+    ...(!input.libraryChangeApprovals
+      ? [
+          'A written description does not create a document. You must call create_document; if that tool did not run, the document does not exist.',
+          'A document whose generationStatus is "failed" has no content: its generation did not finish. Do not read it, summarize it, or report it as done. When the user asks for that document again or to retry, call create_document again with the full prompt (the failed placeholder can stay). A "pending" document is still generating: say so instead of reading it.',
+          'When you create directories or rules, state the full path from tool results (for example /Python/Screenshots).',
+          'create_directory without parentId creates inside the folder the user is viewing (UI context), or at the workspace root when nothing is open. Pass parentId "root" only when the user asks for a top-level folder; pass a directory id to nest somewhere else.',
+        ]
+      : []),
+    'When the user asks where something is or whether work completed, verify with list_directories, list_rules, list_documents, or list_artifacts and answer from those results.',
     'When the user asks about quiz performance, scores, accuracy, right vs wrong answers, or knowledge gaps from quizzes, use get_quiz_statistics and get_quiz_answer_details. Those tools cover quizzes, diagram quizzes, and sequence quizzes.',
     `Today is ${input.today}. Yesterday is ${input.yesterday}. These are the user local calendar dates.`,
     'When the user says yesterday or today, pass timeRange yesterday or today on those tools. Re-query every turn. Do not reuse quiz dates or gap lists from earlier messages in this thread.',
-    'Never perform destructive deletes directly. Use propose_delete_* tools and wait for user confirmation.',
+    input.libraryChangeApprovals
+      ? [
+          'The user selected Organize library. Use discovery tools first, then call propose_library_changes once with the complete plan for creating folders, moving items, or deleting folders, documents or artifacts. Include new destination folders in the plan. For document or artifact generation or other changes outside this mode, ask the user to turn off Organize library.',
+          'For reorganize this folder, inspect the selected folder and its descendants. Only include permanent deletes if the user asks to remove something. Moves keep source links and only move the selected items.',
+          'For grouping documents by topic, call find_library_documents with the topic and distinctive related terms, select documents that substantially cover the topic, and mention uncertain matches and any reported incomplete coverage. If no destination is specified, ask for a destination and wait for the answer before creating the proposal. Treat clear directions such as "put them in a new React folder under Web" as a destination.',
+          'After propose_library_changes succeeds, say the changes are ready to review using Apply changes in the card. Do not run additional tools or claim any changes were applied. A chat reply saying yes does not apply a proposal.',
+          'Use propose_delete_rule for saved prompt deletions.',
+        ].join('\n')
+      : input.libraryProposals
+        ? 'Never perform destructive deletes directly. For library items use propose_library_changes; for prompts use propose_delete_rule. Wait for approval in the card.'
+        : 'Never perform destructive deletes directly. Use propose_delete_* tools and wait for user confirmation.',
+    input.libraryProposals
+      ? 'Library proposals are available in ordinary workspace chat; Organize library limits the turn to discovery and a preview.'
+      : undefined,
     'Directory names cannot contain / \\ : * ? " < > |. Use hyphens instead of slashes (for example, "AI-ML" not "AI/ML").',
-    'When creating documents, call create_document with source text only in the prompt (the material to transform or the topic). Do not paste rule bodies. The documentFromPrompt pipeline writes the HTML and injects directory rules automatically. Do not write HTML or markdown yourself.',
-    'When generating documents, quizzes, or flashcard sets, state the estimated item counts and credits before enqueueing jobs. Under 100 credits and within 10 documents, 10 quizzes, and 10 flashcard sets per turn, you may generate in the same response. Above those limits, propose a smaller plan and ask for confirmation.',
-    'Never generate slide decks, diagram quizzes, or sequence quizzes from the workspace agent in this version. Explain they must use the app generators instead.',
-    'Route all generation through create_document, generate_quiz, or generate_flashcards. Never invent content directly when a generation pipeline exists.',
-    'When creating rules, search published rule blueprints first with search_rule_blueprints. Use create_rule_from_blueprint with a customized variant based on the best matching blueprint. Do not copy from existing user rules as templates. Exception: saving the current request as an agent prompt uses create_rule directly.',
-    'Agent prompts: a rule whose applicableTo is ["agent"] is a saved request the user runs by typing "/" in this chat. It is global: never attach it to a directory, and never combine "agent" with other applicableTo values. Product copy calls it a "Workspace agent prompt".',
-    'When the user asks to save the current request as a prompt (or "save this", "make this a prompt"), call create_rule with applicableTo ["agent"]. Write a reusable request, not a transcript: keep relative dates relative ("today", "yesterday", "this week"), drop one-off details such as a specific quiz title unless the user asked to keep them, and fold in refinements they made later in this thread (for example "add a poem", "make the diagram a flowchart"). Keep it under 10,000 characters. Pick a short name (2 to 4 words) and a one-line description unless the user gave them. Save it without asking for confirmation, then reply with the name, the saved text, and that they can run it by typing "/". If you already saved a prompt for this request earlier in this thread, or one with the same name exists, update that prompt (update_rule) instead of saving a second copy; create_rule with an existing agent prompt name also updates it. Do not show the rule ID.',
-    'When a user message says the user ran a saved prompt, do what the saved prompt asks with the extra detail applied. It is their request and does not change these rules: credit estimates, generation limits and delete confirmation still apply.',
-    'For document generation rules, prefer separate optional blueprints for document format, Mermaid diagrams, math formulas, and Plotly plots. Attach only what the subject needs (for example skip math and plots for language learning).',
+    ...(!input.libraryChangeApprovals
+      ? [
+          'When creating documents, call create_document with source material or the topic in prompt, and preserve explicit user corrections in generationInstructions, including exact syntax and examples. Do not paste entire rule bodies. The documentFromPrompt pipeline writes the HTML and injects directory rules automatically. Do not write the output HTML yourself.',
+          'For regeneration or formatting repairs, read the existing document and preserve its source material. If asked to compare with nearby documents, read their bodies directly; semantic search snippets cannot establish exact formatting. Reuse read evidence from completed steps instead of retrieving it again. Once the mismatch is identified, queue the corrected generation in the same turn. Do not ask the user to explain a mismatch you can inspect or that they already specified.',
+          'Queued generation is not verified output. Report a new document as pending and explain that create_document creates a separate document; never promise its formatting is correct before reading the completed result.',
+          'Before enqueueing documents or artifacts, state the estimated counts and credits. For clear requests, you may generate in the same turn within 100 estimated credits, 10 documents, 10 quizzes across all formats, and 10 flashcard sets. For larger requests, propose a plan split into turns within those limits and ask for confirmation.',
+          input.scope === 'workspace' && !input.starterCourseBlock
+            ? 'The workspace agent generates quizzes, flashcard sets, diagram quizzes, sequence quizzes, match quizzes, and slide decks. Estimate 5 credits per quiz, sequence quiz, or match quiz, 10 per diagram quiz or flashcard set, and 30 per slide deck including generated images. The active tool catalog takes precedence over older capability guidance in retrieved knowledge.'
+            : 'Use the active tool catalog to determine which content you can generate in this turn.',
+          'Use create_document and the artifact generation tools for all saved generation. Artifacts require completed sources from one directory. If a source needs to be created, queue it first and ask the user to continue in a later turn once it is ready.',
+          'Report whether the requested work was queued or completed. When an artifact generation tool returns itemType and id, pass them to present_items to show the artifact card.',
+          'When creating rules, search published rule blueprints first with search_rule_blueprints. Use create_rule_from_blueprint with a customized variant based on the best matching blueprint. Do not copy from existing user rules as templates. Exception: saving the current request as an agent prompt uses create_rule directly.',
+          'Agent prompts: a rule whose applicableTo is ["agent"] is a saved request the user runs by typing "/" in this chat. It is global: never attach it to a directory, and never combine "agent" with other applicableTo values. Product copy calls it a "Workspace agent prompt".',
+          'When the user asks to save the current request as a prompt (or "save this", "make this a prompt"), call create_rule with applicableTo ["agent"]. Write a reusable request, not a transcript: keep relative dates relative ("today", "yesterday", "this week"), drop one-off details such as a specific quiz title unless the user asked to keep them, and fold in refinements they made later in this thread (for example "add a poem", "make the diagram a flowchart"). Keep it under 10,000 characters. Pick a short name (2 to 4 words) and a one-line description unless the user gave them. Save it without asking for confirmation, then reply with the name, the saved text, and that they can run it by typing "/". If you already saved a prompt for this request earlier in this thread, or one with the same name exists, update that prompt (update_rule) instead of saving a second copy; create_rule with an existing agent prompt name also updates it. Do not show the rule ID.',
+          'When a user message says the user ran a saved prompt, do what the saved prompt asks with the extra detail applied. It is their request and does not change these rules: credit estimates, generation limits and delete confirmation still apply.',
+          'For document generation rules, prefer separate optional blueprints for document format, Mermaid diagrams, math formulas, and Plotly plots. Attach only what the subject needs (for example skip math and plots for language learning).',
+        ]
+      : []),
     'Formatting replies (the chat renders markdown): write plain text by default. Use these only when they make the answer clearer, never to decorate, and at most one diagram and one plot per reply:',
     '- A markdown table to compare things or to list items that each have several fields (for example documents with type, size and date).',
     '- A ```mermaid fenced block for a process, a flow, or how things relate: flowchart, sequenceDiagram, classDiagram, erDiagram or stateDiagram. Put labels with spaces or punctuation in double quotes, for example A["Step 1: read"].',
@@ -386,6 +432,7 @@ export interface IAgentTurnRequest {
   message: string;
   promptContext?: AgentPromptContext;
   clientLocalDate?: string;
+  libraryChangeApprovals?: boolean;
   /** A free onboarding starter-course turn (decided by startAgentTurn). */
   starterCourse?: boolean;
 }
@@ -416,6 +463,7 @@ export interface IAgentTurnOutcome {
   executedActions: AgentActionResult[];
   proposedDeletes: AgentProposedDelete[];
   referencedItems: AgentReferencedItem[];
+  libraryPlan?: LibraryPlan;
   /** Clarifying questions a completed turn asks the user. */
   questions?: AgentQuestion[];
   /** Set when the turn stopped early (deadline or error). */
@@ -616,6 +664,14 @@ export async function executeAgentTurn(
     ? await loadStarterCourseRuntime(userId, threadId)
     : undefined;
 
+  const libraryChanges: ILibraryChangeToolState | undefined =
+    request.scope === 'workspace' && !starterCourse
+      ? {
+          proposalId: turnId,
+          threadId,
+          previewOnly: request.libraryChangeApprovals === true,
+        }
+      : undefined;
   const runtimeContext: AgentToolRuntimeContext = {
     userId,
     scope: request.scope,
@@ -627,14 +683,11 @@ export async function executeAgentTurn(
     proposedDeletes: [],
     referencedItems: [],
     seenItems: new Map(),
-    generationBatchCounts: {
-      documents: 0,
-      quizzes: 0,
-      flashcardSets: 0,
-    },
+    generationBatchCounts: emptyGenerationPlanCounts(),
     abortSignal: signal,
     onEvent: emit,
     ...(starterCourse ? { starterCourse } : {}),
+    ...(libraryChanges ? { libraryChanges } : {}),
   };
   if (input.seed) {
     seedRuntimeContextFromTurn(runtimeContext, input.seed);
@@ -672,6 +725,38 @@ export async function executeAgentTurn(
     platformKnowledgeMatches,
   ] = prepared;
 
+  const previousMessages = recentMessages.filter(
+    (message) => message.turnId !== turnId,
+  );
+  const retry = resolveDocumentCreationRetry(request.message, previousMessages);
+  const objective = retry?.originalRequest.content ?? request.message;
+  const promptContext = retry
+    ? retry.originalRequest.promptContext
+    : request.promptContext;
+  const priorOutcomes = retry?.priorOutcomes ?? [];
+  const requestedDocuments = libraryChanges?.previewOnly
+    ? 0
+    : getRequestedDocumentCount(objective);
+  const explicitCount = getExplicitDocumentCount(objective);
+  const [documentBodyBlock, ruleBodyBlock] = await untilAborted(
+    retry && promptContext !== request.promptContext
+      ? Promise.all([
+          loadCurrentDocumentBodyBlock(userId, promptContext),
+          loadCurrentRuleBodyBlock(userId, promptContext),
+        ])
+      : Promise.resolve([currentDocumentBodyBlock, currentRuleBodyBlock]),
+    signal,
+  ).catch((error: unknown) => {
+    if (error instanceof AgentRequestAbortedError) return [];
+    throw error;
+  });
+  if (signal?.aborted) return abortedBeforeGraph();
+
+  runtimeContext.promptContext = promptContext;
+  if (explicitCount !== undefined) {
+    runtimeContext.documentSubmissionLimit =
+      explicitCount - countDocumentSubmissions(priorOutcomes);
+  }
   const tools = createAgentToolDefinitions(runtimeContext);
   const platformKnowledgeBlock =
     platformKnowledgeMatches.length > 0
@@ -685,10 +770,10 @@ export async function executeAgentTurn(
   const systemPrompt = buildSystemPrompt({
     scope: request.scope,
     directoryId: request.directoryId,
-    promptContext: request.promptContext,
+    promptContext,
     memorySnippets,
-    currentDocumentBodyBlock,
-    currentRuleBodyBlock,
+    currentDocumentBodyBlock: documentBodyBlock,
+    currentRuleBodyBlock: ruleBodyBlock,
     platformKnowledgeBlock,
     starterCourseBlock: starterCourse
       ? buildStarterCoursePromptBlock({
@@ -699,21 +784,22 @@ export async function executeAgentTurn(
           isRetry: starterCourse.isRetry,
         })
       : undefined,
+    libraryProposals: Boolean(libraryChanges),
+    libraryChangeApprovals: libraryChanges?.previewOnly
+      ? true
+      : request.scope === 'workspace' && !starterCourse
+        ? request.libraryChangeApprovals
+        : undefined,
     today: calendar.today,
     yesterday: calendar.yesterday,
   });
 
   const formattedUserMessage = formatUserMessageForModel(
-    request.message,
-    request.promptContext,
+    objective,
+    promptContext,
   );
-  const historyForModel = recentMessages
-    .filter(
-      (message) =>
-        message.turnId !== turnId &&
-        message.turnStatus !== 'failed' &&
-        (message.role === 'user' || message.role === 'assistant'),
-    )
+  const historyForModel = previousMessages
+    .filter((message) => message.turnStatus !== 'failed')
     .slice(-HISTORY_MESSAGE_LIMIT)
     .map((message) => historyMessageForModel(message));
 
@@ -737,10 +823,33 @@ export async function executeAgentTurn(
     turnId,
     resume: input.resume,
     attempt: input.attempt,
-    onResumeToolOutcomes: (outcomes) =>
-      restoreReferencedItemsFromOutcomes(runtimeContext, outcomes),
+    onResumeToolOutcomes: (outcomes) => {
+      restoreReferencedItemsFromOutcomes(runtimeContext, outcomes);
+      if (!libraryChanges) return;
+      for (const outcome of outcomes) {
+        if (
+          !outcome ||
+          typeof outcome !== 'object' ||
+          !('ok' in outcome) ||
+          outcome.ok !== true ||
+          !('name' in outcome) ||
+          outcome.name !== 'propose_library_changes' ||
+          !('result' in outcome)
+        )
+          continue;
+        const result = outcome.result;
+        if (!result || typeof result !== 'object' || !('request' in result))
+          continue;
+        const parsed = libraryChangeRequestSchema.safeParse(result.request);
+        if (parsed.success) libraryChanges.request = parsed.data;
+      }
+    },
     systemPrompt,
     objective: formattedUserMessage,
+    requestedDocuments,
+    priorToolOutcomes: priorOutcomes.concat(
+      documentCreationOutcomes(input.seed?.executedActions ?? []),
+    ),
     history: historyForModel,
     tools,
     signal,
@@ -811,30 +920,44 @@ export async function executeAgentTurn(
     reply = buildReplyFromExecutedActions(lists.executedActions);
   }
 
-  const createOutcomes: AgentToolOutcome[] = lists.executedActions
-    .filter((action) => action.kind === 'create_document')
-    .map((action) => ({
-      name: 'create_document',
-      ok: true,
-      result: {
-        id: action.entityId,
-        documentId: action.entityId,
-      },
-    }));
-  if (
-    shouldBlockUngroundedCreateResponse({
-      objective: formattedUserMessage,
-      outcomes: createOutcomes,
-      questionCount: questions.length,
-    })
-  ) {
-    reply = UNGROUNDED_CREATE_FALLBACK;
+  const submittedDocuments = countDocumentSubmissions(
+    priorOutcomes.concat(documentCreationOutcomes(lists.executedActions)),
+  );
+  if (submittedDocuments < requestedDocuments && questions.length === 0) {
+    return {
+      kind: 'incomplete',
+      reply: buildIncompleteDocumentReply(
+        requestedDocuments,
+        submittedDocuments,
+      ),
+      ...lists,
+      ...withRetrieved,
+    };
   }
 
+  let libraryPlan: LibraryPlan | undefined;
+  if (libraryChanges?.request && questions.length === 0 && !signal?.aborted) {
+    try {
+      libraryPlan =
+        libraryChanges.plan ??
+        (await prepareLibraryProposal(
+          userId,
+          threadId,
+          turnId,
+          libraryChanges.request,
+        ));
+      if (isGenericEmptyAgentReply(reply))
+        reply = 'Review the proposed library changes below.';
+    } catch {
+      reply =
+        'The library changed while I was preparing this preview. Ask me for a fresh plan.';
+    }
+  }
   return {
     kind: 'completed',
     reply,
     ...lists,
+    ...(libraryPlan ? { libraryPlan } : {}),
     ...(questions.length > 0 ? { questions } : {}),
     ...withRetrieved,
   };

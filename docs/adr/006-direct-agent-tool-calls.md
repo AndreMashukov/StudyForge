@@ -18,10 +18,10 @@ That hop converted each result to MCP text content and parsed it back, and it co
 
 3. `listOpenAiTools()` copies each definition's JSON Schema into the OpenAI function tool shape. `callTool()` calls `execute()` and returns that value. Do not use LangChain `ToolNode` or `DynamicStructuredTool` on this path. Provider routing and streaming stay in `callToolChatCompletions`.
 
-4. Do not register an in-process `McpServer` for the live agent. An external MCP server, if added later, should register the same definitions at that boundary.
+4. Do not register an in-process `McpServer` for the live agent. The external StudyForge MCP server registers its own public schemas. It shares library services and generation workers with the Workspace agent and External API. The public schemas take explicit IDs and support independent calls, whereas the in-app catalog can infer the current directory and carry state across a turn.
 
 ## Consequences
 
 - Tool results are no longer JSON-serialized and parsed before they reach the runner. `AgentChatRunner` still serializes the result for the tool message sent back to the model.
-- Resume after checkpoint still builds a fresh session with newly built tool closures.
-- `@modelcontextprotocol/sdk` is no longer a dependency of the agent library.
+- Resume after checkpoint still builds a fresh session with newly built tool closures. The MCP endpoint builds a fresh request context from the verified API key.
+- The MCP SDK is used at the external server boundary. The Workspace agent calls its tools directly.

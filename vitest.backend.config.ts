@@ -47,6 +47,8 @@ export default defineConfig({
     },
   },
   test: {
+    // Own folder: parallel CI test runs from the repo root must not share coverage/.tmp.
+    coverage: { reportsDirectory: 'coverage/backend' },
     environment: 'node',
     include: [
       'libs/backend/**/*.spec.ts',

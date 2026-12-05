@@ -11,6 +11,8 @@ export default defineConfig({
     },
   },
   test: {
+    // Own folder: parallel CI test runs from the repo root must not share coverage/.tmp.
+    coverage: { reportsDirectory: 'coverage/mobile-capture' },
     include: ['mobile-capture/src/**/*.spec.ts'],
   },
 });

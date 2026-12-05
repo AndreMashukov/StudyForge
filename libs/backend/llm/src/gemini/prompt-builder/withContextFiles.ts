@@ -150,14 +150,18 @@ export function validateContextFiles(files: IFileContent[]): void {
     throw new Error(`File too large: ${oversizedFiles[0].filename} (max 5MB)`);
   }
 
-  // Estimate total token count (rough approximation: 1 token ≈ 4 characters)
-  const totalCharacters = files.reduce((sum, f) => sum + f.content.length, 0);
-  const estimatedTokens = Math.ceil(totalCharacters / 4);
-  const MAX_CONTEXT_TOKENS = 200000; // Leave room for prompt and response
+  validateContextCharacterCount(
+    files.reduce((sum, file) => sum + file.content.length, 0),
+  );
+}
 
-  if (estimatedTokens > MAX_CONTEXT_TOKENS) {
+export function validateContextCharacterCount(totalCharacters: number): void {
+  const estimatedTokens = Math.ceil(totalCharacters / 4);
+  const maxContextTokens = 200000;
+
+  if (estimatedTokens > maxContextTokens) {
     throw new Error(
-      `Total context size too large: ${estimatedTokens} tokens (max ${MAX_CONTEXT_TOKENS})`
+      `Total context size too large: ${estimatedTokens} tokens (max ${maxContextTokens})`,
     );
   }
 }

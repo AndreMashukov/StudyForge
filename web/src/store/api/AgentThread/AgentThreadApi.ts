@@ -1,4 +1,14 @@
+import {
+  getAgentGenerationStatus,
+  subscribeAgentGenerationStatus,
+  type IAgentGenerationTarget,
+  type IAgentGenerationStatus,
+} from '@studyforge/client-data/agentGenerationStatus';
 import { baseApi } from '../baseApi';
+import {
+  getAgentLibraryProposal,
+  subscribeAgentLibraryProposal,
+} from '@studyforge/client-data/agentLibraryProposal';
 import { auth } from '../../../config/firebase';
 import {
   getAgentThreadFromFirestore,
@@ -17,7 +27,12 @@ import {
   notFoundError,
 } from '../../../services/firestoreReadUtils';
 import type {
+  PrepareAgentDeleteRequest,
+  PrepareAgentDeleteResponse,
   AgentTurn,
+  AgentLibraryProposal,
+  ApproveAgentLibraryChangesRequest,
+  ApproveAgentLibraryChangesResponse,
   CancelAgentTurnRequest,
   CancelAgentTurnResponse,
   GetAgentThreadRequest,
@@ -34,13 +49,20 @@ import type {
   IListDirectoryAgentThreadsRequest,
 } from './IAgentThreadApi';
 
+interface IGetAgentLibraryProposal extends ApproveAgentLibraryChangesRequest {
+  userId: string;
+}
+
 function mutationError(error: unknown) {
   return customError(error instanceof Error ? error.message : 'Unknown error');
 }
 
 export const agentThreadApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
-    getAgentThread: builder.query<GetAgentThreadResponse, GetAgentThreadRequest>({
+    getAgentThread: builder.query<
+      GetAgentThreadResponse,
+      GetAgentThreadRequest
+    >({
       async queryFn({ threadId }) {
         const userId = auth.currentUser?.uid;
         if (!userId) return authRequiredError();
@@ -102,12 +124,18 @@ export const agentThreadApi = baseApi.injectEndpoints({
       ],
     }),
 
-    listAgentThreads: builder.query<ListAgentThreadsResponse, ListAgentThreadsRequest>({
+    listAgentThreads: builder.query<
+      ListAgentThreadsResponse,
+      ListAgentThreadsRequest
+    >({
       async queryFn(args) {
         const userId = auth.currentUser?.uid;
         if (!userId) return authRequiredError();
         try {
-          const threads = await listAgentThreadsFromFirestore(userId, args.limit);
+          const threads = await listAgentThreadsFromFirestore(
+            userId,
+            args.limit,
+          );
           return { data: { threads } };
         } catch (error) {
           return mutationError(error);
@@ -134,9 +162,13 @@ export const agentThreadApi = baseApi.injectEndpoints({
         const userId = auth.currentUser?.uid;
         if (!userId) return authRequiredError();
         try {
-          const threads = await new Promise<ListAgentThreadsResponse['threads']>(
-            (resolve, reject) => {
-              const unsubscribe = subscribeDirectoryAgentThreads(userId, directoryId, {
+          const threads = await new Promise<
+            ListAgentThreadsResponse['threads']
+          >((resolve, reject) => {
+            const unsubscribe = subscribeDirectoryAgentThreads(
+              userId,
+              directoryId,
+              {
                 onThreads: (next) => {
                   unsubscribe();
                   resolve(next);
@@ -145,9 +177,9 @@ export const agentThreadApi = baseApi.injectEndpoints({
                   unsubscribe();
                   reject(error);
                 },
-              });
-            },
-          );
+              },
+            );
+          });
           return { data: { threads } };
         } catch (error) {
           return mutationError(error);
@@ -167,11 +199,15 @@ export const agentThreadApi = baseApi.injectEndpoints({
           await cacheEntryRemoved;
           return;
         }
-        const unsubscribe = subscribeDirectoryAgentThreads(userId, directoryId, {
-          onThreads: (threads) => {
-            updateCachedData(() => ({ threads }));
+        const unsubscribe = subscribeDirectoryAgentThreads(
+          userId,
+          directoryId,
+          {
+            onThreads: (threads) => {
+              updateCachedData(() => ({ threads }));
+            },
           },
-        });
+        );
         try {
           await cacheEntryRemoved;
         } finally {
@@ -189,7 +225,11 @@ export const agentThreadApi = baseApi.injectEndpoints({
         const userId = auth.currentUser?.uid;
         if (!userId) return authRequiredError();
         try {
-          const turn = await getAgentTurnFromFirestore(userId, threadId, turnId);
+          const turn = await getAgentTurnFromFirestore(
+            userId,
+            threadId,
+            turnId,
+          );
           return { data: turn };
         } catch (error) {
           return mutationError(error);
@@ -229,7 +269,119 @@ export const agentThreadApi = baseApi.injectEndpoints({
       keepUnusedDataFor: 30,
     }),
 
-    startAgentTurn: builder.mutation<StartAgentTurnResponse, StartAgentTurnRequest>({
+    getAgentLibraryProposal: builder.query<
+      AgentLibraryProposal | null,
+      IGetAgentLibraryProposal
+    >({
+      async queryFn(input) {
+        if (auth.currentUser?.uid !== input.userId) return authRequiredError();
+        try {
+          return { data: await getAgentLibraryProposal(input.userId, input) };
+        } catch (error) {
+          return mutationError(error);
+        }
+      },
+      async onCacheEntryAdded(
+        input,
+        { cacheDataLoaded, cacheEntryRemoved, updateCachedData, dispatch },
+      ) {
+        try {
+          await cacheDataLoaded;
+        } catch {
+          return;
+        }
+        if (auth.currentUser?.uid !== input.userId) return;
+        let refreshed = false;
+        const unsubscribe = subscribeAgentLibraryProposal(
+          input.userId,
+          input,
+          (proposal) => {
+            updateCachedData(() => proposal);
+            if (
+              !refreshed &&
+              proposal &&
+              proposal.completedCount > 0 &&
+              (proposal.status === 'completed' || proposal.status === 'failed')
+            ) {
+              refreshed = true;
+              dispatch(
+                baseApi.util.invalidateTags([
+                  'Directory',
+                  'Documents',
+                  'DocumentQuizzes',
+                  'InteractionStats',
+                ]),
+              );
+            }
+          },
+          () => {
+            updateCachedData(() => null);
+          },
+        );
+        try {
+          await cacheEntryRemoved;
+        } finally {
+          unsubscribe();
+        }
+      },
+    }),
+
+    getAgentGenerationStatus: builder.query<
+      IAgentGenerationStatus,
+      IAgentGenerationTarget
+    >({
+      async queryFn(input) {
+        if (auth.currentUser?.uid !== input.userId) return authRequiredError();
+        try {
+          return { data: await getAgentGenerationStatus(input) };
+        } catch (error) {
+          return mutationError(error);
+        }
+      },
+      async onCacheEntryAdded(
+        input,
+        { cacheDataLoaded, cacheEntryRemoved, updateCachedData },
+      ) {
+        try {
+          await cacheDataLoaded;
+        } catch {
+          return;
+        }
+        if (auth.currentUser?.uid !== input.userId) return;
+        const unsubscribe = subscribeAgentGenerationStatus(
+          input,
+          (status) => updateCachedData(() => status),
+          () =>
+            updateCachedData(() => ({
+              title: '',
+              status: 'Status unavailable',
+            })),
+        );
+        try {
+          await cacheEntryRemoved;
+        } finally {
+          unsubscribe();
+        }
+      },
+    }),
+    prepareAgentDelete: builder.mutation<
+      PrepareAgentDeleteResponse,
+      PrepareAgentDeleteRequest
+    >({
+      query: (data) => ({ functionName: 'prepareAgentDelete', data }),
+    }),
+
+    approveAgentLibraryChanges: builder.mutation<
+      ApproveAgentLibraryChangesResponse,
+      ApproveAgentLibraryChangesRequest
+    >({
+      query: (data) => ({ functionName: 'approveAgentLibraryChanges', data }),
+    }),
+
+    startAgentTurn: builder.mutation<
+      StartAgentTurnResponse,
+      StartAgentTurnRequest
+    >({
       query: (data) => ({
         functionName: 'startAgentTurn',
         data,
@@ -250,7 +402,10 @@ export const agentThreadApi = baseApi.injectEndpoints({
       keepUnusedDataFor: 600,
     }),
 
-    cancelAgentTurn: builder.mutation<CancelAgentTurnResponse, CancelAgentTurnRequest>({
+    cancelAgentTurn: builder.mutation<
+      CancelAgentTurnResponse,
+      CancelAgentTurnRequest
+    >({
       query: (data) => ({
         functionName: 'cancelAgentTurn',
         data,
@@ -266,6 +421,10 @@ export const {
   useListDirectoryAgentThreadsQuery,
   useGetAgentTurnQuery,
   useStartAgentTurnMutation,
+  useGetAgentLibraryProposalQuery,
+  useGetAgentGenerationStatusQuery,
+  usePrepareAgentDeleteMutation,
+  useApproveAgentLibraryChangesMutation,
   useCancelAgentTurnMutation,
   useListSuggestedAgentPromptsQuery,
 } = agentThreadApi;

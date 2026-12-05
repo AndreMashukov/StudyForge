@@ -1,7 +1,9 @@
 import type { ArtifactKind } from '@shared-types';
 import { FieldValue, Timestamp, type DocumentReference } from 'firebase-admin/firestore';
+import { logger } from 'firebase-functions/v2';
 import { computeExpiresAt } from '@study-forge/backend-core/lib/firestore-ttl';
 import { FirestorePaths } from '@study-forge/backend-core/lib/firestore-paths';
+import { stageUsageReservationRefund } from '@study-forge/backend-core/services/usage-limits-service';
 import {
   getJobStaleReferenceTime,
   isStaleByAge,
@@ -58,6 +60,7 @@ export interface GenerationJob {
   recordId: string;
   payloadStoragePath: string;
   attempts: number;
+  externalSubmission?: boolean;
   /** Present when kind is artifactAgent — selects the pending record collection. */
   artifactKind?: ArtifactKind;
   /** Credit reservation created before the job was enqueued. */
@@ -184,6 +187,7 @@ export function parseGenerationJob(id: string, data: unknown): GenerationJob | n
     recordId: data.recordId,
     payloadStoragePath: data.payloadStoragePath,
     attempts: data.attempts,
+    ...(data.externalSubmission === true ? { externalSubmission: true } : {}),
     ...(artifactKind ? { artifactKind } : {}),
     ...(usageReservationId ? { usageReservationId } : {}),
     ...(dailySlideDeckReservationId ? { dailySlideDeckReservationId } : {}),
@@ -208,6 +212,24 @@ export interface CreateGenerationJobParams {
   artifactKind?: ArtifactKind;
   usageReservationId?: string;
   dailySlideDeckReservationId?: string;
+}
+
+export function buildQueuedJob(params: CreateGenerationJobParams): GenerationJob {
+  return {
+    id: params.jobId,
+    kind: params.kind,
+    status: 'queued',
+    userId: params.userId,
+    directoryId: params.directoryId,
+    recordId: params.recordId,
+    payloadStoragePath: params.payloadStoragePath,
+    attempts: 0,
+    ...(params.artifactKind ? { artifactKind: params.artifactKind } : {}),
+    ...(params.usageReservationId ? { usageReservationId: params.usageReservationId } : {}),
+    ...(params.dailySlideDeckReservationId
+      ? { dailySlideDeckReservationId: params.dailySlideDeckReservationId }
+      : {}),
+  };
 }
 
 export type ClaimJobForProcessingResult =
@@ -267,21 +289,7 @@ export class GenerationJobsService {
    * sweep so a late fail cannot race past an actively created job.
    */
   static async createJob(params: CreateGenerationJobParams): Promise<GenerationJob> {
-    const job: GenerationJob = {
-      id: params.jobId,
-      kind: params.kind,
-      status: 'queued',
-      userId: params.userId,
-      directoryId: params.directoryId,
-      recordId: params.recordId,
-      payloadStoragePath: params.payloadStoragePath,
-      attempts: 0,
-      ...(params.artifactKind ? { artifactKind: params.artifactKind } : {}),
-      ...(params.usageReservationId ? { usageReservationId: params.usageReservationId } : {}),
-      ...(params.dailySlideDeckReservationId
-        ? { dailySlideDeckReservationId: params.dailySlideDeckReservationId }
-        : {}),
-    };
+    const job = buildQueuedJob(params);
 
     const jobRef = FirestorePaths.generationJob(params.userId, params.jobId);
     const recordRef = recordRefForGenerationJob(
@@ -495,7 +503,7 @@ export class GenerationJobsService {
     nowMs: number = Date.now()
   ): Promise<GenerationJob | null> {
     const ref = FirestorePaths.generationJob(userId, jobId);
-    return ref.firestore.runTransaction(async (transaction) => {
+    const result = await ref.firestore.runTransaction(async (transaction) => {
       const snap = await transaction.get(ref);
       if (!snap.exists) {
         return null;
@@ -513,6 +521,10 @@ export class GenerationJobsService {
         return null;
       }
 
+      const finalizeRefund = job.externalSubmission && job.usageReservationId
+        ? await stageUsageReservationRefund(transaction, userId, job.usageReservationId)
+        : undefined;
+
       const terminalAt = new Date(nowMs);
       transaction.update(ref, {
         status: 'failed',
@@ -522,8 +534,17 @@ export class GenerationJobsService {
         expiresAt: computeExpiresAt(terminalAt, 'generationJob'),
       });
 
-      return job;
+      return { job, finalizeRefund };
     });
+    await result?.finalizeRefund?.().catch((error) => {
+      logger.error('Could not record usage refund bookkeeping for stale generation job', {
+        userId,
+        jobId,
+        reservationId: result.job.usageReservationId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    });
+    return result?.job ?? null;
   }
 
   static async markRetryableFailure(userId: string, jobId: string, error: string): Promise<void> {

@@ -5,6 +5,7 @@ import {
 } from '@shared-types';
 import { FirestorePaths } from '@study-forge/backend-core/lib/firestore-paths';
 import { runPromptDocumentGeneration } from '@study-forge/backend-documents/direct-document-generation';
+import { readGenerationUpload } from '../mcp-generation-uploads';
 import { GenerationJob } from '../generation-jobs';
 import { GenerationJobPayloadStorage } from '../generation-job-payload-storage';
 
@@ -31,7 +32,8 @@ export class DocumentFromPromptGenerationProcessor {
     }
 
     const data = await GenerationJobPayloadStorage.readJson<
-      GenerateFromPromptRequest & IDocumentAgentJobPayload
+      GenerateFromPromptRequest &
+        IDocumentAgentJobPayload & { attachmentUploadIds?: string[] }
     >(job.payloadStoragePath);
 
     const payload: IDocumentAgentJobPayload =
@@ -54,6 +56,24 @@ export class DocumentFromPromptGenerationProcessor {
       documentId: job.recordId,
       promptLength: payload.prompt?.trim().length ?? 0,
     });
+
+    if (data.attachmentUploadIds) {
+      payload.files = await Promise.all(
+        data.attachmentUploadIds.map(async (id) => {
+          const { buffer, contentType, filename } = await readGenerationUpload(
+            job.userId,
+            job.id,
+            id,
+          );
+          return {
+            filename,
+            content: buffer.toString('utf8'),
+            size: buffer.length,
+            type: contentType,
+          };
+        }),
+      );
+    }
 
     await runPromptDocumentGeneration(job, payload);
 

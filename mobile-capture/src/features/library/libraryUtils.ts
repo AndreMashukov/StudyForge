@@ -16,6 +16,16 @@ export function flattenTree(nodes: DirectoryTreeNode[]): Directory[] {
   return nodes.flatMap((node) => [node.directory, ...flattenTree(node.children)]);
 }
 
+export function directoryContentsLabel({
+  childCount,
+  documentCount,
+}: Pick<Directory, 'childCount' | 'documentCount'>): string {
+  const documents = `${documentCount} ${documentCount === 1 ? 'document' : 'documents'}`;
+  if (!childCount) return documents;
+  const directories = `${childCount} ${childCount === 1 ? 'directory' : 'directories'}`;
+  return `${directories} · ${documents}`;
+}
+
 export function resolveDirectoryId(directories: Directory[], id: string | null): string | null {
   return id && directories.some((directory) => directory.id === id) ? id : null;
 }

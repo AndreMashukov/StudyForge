@@ -16,7 +16,7 @@ import {
   type IUserUsageSummary,
   type UsageLimitEventType,
 } from '@shared-types';
-import { FieldValue, getFirestore } from 'firebase-admin/firestore';
+import { FieldValue, getFirestore, type Transaction } from 'firebase-admin/firestore';
 import * as functions from 'firebase-functions';
 import {
   buildPayAsYouGoSummary,
@@ -513,6 +513,7 @@ export async function reserveUsageCredits(params: {
   maxCredits?: number;
   /** Make this action free; feature gates still apply. */
   waiver?: IUsageWaiver;
+  onReserve?: (transaction: Transaction, reservationId: string) => Promise<void>;
 }): Promise<IUsageReservation> {
   const generationKind = resolveUsageGenerationKind(params.generationKind);
   const context = await resolveUserUsageContext(params.userId);
@@ -606,6 +607,7 @@ export async function reserveUsageCredits(params: {
       }
 
       const now = new Date().toISOString();
+      await params.onReserve?.(transaction, reservationId);
       transaction.set(
         periodRef,
         {
@@ -848,126 +850,133 @@ export async function refundUsageReservation(
   userId: string,
   reservationId: string,
 ): Promise<void> {
+  const finalizeRefund = await getFirestore().runTransaction((transaction) =>
+    stageUsageReservationRefund(transaction, userId, reservationId),
+  );
+  await finalizeRefund?.();
+}
+
+// Return the bookkeeping to run after the caller's transaction commits.
+export async function stageUsageReservationRefund(
+  transaction: Transaction,
+  userId: string,
+  reservationId: string,
+): Promise<(() => Promise<void>) | undefined> {
   const reservationRef = usageReservationRef(userId, reservationId);
-
-  const settled = await getFirestore().runTransaction(async (transaction) => {
-    const reservationSnapshot = await transaction.get(reservationRef);
-    if (!reservationSnapshot.exists) {
-      throw new UsageLimitError(
-        'Usage reservation not found.',
-        'RESERVATION_NOT_FOUND',
-      );
-    }
-
-    const reservationData = reservationSnapshot.data() ?? {};
-    const status = reservationData.status;
-    if (status === 'refunded' || status === 'committed') {
-      return null;
-    }
-
-    if (status !== 'pending') {
-      throw new UsageLimitError(
-        'Usage reservation is invalid.',
-        'RESERVATION_NOT_FOUND',
-      );
-    }
-
-    const credits =
-      typeof reservationData.credits === 'number' ? reservationData.credits : 0;
-    const includedCredits =
-      typeof reservationData.includedCredits === 'number'
-        ? reservationData.includedCredits
-        : credits;
-    const overageCredits =
-      typeof reservationData.overageCredits === 'number'
-        ? reservationData.overageCredits
-        : 0;
-    const overageAmountCents =
-      typeof reservationData.overageAmountCents === 'number'
-        ? reservationData.overageAmountCents
-        : 0;
-    const periodKey =
-      typeof reservationData.periodKey === 'string'
-        ? reservationData.periodKey
-        : buildUsagePeriodKey();
-    const periodRef = usagePeriodRef(userId, periodKey);
-    const periodSnapshot = await transaction.get(periodRef);
-    const periodData = periodSnapshot.data() ?? {};
-    const numbers = readPeriodNumbers(periodData);
-
-    transaction.set(
-      periodRef,
-      {
-        reservedCredits: Math.max(0, numbers.reservedCredits - includedCredits),
-        refundedCredits: numbers.refundedCredits + includedCredits,
-        reservedOverageCredits: Math.max(
-          0,
-          numbers.reservedOverageCredits - overageCredits,
-        ),
-        reservedOverageAmountCents: Math.max(
-          0,
-          numbers.reservedOverageAmountCents - overageAmountCents,
-        ),
-        updatedAt: new Date().toISOString(),
-      },
-      { merge: true },
+  const reservationSnapshot = await transaction.get(reservationRef);
+  if (!reservationSnapshot.exists) {
+    throw new UsageLimitError(
+      'Usage reservation not found.',
+      'RESERVATION_NOT_FOUND',
     );
+  }
 
-    transaction.set(
-      reservationRef,
-      {
-        status: 'refunded',
-        settledAt: new Date().toISOString(),
-      },
-      { merge: true },
-    );
-
-    return {
-      userGroupId:
-        typeof reservationData.userGroupId === 'string'
-          ? reservationData.userGroupId
-          : '',
-      usageLimitsSetupId:
-        typeof reservationData.usageLimitsSetupId === 'string'
-          ? reservationData.usageLimitsSetupId
-          : '',
-      llmSetupId:
-        typeof reservationData.llmSetupId === 'string'
-          ? reservationData.llmSetupId
-          : undefined,
-      // Kept as stored: reservations made before a kind was retired still settle.
-      generationKind:
-        typeof reservationData.generationKind === 'string'
-          ? reservationData.generationKind
-          : '',
-      credits,
-      includedCredits,
-      overageCredits,
-      overageAmountCents,
-      periodKey,
-    };
-  });
-
-  if (!settled) {
+  const reservationData = reservationSnapshot.data() ?? {};
+  const status = reservationData.status;
+  if (status === 'refunded' || status === 'committed') {
     return;
   }
 
-  await appendUsageEvent({
-    userId,
-    type: settled.overageCredits > 0 ? 'overage_refund' : 'refund',
-    userGroupId: settled.userGroupId,
-    usageLimitsSetupId: settled.usageLimitsSetupId,
-    llmSetupId: settled.llmSetupId,
-    generationKind: settled.generationKind,
-    credits: settled.credits,
-    includedCredits: settled.includedCredits,
-    overageCredits: settled.overageCredits,
-    overageAmountCents: settled.overageAmountCents,
-    periodKey: settled.periodKey,
-    reservationId,
-  });
+  if (status !== 'pending') {
+    throw new UsageLimitError(
+      'Usage reservation is invalid.',
+      'RESERVATION_NOT_FOUND',
+    );
+  }
 
-  await syncUsageSummaryDocument(userId);
+  const credits =
+    typeof reservationData.credits === 'number' ? reservationData.credits : 0;
+  const includedCredits =
+    typeof reservationData.includedCredits === 'number'
+      ? reservationData.includedCredits
+      : credits;
+  const overageCredits =
+    typeof reservationData.overageCredits === 'number'
+      ? reservationData.overageCredits
+      : 0;
+  const overageAmountCents =
+    typeof reservationData.overageAmountCents === 'number'
+      ? reservationData.overageAmountCents
+      : 0;
+  const periodKey =
+    typeof reservationData.periodKey === 'string'
+      ? reservationData.periodKey
+      : buildUsagePeriodKey();
+  const periodRef = usagePeriodRef(userId, periodKey);
+  const periodSnapshot = await transaction.get(periodRef);
+  const periodData = periodSnapshot.data() ?? {};
+  const numbers = readPeriodNumbers(periodData);
+
+  transaction.set(
+    periodRef,
+    {
+      reservedCredits: Math.max(0, numbers.reservedCredits - includedCredits),
+      refundedCredits: numbers.refundedCredits + includedCredits,
+      reservedOverageCredits: Math.max(
+        0,
+        numbers.reservedOverageCredits - overageCredits,
+      ),
+      reservedOverageAmountCents: Math.max(
+        0,
+        numbers.reservedOverageAmountCents - overageAmountCents,
+      ),
+      updatedAt: new Date().toISOString(),
+    },
+    { merge: true },
+  );
+
+  transaction.set(
+    reservationRef,
+    {
+      status: 'refunded',
+      settledAt: new Date().toISOString(),
+    },
+    { merge: true },
+  );
+
+  const settled = {
+    userGroupId:
+      typeof reservationData.userGroupId === 'string'
+        ? reservationData.userGroupId
+        : '',
+    usageLimitsSetupId:
+      typeof reservationData.usageLimitsSetupId === 'string'
+        ? reservationData.usageLimitsSetupId
+        : '',
+    llmSetupId:
+      typeof reservationData.llmSetupId === 'string'
+        ? reservationData.llmSetupId
+        : undefined,
+    // Kept as stored: reservations made before a kind was retired still settle.
+    generationKind:
+      typeof reservationData.generationKind === 'string'
+        ? reservationData.generationKind
+        : '',
+    credits,
+    includedCredits,
+    overageCredits,
+    overageAmountCents,
+    periodKey,
+  };
+
+  return async () => {
+    await appendUsageEvent({
+      userId,
+      type: settled.overageCredits > 0 ? 'overage_refund' : 'refund',
+      userGroupId: settled.userGroupId,
+      usageLimitsSetupId: settled.usageLimitsSetupId,
+      llmSetupId: settled.llmSetupId,
+      generationKind: settled.generationKind,
+      credits: settled.credits,
+      includedCredits: settled.includedCredits,
+      overageCredits: settled.overageCredits,
+      overageAmountCents: settled.overageAmountCents,
+      periodKey: settled.periodKey,
+      reservationId,
+    });
+
+    await syncUsageSummaryDocument(userId);
+  };
 }
 
 export async function settleUsageReservationToCredits(

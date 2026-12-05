@@ -7,7 +7,11 @@ import {
   type IUsageLimitsSetup,
   type IUsageStorageSummary,
 } from '@shared-types';
-import { FieldValue, getFirestore } from 'firebase-admin/firestore';
+import {
+  FieldValue,
+  getFirestore,
+  type Transaction,
+} from 'firebase-admin/firestore';
 import { UsageLimitError } from './usage-limit-error';
 import {
   evaluateDailySlideDeckQuotaDecision,
@@ -238,6 +242,16 @@ export async function adjustUserStorageUsage(params: {
 export async function reserveDailySlideDeckSlot(
   context: IUserUsageLimitsContext,
 ): Promise<IDailySlideDeckReservation> {
+  return getFirestore().runTransaction(async (transaction) => {
+    const stage = await prepareDailySlideDeckReservation(context, transaction);
+    return stage();
+  });
+}
+
+export async function prepareDailySlideDeckReservation(
+  context: IUserUsageLimitsContext,
+  transaction: Transaction,
+): Promise<() => IDailySlideDeckReservation> {
   const dayKey = buildUsageDayKey();
   const reservationId = getFirestore().collection(USERS_COLLECTION).doc().id;
   const reservationRef = dailySlideDeckReservationRef(
@@ -246,57 +260,53 @@ export async function reserveDailySlideDeckSlot(
   );
   const dayRef = dailyUsageRef(context.userId, dayKey);
 
-  const reservation = await getFirestore().runTransaction(
-    async (transaction) => {
-      const daySnapshot = await transaction.get(dayRef);
-      const state = readDailySlideDeckState(daySnapshot.data() ?? {});
-      const decision = evaluateDailySlideDeckQuotaDecision({
-        limit: context.setup.dailySlideDeckLimit,
+  const daySnapshot = await transaction.get(dayRef);
+  const state = readDailySlideDeckState(daySnapshot.data() ?? {});
+  const decision = evaluateDailySlideDeckQuotaDecision({
+    limit: context.setup.dailySlideDeckLimit,
+    dayKey,
+    state,
+  });
+
+  if (decision.allowed === false) {
+    throw new UsageLimitError(decision.message, decision.code, {
+      resetAt: decision.resetAt,
+      dailySlideDecksUsed: decision.used,
+      dailySlideDeckLimit: decision.limit,
+      dailySlideDecksRemaining: decision.remaining,
+    });
+  }
+
+  return () => {
+    const now = new Date().toISOString();
+    transaction.set(
+      dayRef,
+      {
         dayKey,
-        state,
-      });
+        reservedSlideDecks: state.reservedSlideDecks + 1,
+        completedSlideDecks: state.completedSlideDecks,
+        refundedSlideDecks: state.refundedSlideDecks,
+        updatedAt: now,
+      },
+      { merge: true },
+    );
 
-      if (decision.allowed === false) {
-        throw new UsageLimitError(decision.message, decision.code, {
-          resetAt: decision.resetAt,
-          dailySlideDecksUsed: decision.used,
-          dailySlideDeckLimit: decision.limit,
-          dailySlideDecksRemaining: decision.remaining,
-        });
-      }
+    transaction.set(reservationRef, {
+      id: reservationId,
+      userId: context.userId,
+      dayKey,
+      status: 'pending',
+      createdAt: now,
+    });
 
-      const now = new Date().toISOString();
-      transaction.set(
-        dayRef,
-        {
-          dayKey,
-          reservedSlideDecks: state.reservedSlideDecks + 1,
-          completedSlideDecks: state.completedSlideDecks,
-          refundedSlideDecks: state.refundedSlideDecks,
-          updatedAt: now,
-        },
-        { merge: true },
-      );
-
-      transaction.set(reservationRef, {
-        id: reservationId,
-        userId: context.userId,
-        dayKey,
-        status: 'pending',
-        createdAt: now,
-      });
-
-      return {
-        id: reservationId,
-        userId: context.userId,
-        dayKey,
-        status: 'pending' as const,
-        createdAt: now,
-      };
-    },
-  );
-
-  return reservation;
+    return {
+      id: reservationId,
+      userId: context.userId,
+      dayKey,
+      status: 'pending',
+      createdAt: now,
+    };
+  };
 }
 
 async function settleDailySlideDeckReservation(params: {

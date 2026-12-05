@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
-import { ScrollView } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
+import { MaterialIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useIsFocused } from '@react-navigation/native';
 import {
@@ -8,6 +9,7 @@ import {
   Screen,
   ScreenHeader,
   Text,
+  mobileUiColors,
 } from '@studyforge/mobile-ui';
 import { useAuthUser } from '../auth/hooks/useAuthUser';
 import { useDirectoryTreeQuery } from '../directories/api/directoryQueries';
@@ -18,14 +20,11 @@ import { BackOrMenuButton } from '../shell/HeaderButtons';
 import { useShellStore } from '../shell/shellStore';
 import { ItemRow, OfflineBanner, SectionLabel } from '../shell/ui';
 import { directoryRowIcon } from './directoryAppearance';
-import { flattenTree } from './libraryUtils';
+import { directoryContentsLabel, flattenTree } from './libraryUtils';
 import { useLiveDirectoryTree } from './libraryData';
-import {
-  itemIcon,
-  itemKindLabel,
-  type ILibraryItemRef,
-} from './itemNavigation';
+import { itemIcon, itemKindLabel } from './itemNavigation';
 import { isAgentReferencedItemType } from './libraryTypes';
+import { getRecentItemSourceColors } from './sourceColors';
 import { compareFolderOrder } from '@shared-types';
 
 export function LibraryRootScreen() {
@@ -47,16 +46,9 @@ export function LibraryRootScreen() {
     () =>
       focused
         ? getRecentlyOpened()
-            .flatMap((item): ILibraryItemRef[] =>
+            .flatMap((item) =>
               isAgentReferencedItemType(item.itemType)
-                ? [
-                    {
-                      itemType: item.itemType,
-                      id: item.id,
-                      title: item.title,
-                      directoryId: item.directoryId,
-                    },
-                  ]
+                ? [{ ...item, itemType: item.itemType }]
                 : [],
             )
             .slice(0, 5)
@@ -86,9 +78,24 @@ export function LibraryRootScreen() {
           }
         />
         <ScrollView contentContainerStyle={{ paddingBottom: 24 }}>
-          <Heading level={1} className="mb-2">
-            Library
-          </Heading>
+          <View className="mb-2 flex-row items-center justify-between gap-3">
+            <Heading level={1} className="min-w-0 flex-1">
+              Library
+            </Heading>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="New directory"
+              className="min-h-11 flex-row items-center gap-1.5 active:opacity-60"
+              onPress={() => openNewDirectory(null)}
+            >
+              <MaterialIcons
+                name="add"
+                size={18}
+                color={mobileUiColors.foreground}
+              />
+              <Text variant="caption">New directory</Text>
+            </Pressable>
+          </View>
           {treeQuery.error ? (
             <Text tone="destructive">
               {getCallableErrorMessage(treeQuery.error)}
@@ -99,7 +106,7 @@ export function LibraryRootScreen() {
               key={directory.id}
               {...directoryRowIcon(directory)}
               title={directory.name}
-              subtitle={`${directory.childCount} directories · ${directory.documentCount} documents`}
+              subtitle={directoryContentsLabel(directory)}
               onPress={() =>
                 router.push({
                   pathname: '/dir/[id]',
@@ -108,12 +115,6 @@ export function LibraryRootScreen() {
               }
             />
           ))}
-          <ItemRow
-            icon="create-new-folder"
-            title="New directory"
-            trailingIcon={null}
-            onPress={() => openNewDirectory(null)}
-          />
           {recent.length ? (
             <>
               <SectionLabel>Recently opened</SectionLabel>
@@ -121,6 +122,11 @@ export function LibraryRootScreen() {
                 <ItemRow
                   key={`${item.itemType}:${item.id}`}
                   icon={itemIcon(item.itemType)}
+                  accentColors={getRecentItemSourceColors(
+                    item.itemType,
+                    item.id,
+                    item.accentColors,
+                  )}
                   title={item.title}
                   subtitle={itemKindLabel(item.itemType)}
                   onPress={() => openLibraryItem(router, item)}

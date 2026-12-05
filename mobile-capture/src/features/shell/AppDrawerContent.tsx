@@ -14,41 +14,38 @@ import {
 } from '../directories/api/directoryQueries';
 import { useAgentThreads } from '../assistant/useAgentChat';
 import { getRecentlyOpened } from '../../lib/storage/recentlyOpened';
-import { directoryAppearance } from '../library/directoryAppearance';
-import { itemHref, itemIcon } from '../library/itemNavigation';
+import { directoryRowIcon } from '../library/directoryAppearance';
+import { itemHref, itemIcon, itemKindLabel } from '../library/itemNavigation';
 import { isAgentReferencedItemType } from '../library/libraryTypes';
+import { directoryContentsLabel } from '../library/libraryUtils';
+import { getRecentItemSourceColors } from '../library/sourceColors';
 import { useShellStore } from './shellStore';
+import { ItemRow } from './ui';
 import { compareFolderOrder } from '@shared-types';
 
 type IconName = keyof typeof MaterialIcons.glyphMap;
 
 function DrawerItem({
   icon,
-  iconColor,
   label,
   onPress,
-  depth = 0,
   trailing,
 }: {
   icon: IconName;
-  /** A directory's color; muted when unset. */
-  iconColor?: string;
   label: string;
   onPress: () => void;
-  depth?: number;
   trailing?: string;
 }) {
   return (
     <Pressable
       accessibilityRole="button"
       onPress={onPress}
-      style={{ paddingLeft: 10 + depth * 18 }}
-      className="min-h-11 flex-row items-center gap-2.5 rounded-xl pr-2.5 active:bg-card"
+      className="min-h-11 flex-row items-center gap-2.5 rounded-xl px-2.5 active:bg-card"
     >
       <MaterialIcons
         name={icon}
         size={20}
-        color={iconColor ?? mobileUiColors.mutedForeground}
+        color={mobileUiColors.mutedForeground}
       />
       <Text numberOfLines={1} className="flex-1">
         {label}
@@ -138,7 +135,7 @@ export function AppDrawerContent({ navigation }: DrawerContentComponentProps) {
         <View key={directory.id}>
           <View
             className="flex-row items-center"
-            style={{ paddingLeft: depth * 18 }}
+            style={{ paddingLeft: Math.min(depth, 5) * 12 }}
           >
             <Pressable
               accessibilityRole="button"
@@ -155,11 +152,12 @@ export function AppDrawerContent({ navigation }: DrawerContentComponentProps) {
                 />
               ) : null}
             </Pressable>
-            <View className="flex-1">
-              <DrawerItem
-                icon={directoryAppearance(directory).icon}
-                iconColor={directoryAppearance(directory).color}
-                label={directory.name}
+            <View className="min-w-0 flex-1">
+              <ItemRow
+                {...directoryRowIcon(directory)}
+                title={directory.name}
+                subtitle={directoryContentsLabel(directory)}
+                trailingIcon={null}
                 onPress={() =>
                   go({ pathname: '/dir/[id]', params: { id: directory.id } })
                 }
@@ -229,12 +227,19 @@ export function AppDrawerContent({ navigation }: DrawerContentComponentProps) {
           };
           const href = itemHref(ref);
           return href ? (
-            <DrawerItem
-              key={`${item.itemType}:${item.id}`}
-              icon={itemIcon(item.itemType)}
-              label={item.title}
-              onPress={() => go(href)}
-            />
+            <View key={`${item.itemType}:${item.id}`} className="px-2.5">
+              <ItemRow
+                icon={itemIcon(item.itemType)}
+                accentColors={getRecentItemSourceColors(
+                  item.itemType,
+                  item.id,
+                  item.accentColors,
+                )}
+                title={item.title}
+                subtitle={itemKindLabel(item.itemType)}
+                onPress={() => go(href)}
+              />
+            </View>
           ) : null;
         })}
         {(threadsQuery.data ?? []).map((thread) => (

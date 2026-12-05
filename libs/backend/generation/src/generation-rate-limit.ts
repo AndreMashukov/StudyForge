@@ -1,4 +1,5 @@
 import { HttpsError } from 'firebase-functions/v2/https';
+import type { Transaction } from 'firebase-admin/firestore';
 import { GenerationKind } from '@shared-types';
 import {
   enforceGenerationRateLimit,
@@ -67,7 +68,8 @@ export async function enforceJobGenerationRateLimit(
 export async function enforceExternalDualGenerationRateLimit(
   userId: string,
   apiKeyLimiterKey: string,
-  generationKind: GenerationKind | string
+  generationKind: GenerationKind | string,
+  transaction?: Transaction,
 ): Promise<void> {
   const resolvedKind = resolveGenerationKind(generationKind);
 
@@ -75,7 +77,7 @@ export async function enforceExternalDualGenerationRateLimit(
     userId,
     limiterKeys: [getExternalUserLimiterKey(userId), apiKeyLimiterKey],
     generationKind: resolvedKind,
-  });
+  }, transaction);
 }
 
 /** @deprecated Use enforceExternalDualGenerationRateLimit */

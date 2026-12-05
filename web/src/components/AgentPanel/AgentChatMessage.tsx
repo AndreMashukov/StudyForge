@@ -1,3 +1,7 @@
+import { useAuth } from '../../contexts/AuthContext';
+import { useGetAgentGenerationStatusQuery } from '../../store/api/AgentThread/AgentThreadApi';
+import { skipToken } from '@reduxjs/toolkit/query';
+import { agentReferencedItemTypeSchema } from '@shared-types';
 import React from 'react';
 import type { AgentProposedDelete } from '@shared-types';
 import { normalizeAgentReplyMarkdown } from '@shared-types';
@@ -5,10 +9,38 @@ import { MarkdownRenderer } from '../MarkdownRenderer';
 import { Spinner } from '../ui/Spinner';
 import { cn } from '../../lib/utils';
 import { stripAgentThinkingContent } from '../../utils/stripAgentThinkingContent';
+import { AgentLibraryProposalCard } from './AgentLibraryProposalCard';
 import { AgentDeleteProposalCard } from './AgentDeleteProposalCard';
 import type { IAgentChatMessage } from './IAgentPanel';
 import { useSmoothedText } from './hooks/useSmoothedText';
 import { AgentPromptChip } from './AgentPromptChip';
+
+interface IGenerationStatusProps {
+  itemType: string;
+  id: string;
+}
+
+function GenerationStatus({ itemType, id }: IGenerationStatusProps) {
+  const { user } = useAuth();
+  const kind = agentReferencedItemTypeSchema.safeParse(
+    itemType === 'flashcardSet' ? 'flashcard' : itemType,
+  );
+  const { data } = useGetAgentGenerationStatusQuery(
+    user && kind.success && kind.data !== 'directory'
+      ? { userId: user.uid, itemType: kind.data, id }
+      : skipToken,
+  );
+  if (!data) return null;
+  return (
+    <p
+      className="mt-2 text-xs text-muted-foreground"
+      role="status"
+      title={data.error}
+    >
+      {data.title || 'Item'} · {data.status}
+    </p>
+  );
+}
 
 const TURN_STATUS_LABELS: Record<string, string> = {
   cancelled: 'Stopped',
@@ -31,6 +63,7 @@ function liveStatusText(entry: IAgentChatMessage['entry']): string {
 }
 
 export const AgentChatMessage: React.FC<IAgentChatMessage> = ({
+  threadId,
   entry,
   proposedDeletes,
   onDeleteConfirmed,
@@ -120,6 +153,17 @@ export const AgentChatMessage: React.FC<IAgentChatMessage> = ({
           <p className="mt-2 text-xs text-muted-foreground">{statusLabel}</p>
         ) : null}
 
+        {entry.executedActions
+          .filter(
+            (action) => action.jobId && action.entityId && action.entityType,
+          )
+          .map((action) => (
+            <GenerationStatus
+              key={action.entityId}
+              itemType={action.entityType ?? ''}
+              id={action.entityId ?? ''}
+            />
+          ))}
         {entry.executedActions.length > 0 ? (
           <div className="mt-3 flex flex-wrap gap-2">
             {entry.executedActions.map((action, index) => (
@@ -133,15 +177,26 @@ export const AgentChatMessage: React.FC<IAgentChatMessage> = ({
           </div>
         ) : null}
 
+        {!isLive && entry.libraryProposal ? (
+          <AgentLibraryProposalCard request={entry.libraryProposal} />
+        ) : null}
+
         {!isLive && proposedDeletes.length > 0 ? (
           <div className="mt-3 space-y-2">
-            {proposedDeletes.map((proposal: AgentProposedDelete) => (
-              <AgentDeleteProposalCard
-                key={`${proposal.targetType}-${proposal.targetId}`}
-                proposal={proposal}
-                onConfirmed={() => onDeleteConfirmed(proposal)}
-              />
-            ))}
+            {proposedDeletes
+              .filter(
+                (proposal) =>
+                  !entry.libraryProposal || proposal.targetType === 'rule',
+              )
+              .map((proposal: AgentProposedDelete) => (
+                <AgentDeleteProposalCard
+                  key={`${proposal.targetType}-${proposal.targetId}`}
+                  threadId={threadId}
+                  messageId={entry.id}
+                  proposal={proposal}
+                  onConfirmed={() => onDeleteConfirmed(proposal)}
+                />
+              ))}
           </div>
         ) : null}
       </div>

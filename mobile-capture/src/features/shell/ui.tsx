@@ -9,7 +9,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { MaterialIcons } from '@expo/vector-icons';
+import { MaterialCommunityIcons, MaterialIcons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Heading, Text, cn, mobileUiColors } from '@studyforge/mobile-ui';
 import type { IAgentPromptMenuItem } from '@shared-types';
@@ -22,57 +22,147 @@ import {
 
 type IconName = keyof typeof MaterialIcons.glyphMap;
 
-export interface IItemRow {
+const ITEM_ICON_SIZE = 34;
+
+const ITEM_OUTLINE_ICONS: Partial<
+  Record<IconName, keyof typeof MaterialCommunityIcons.glyphMap>
+> = {
+  folder: 'folder-outline',
+  'folder-open': 'folder-open-outline',
+  description: 'file-document-outline',
+  quiz: 'format-list-checks',
+  style: 'cards-outline',
+  slideshow: 'presentation',
+  schema: 'sitemap-outline',
+  'format-list-numbered': 'format-list-numbered',
+  'compare-arrows': 'swap-horizontal',
+  'chat-bubble-outline': 'chat-outline',
+  'library-books': 'bookshelf',
+  work: 'briefcase-outline',
+  'track-changes': 'target',
+  bolt: 'lightning-bolt-outline',
+  'rocket-launch': 'rocket-launch-outline',
+  'menu-book': 'book-open-outline',
+  school: 'school-outline',
+  layers: 'layers-outline',
+  'local-fire-department': 'fire',
+  favorite: 'heart-outline',
+  verified: 'check-decagram-outline',
+  'wb-sunny': 'white-balance-sunny',
+  'check-circle': 'check-circle-outline',
+  'grid-view': 'view-grid-outline',
+};
+
+interface IItemIconTile {
   icon: IconName;
-  /** Icon color (a directory's color); muted when unset. */
+  /** Icon color (a directory's color); the foreground when unset. */
   iconColor?: string;
-  /** Icon tile background; the card fill when unset. */
+  /** Icon tile background, e.g. a tinted directory color. */
   iconTint?: string;
+  accentColors?: readonly string[];
+}
+
+export interface IItemRow extends IItemIconTile {
   title: string;
   subtitle?: string;
   badge?: string;
   onPress?: () => void;
   trailingIcon?: IconName | null;
   accessibilityHint?: string;
+  selected?: boolean;
 }
 
-/** List row from the spec: icon tile, title, one-line subtitle, chevron or status badge. */
+export function ItemIconTile({
+  icon,
+  iconColor,
+  iconTint,
+  accentColors,
+}: IItemIconTile) {
+  const outlineIcon = ITEM_OUTLINE_ICONS[icon];
+  const color = iconColor ?? mobileUiColors.foreground;
+  const iconStyle = accentColors?.length ? { marginBottom: 4 } : undefined;
+  return (
+    <View
+      pointerEvents="none"
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      className="h-[52px] w-[52px] shrink-0 items-center justify-center rounded-[14px] bg-border"
+      style={iconTint ? { backgroundColor: iconTint } : undefined}
+    >
+      {outlineIcon ? (
+        <MaterialCommunityIcons
+          name={outlineIcon}
+          size={ITEM_ICON_SIZE}
+          color={color}
+          style={iconStyle}
+        />
+      ) : (
+        <MaterialIcons
+          name={icon}
+          size={ITEM_ICON_SIZE}
+          color={color}
+          style={iconStyle}
+        />
+      )}
+      {accentColors?.length ? (
+        <View className="absolute bottom-[5px] h-[3px] w-[18px] flex-row self-center overflow-hidden rounded-full">
+          {accentColors.map((accent, index) => (
+            <View
+              key={index}
+              className="flex-1"
+              style={{ backgroundColor: accent }}
+            />
+          ))}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+/** Shared library item row with space for a status badge or navigation affordance. */
 export function ItemRow({
   icon,
   iconColor,
   iconTint,
+  accentColors,
   title,
   subtitle,
   badge,
   onPress,
   trailingIcon = 'chevron-right',
   accessibilityHint,
+  selected,
 }: IItemRow) {
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={subtitle ? `${title}, ${subtitle}` : title}
       accessibilityHint={accessibilityHint}
+      accessibilityState={{ disabled: !onPress, selected }}
       onPress={onPress}
       disabled={!onPress}
-      className="min-h-14 flex-row items-center gap-3 py-2.5 active:opacity-60"
+      className="flex-row items-center gap-3 py-[11px] active:opacity-60"
     >
-      <View
-        className="h-9 w-9 items-center justify-center rounded-xl bg-card"
-        style={iconTint ? { backgroundColor: iconTint } : undefined}
-      >
-        <MaterialIcons
-          name={icon}
-          size={20}
-          color={iconColor ?? mobileUiColors.mutedForeground}
-        />
-      </View>
-      <View className="flex-1">
-        <Text numberOfLines={1} className="font-sans-medium">
+      <ItemIconTile
+        icon={icon}
+        iconColor={iconColor}
+        iconTint={iconTint}
+        accentColors={accentColors}
+      />
+      <View className="min-w-0 flex-1 gap-0.5">
+        <Text
+          numberOfLines={2}
+          className="font-sans-semibold text-[17px] leading-[22px]"
+        >
           {title}
         </Text>
         {subtitle ? (
-          <Text variant="caption" tone="muted" numberOfLines={1}>
+          <Text
+            variant="caption"
+            tone="muted"
+            numberOfLines={1}
+            className="leading-[18px]"
+          >
             {subtitle}
           </Text>
         ) : null}
@@ -83,10 +173,12 @@ export function ItemRow({
             {badge}
           </Text>
         </View>
+      ) : selected ? (
+        <MaterialIcons name="check" size={20} color={mobileUiColors.accent} />
       ) : trailingIcon ? (
         <MaterialIcons
           name={trailingIcon}
-          size={20}
+          size={18}
           color={mobileUiColors.placeholder}
         />
       ) : null}
@@ -277,6 +369,8 @@ export interface IComposer {
   onSend: (text: string, agentPrompt?: IAgentPromptMenuItem) => void;
   /** Typing "/" lists saved agent prompts (ADR 017). */
   agentPrompts?: boolean;
+  organizeLibrary?: boolean;
+  onOrganizeLibraryChange?: (enabled: boolean) => void;
   onCapture?: () => void;
   disabled?: boolean;
   /** A reply is in progress: the send button becomes Stop (when onStop is set). */
@@ -295,6 +389,8 @@ export function Composer({
   onStop,
   stopDisabled = false,
   agentPrompts = false,
+  organizeLibrary = false,
+  onOrganizeLibraryChange,
 }: IComposer) {
   const [text, setText] = useState('');
   const [picked, setPicked] = useState<IAgentPromptMenuItem | null>(null);
@@ -318,6 +414,23 @@ export function Composer({
   };
   return (
     <SafeAreaView edges={['bottom']} className="bg-background px-3 pb-2 pt-1.5">
+      {onOrganizeLibraryChange || organizeLibrary ? (
+        <Pressable
+          accessibilityRole="togglebutton"
+          accessibilityState={{
+            checked: organizeLibrary,
+            disabled: disabled || !onOrganizeLibraryChange,
+          }}
+          disabled={disabled || !onOrganizeLibraryChange}
+          onPress={() => onOrganizeLibraryChange?.(!organizeLibrary)}
+          className={cn(
+            'mb-2 self-start rounded-full border border-border px-3 py-2',
+            organizeLibrary && 'bg-muted',
+          )}
+        >
+          <Text variant="caption">Organize library</Text>
+        </Pressable>
+      ) : null}
       {promptMenu.open ? (
         <AgentPromptMenuView menu={promptMenu} onPick={handlePick} />
       ) : null}
@@ -350,7 +463,9 @@ export function Composer({
               ? OFFLINE_MESSAGE
               : picked
                 ? 'Add details (optional)'
-                : placeholder
+                : organizeLibrary
+                  ? 'Describe how to organize your library'
+                  : placeholder
           }
           placeholderTextColor={mobileUiColors.placeholder}
           editable={online && !disabled}

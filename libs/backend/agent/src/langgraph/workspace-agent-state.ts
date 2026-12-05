@@ -16,6 +16,9 @@ import type { AgentToolOutcome } from '../runner/agent-chat-fallback';
 export const WorkspaceAgentStateAnnotation = Annotation.Root({
   [WORKSPACE_AGENT_STATE_KEYS.studyForgeThreadId]: Annotation<string>(),
   [WORKSPACE_AGENT_STATE_KEYS.objective]: Annotation<string>(),
+  [WORKSPACE_AGENT_STATE_KEYS.requestedDocuments]: Annotation<
+    number | undefined
+  >(),
   [WORKSPACE_AGENT_STATE_KEYS.systemPrompt]: Annotation<string>(),
   [WORKSPACE_AGENT_STATE_KEYS.history]: Annotation<
     Array<{ role: 'user' | 'assistant'; content: string }>

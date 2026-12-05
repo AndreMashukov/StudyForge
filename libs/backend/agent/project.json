@@ -4,5 +4,12 @@
   "sourceRoot": "libs/backend/agent/src",
   "projectType": "library",
   "tags": ["type:lib", "scope:backend"],
-  "targets": {}
+  "targets": {
+    "test": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "vitest run --config vitest.backend.config.ts libs/backend/agent/src"
+      }
+    }
+  }
 }

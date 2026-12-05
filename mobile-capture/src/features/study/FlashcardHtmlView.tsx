@@ -26,6 +26,9 @@ export type FlashcardHtmlVariant = 'front' | 'back' | 'description';
 
 const MONOSPACE = Platform.select({ ios: 'Menlo', default: 'monospace' });
 const TABLE_CELL_WIDTH = 140;
+const EMOJI_ONLY =
+  /^(?:[\p{Extended_Pictographic}\p{Regional_Indicator}\p{Emoji_Modifier}\s]|\u200D|\uFE0F|[0-9#*]\uFE0F?\u20E3)+$/u;
+const SHORT_PROMPT_MAX_LENGTH = 24;
 
 /** `rgb(r, g, b)` token → `rgba(r, g, b, alpha)`. */
 function withAlpha(color: string, alpha: number): string {
@@ -34,8 +37,8 @@ function withAlpha(color: string, alpha: number): string {
 
 const baseTextStyles: Record<FlashcardHtmlVariant, TextStyle> = {
   front: {
-    fontSize: 22,
-    lineHeight: 30,
+    fontSize: 24,
+    lineHeight: 32,
     fontFamily: mobileUiFontFamily.semibold,
     textAlign: 'center',
     color: mobileUiColors.foreground,
@@ -56,15 +59,51 @@ const baseTextStyles: Record<FlashcardHtmlVariant, TextStyle> = {
   },
 };
 
+const shortFrontTextStyle: TextStyle = {
+  ...baseTextStyles.front,
+  fontSize: 34,
+  lineHeight: 44,
+};
+
+function getPromptText(blocks: IFlashcardHtmlBlock[]): string | null {
+  const lines: string[] = [];
+  for (const block of blocks) {
+    if (block.kind === 'text') {
+      lines.push(block.spans.map((span) => span.text).join(''));
+    } else if (block.kind === 'group') {
+      const text = getPromptText(block.children);
+      if (text === null) return null;
+      lines.push(text);
+    } else {
+      return null;
+    }
+  }
+  return lines.join('\n');
+}
+
+function isShortPrompt(blocks: IFlashcardHtmlBlock[]): boolean {
+  const lines = getPromptText(blocks)
+    ?.split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line && !EMOJI_ONLY.test(line));
+  return (
+    lines?.length === 1 &&
+    Array.from(lines[0]).length <= SHORT_PROMPT_MAX_LENGTH
+  );
+}
+
 /** Text styles for `fc-*` classes; `context` holds the ancestors' classes. */
-function classTextStyle(classes: string[], context: Set<string>): TextStyle {
+function classTextStyle(
+  classes: string[],
+  context: Set<string>,
+  isFront: boolean,
+): TextStyle {
   const style: TextStyle = {};
   for (const name of classes) {
     switch (name) {
       case 'fc-heading':
         Object.assign(style, {
-          fontSize: 13,
-          lineHeight: 18,
+          ...(!isFront ? { fontSize: 13, lineHeight: 18 } : {}),
           fontFamily: mobileUiFontFamily.semibold,
           textTransform: 'uppercase',
           letterSpacing: 0.6,
@@ -191,25 +230,31 @@ function blockSpacing(block: IFlashcardHtmlBlock): number {
   return 8;
 }
 
-function Spans({ spans }: { spans: IFlashcardHtmlSpan[] }) {
+interface ISpansProps {
+  spans: IFlashcardHtmlSpan[];
+  isFront: boolean;
+}
+
+function Spans({ spans, isFront }: ISpansProps) {
   return spans.map((span, index) => (
     <NativeText
       key={index}
       onPress={span.href ? () => openLink(span.href ?? '') : undefined}
       style={[
-        span.classes ? classTextStyle(span.classes, new Set()) : null,
+        span.classes ? classTextStyle(span.classes, new Set(), isFront) : null,
         span.bold ? { fontFamily: mobileUiFontFamily.bold } : null,
         span.italic ? { fontStyle: 'italic' } : null,
         span.code
           ? {
               fontFamily: MONOSPACE,
-              fontSize: 14,
+              ...(!isFront ? { fontSize: 14 } : {}),
               backgroundColor: mobileUiColors.muted,
             }
           : null,
         span.href
           ? { color: mobileUiColors.accent, textDecorationLine: 'underline' }
           : null,
+        isFront && EMOJI_ONLY.test(span.text) ? { fontSize: 22 } : null,
       ]}
     >
       {span.text}
@@ -221,12 +266,14 @@ interface IBlockProps {
   block: IFlashcardHtmlBlock;
   base: TextStyle;
   context: Set<string>;
+  isFront: boolean;
 }
 
 function DetailsBlock({
   block,
   base,
   context,
+  isFront,
 }: IBlockProps & { block: Extract<IFlashcardHtmlBlock, { kind: 'details' }> }) {
   const [open, setOpen] = useState(block.open);
   return (
@@ -256,19 +303,24 @@ function DetailsBlock({
           ]}
         >
           {open ? '▾ ' : '▸ '}
-          <Spans spans={block.summary} />
+          <Spans spans={block.summary} isFront={isFront} />
         </NativeText>
       </Pressable>
       {open ? (
         <View style={{ marginTop: 8 }}>
-          <Blocks blocks={block.children} base={base} context={context} />
+          <Blocks
+            blocks={block.children}
+            base={base}
+            context={context}
+            isFront={isFront}
+          />
         </View>
       ) : null}
     </View>
   );
 }
 
-function Block({ block, base, context }: IBlockProps) {
+function Block({ block, base, context, isFront }: IBlockProps) {
   switch (block.kind) {
     case 'text':
       return (
@@ -277,10 +329,10 @@ function Block({ block, base, context }: IBlockProps) {
             style={[
               base,
               headingTextStyle(block.tag),
-              classTextStyle(block.classes, context),
+              classTextStyle(block.classes, context, isFront),
             ]}
           >
-            <Spans spans={block.spans} />
+            <Spans spans={block.spans} isFront={isFront} />
           </NativeText>
         </View>
       );
@@ -306,6 +358,7 @@ function Block({ block, base, context }: IBlockProps) {
               quote ? { ...base, color: mobileUiColors.mutedForeground } : base
             }
             context={next}
+            isFront={isFront}
             stacked={block.classes.includes('fc-desc')}
           />
         </View>
@@ -328,6 +381,7 @@ function Block({ block, base, context }: IBlockProps) {
                   blocks={item.children}
                   base={{ ...itemBase, textAlign: 'left' }}
                   context={new Set([...next, ...item.classes])}
+                  isFront={isFront}
                 />
               </View>
             </View>
@@ -408,7 +462,7 @@ function Block({ block, base, context }: IBlockProps) {
                           : null,
                       ]}
                     >
-                      <Spans spans={cell.spans} />
+                      <Spans spans={cell.spans} isFront={isFront} />
                     </NativeText>
                   </View>
                 ))}
@@ -418,22 +472,30 @@ function Block({ block, base, context }: IBlockProps) {
         </ScrollView>
       );
     case 'details':
-      return <DetailsBlock block={block} base={base} context={context} />;
+      return (
+        <DetailsBlock
+          block={block}
+          base={base}
+          context={context}
+          isFront={isFront}
+        />
+      );
   }
+}
+
+interface IBlocksProps extends Omit<IBlockProps, 'block'> {
+  blocks: IFlashcardHtmlBlock[];
+  /** The parent spaces its children with `gap` (`fc-desc`). */
+  stacked?: boolean;
 }
 
 function Blocks({
   blocks,
   base,
   context,
+  isFront,
   stacked = false,
-}: {
-  blocks: IFlashcardHtmlBlock[];
-  base: TextStyle;
-  context: Set<string>;
-  /** The parent spaces its children with `gap` (`fc-desc`). */
-  stacked?: boolean;
-}) {
+}: IBlocksProps) {
   return blocks.map((block, index) => (
     <View
       key={index}
@@ -443,28 +505,28 @@ function Blocks({
           : undefined
       }
     >
-      <Block block={block} base={base} context={context} />
+      <Block block={block} base={base} context={context} isFront={isFront} />
     </View>
   ));
 }
 
-function FlashcardHtmlViewInner({
-  html,
-  variant,
-}: {
+interface IFlashcardHtmlViewProps {
   html: string;
   variant: FlashcardHtmlVariant;
-}) {
+}
+
+function FlashcardHtmlViewInner({ html, variant }: IFlashcardHtmlViewProps) {
   const blocks = useMemo(() => parseFlashcardHtml(html), [html]);
   const context = useMemo(() => new Set<string>(), []);
   if (!blocks.length) return null;
+  const isFront = variant === 'front';
+  const base =
+    isFront && isShortPrompt(blocks)
+      ? shortFrontTextStyle
+      : baseTextStyles[variant];
   return (
     <View style={{ alignSelf: 'stretch' }}>
-      <Blocks
-        blocks={blocks}
-        base={baseTextStyles[variant]}
-        context={context}
-      />
+      <Blocks blocks={blocks} base={base} context={context} isFront={isFront} />
     </View>
   );
 }

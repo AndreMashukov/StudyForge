@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (2026-08-27)
+Accepted (2026-08-27). Amended for Workspace Agent library approvals.
 
 ## Context
 
@@ -23,6 +23,12 @@ Generation (LLM work, usage billing, job enqueue) must stay server-side for secr
 5. **Server-only surfaces**: Generation callables, Stripe billing, API-key create/revoke, usage writes, External API, and `processGenerationJob` remain on Cloud Functions.
 
 6. **Cutover**: Deploy expanded Firestore and Storage rules before the web build that writes from the client. Remove unused CRUD callables in the same release window.
+
+## Workspace Agent library approvals
+
+Workspace chats preview moves and deletions through durable library proposals. **Organize library** limits a turn to discovery and preview; normal chats retain generation tools alongside proposals. The planner and executor use the same preview tool catalog for these turns. The Workspace Agent records one server-written proposal with the exact items and paths affected. The verified owner can read that proposal and approve it through `approveAgentLibraryChanges`. The approval transition starts a Functions worker that revalidates the plan and journals each step. Ordinary library reads and edits still use the Firestore and Storage SDKs.
+
+Deploy the proposal rules, approval worker, retry worker, and historical-delete preparation callable before releasing clients. Historical web delete cards prepare a grouped preview from the stored message, attach its ID to the message, and show its durable result on later visits. Prompt deletion remains separate. Cleanup retries resume the approved journal; changed items require a fresh preview. Moves may explicitly include artifacts linked through any source document ID, without rewriting content or source links.
 
 ## Consequences
 

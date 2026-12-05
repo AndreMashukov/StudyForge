@@ -31,6 +31,7 @@ import { useShellStore } from '../shell/shellStore';
 import {
   Chip,
   Composer,
+  ItemIconTile,
   ItemRow,
   KeyboardAwareView,
   OfflineBanner,
@@ -44,6 +45,10 @@ import { TextSizeSheet } from './TextSizeSheet';
 import { placeScratchPads } from './scratchPadPlacement';
 import { useDocumentArtifacts } from './documentArtifacts';
 import { getWebOrigin, itemIcon, itemKindLabel } from './itemNavigation';
+import {
+  getArtifactSourceColors,
+  getDocumentSourceColor,
+} from './sourceColors';
 import { NarrationBar } from '../narration/NarrationBar';
 import { useDocumentNarration } from '../narration/useDocumentNarration';
 import { useNarrationPlayer } from '../narration/useNarrationPlayer';
@@ -60,6 +65,9 @@ export function DocumentReaderScreen() {
   const openCapture = useShellStore((state) => state.openCapture);
   const documentQuery = useLibraryDocument(user?.uid, documentId);
   const document = documentQuery.data;
+  const documentColor = document
+    ? getDocumentSourceColor(document.id, document.color)
+    : undefined;
   const artifactsQuery = useDocumentArtifacts(user?.uid, documentId);
   const treeQuery = useDirectoryTreeQuery();
   const directoryName = useMemo(
@@ -134,8 +142,9 @@ export function DocumentReaderScreen() {
         id: document.id,
         title: document.title,
         directoryId: document.directoryId,
+        accentColors: documentColor ? [documentColor] : undefined,
       });
-  }, [document?.id, document?.title, document?.directoryId]);
+  }, [document?.id, document?.title, document?.directoryId, documentColor]);
 
   const error =
     documentQuery.liveError ?? documentQuery.error ?? contentQuery.error;
@@ -198,10 +207,16 @@ export function DocumentReaderScreen() {
           className="flex-1"
           contentContainerStyle={{ paddingVertical: 12, paddingBottom: 32 }}
         >
-          {document ? (
-            <Heading level={1} className="mb-2">
-              {document.title}
-            </Heading>
+          {document && documentColor ? (
+            <View className="mb-3 flex-row items-center gap-3">
+              <ItemIconTile
+                icon={itemIcon('document')}
+                accentColors={[documentColor]}
+              />
+              <Heading level={1} className="min-w-0 flex-1">
+                {document.title}
+              </Heading>
+            </View>
           ) : null}
           {document && ready && contentQuery.data ? (
             <NarrationBar
@@ -280,6 +295,10 @@ export function DocumentReaderScreen() {
                 <ItemRow
                   key={`${artifact.itemType}:${artifact.id}`}
                   icon={itemIcon(artifact.itemType)}
+                  accentColors={getArtifactSourceColors(
+                    artifact,
+                    documentColor,
+                  )}
                   title={artifact.title}
                   subtitle={itemKindLabel(artifact.itemType)}
                   badge={
