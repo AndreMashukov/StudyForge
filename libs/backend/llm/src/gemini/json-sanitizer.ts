@@ -1,4 +1,5 @@
 import * as functions from 'firebase-functions';
+import { escapeLatexBackslashesInJson } from '@shared-types';
 
 /**
  * JSON Sanitization Helper for Gemini AI Responses
@@ -98,8 +99,10 @@ export class JsonSanitizer {
     cleanText = cleanText.replace(/\\`/g, '`');
     
     // Fix missing commas between array objects - common Gemini AI issue
-    cleanText = cleanText.replace(/}\s*\n\s*{/g, '},\n    {');
-    cleanText = cleanText.replace(/}\s*{/g, '}, {');
+    // Only between objects: the next "{" must open an object (a quoted key
+    // follows). LaTeX in quiz text has "}{" too, as in \frac{a}{b}.
+    cleanText = cleanText.replace(/}\s*\n\s*{(?=\s*")/g, '},\n    {');
+    cleanText = cleanText.replace(/}\s*{(?=\s*")/g, '}, {');
     
     // Fix missing commas between string array elements
     cleanText = cleanText.replace(/"\s*\n\s*"/g, '",\n    "');
@@ -169,6 +172,16 @@ export class JsonSanitizer {
     }
     
     return result;
+  }
+
+  /**
+   * Keeps LaTeX alive through JSON.parse (quiz text can hold formulas): doubles
+   * backslashes inside string literals that are not valid JSON escapes, or
+   * that would silently turn `\frac`/`\theta`/`\nabla` into control characters.
+   * Run it last, after the quote cleanup and before `JSON.parse`.
+   */
+  static escapeLatexBackslashes(text: string): string {
+    return escapeLatexBackslashesInJson(text);
   }
 
   /**

@@ -26,6 +26,7 @@ import { cn } from '../../../../lib/utils';
 import { Card, CardContent } from '../../../../components/ui/Card';
 import { Button } from '../../../../components/ui/Button';
 import { QuizQuestionHeader } from '../../../../components/QuizQuestionHeader';
+import { MathText } from '../../../../components/MathText';
 import {
   selectMatchQuizState,
   selectMatchQuizProgress,
@@ -117,7 +118,9 @@ const DraggableChip: React.FC<IDraggableChipProps> = ({
         )}
         aria-hidden="true"
       />
-      <span className="leading-snug">{text}</span>
+      <span className="leading-snug">
+        <MathText text={text} />
+      </span>
     </div>
   );
 };
@@ -185,7 +188,7 @@ const PromptRow: React.FC<IMatchPromptRowProps> = ({
         <span className="text-xs font-bold text-muted-foreground mr-2">
           {rowIndex + 1}.
         </span>
-        {promptText}
+        <MathText text={promptText} />
       </div>
       <DroppableArea
         id={`row__${promptId}`}
@@ -204,7 +207,9 @@ const PromptRow: React.FC<IMatchPromptRowProps> = ({
                   : 'border-destructive/60 bg-destructive/8',
               )}
             >
-              <span className="flex-1 leading-snug">{placedOption.text}</span>
+              <span className="flex-1 leading-snug">
+                <MathText text={placedOption.text} />
+              </span>
               {isRowCorrect ? (
                 <CheckCircle size={14} className="shrink-0 text-success" />
               ) : (
@@ -467,9 +472,9 @@ export const MatchQuestionCard: React.FC<IMatchQuestionCardProps> = ({
                           className="shrink-0 text-success"
                         />
                         <span className="text-muted-foreground">
-                          {prompt.text}{' '}
+                          <MathText text={prompt.text} />{' '}
                           <span className="text-foreground font-semibold">
-                            {option ? option.text : ''}
+                            {option ? <MathText text={option.text} /> : ''}
                           </span>
                         </span>
                       </div>

@@ -123,6 +123,7 @@ function sanitizeQuizJsonText(text: string): string {
   let cleaned = JsonSanitizer.sanitizeJsonText(text);
   cleaned = JsonSanitizer.applyComprehensiveCleanup(cleaned);
   cleaned = JsonSanitizer.applyStateBased(cleaned);
+  cleaned = JsonSanitizer.escapeLatexBackslashes(cleaned);
   return cleaned;
 }
 

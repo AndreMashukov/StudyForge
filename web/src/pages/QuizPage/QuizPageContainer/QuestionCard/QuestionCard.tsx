@@ -5,6 +5,7 @@ import { Card, CardContent } from '../../../../components/ui/Card';
 import { Button } from '../../../../components/ui/Button';
 import { cn } from '../../../../lib/utils';
 import { QuizQuestionHeader } from '../../../../components/QuizQuestionHeader';
+import { MathText } from '../../../../components/MathText';
 import {
   selectQuizState,
   selectProgress,
@@ -64,7 +65,9 @@ export const QuestionCard: React.FC<IQuestionCard> = ({
             disabled={selectedAnswer !== null}
           >
             <div className="flex items-center justify-between">
-              <span className="text-sm leading-relaxed">{option}</span>
+              <span className="text-sm leading-relaxed">
+                <MathText text={option} />
+              </span>
               {selectedAnswer !== null && (
                 <div className="ml-4 flex-shrink-0">
                   {index === question.correct ? (

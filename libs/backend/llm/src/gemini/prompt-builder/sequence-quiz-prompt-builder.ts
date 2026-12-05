@@ -4,6 +4,7 @@ import {
   buildQuizHintJsonRule,
   buildQuizHintExampleLine,
 } from './quiz-hint-prompt-builder';
+import { buildQuizMathInstruction } from './quiz-math-prompt-builder';
 
 /**
  * Prompt builder for sequence quizzes: the learner arranges items in the correct order.
@@ -121,7 +122,8 @@ ${buildQuizHintFieldInstruction('Think about which step must happen first before
 - **No unescaped double quotes** inside string values.
 - \`items\` must be a non-empty string array with at least 4 elements for every question.
 - \`knowledge\` is required with \`subjectName\`, \`knowledgeDomainName\`, and \`topicTags\` (1-5 short strings).
-${buildQuizHintJsonRule()}`;
+${buildQuizHintJsonRule()}
+${buildQuizMathInstruction()}`;
   }
 
   private static getExampleStructure(): string {

@@ -59,3 +59,22 @@ describe('embed helpers', () => {
     expect(parseRichReplyMessage('{"type":"other"}')).toBeNull();
   });
 });
+
+describe('formula text payloads', () => {
+  it('carries the format and size to the embed page', () => {
+    const script = richReplyInjection({
+      markdown: 'What is $\\frac{a}{b}$?',
+      theme: 'light',
+      format: 'mathText',
+      size: 'title',
+    });
+    const sandbox: Record<string, unknown> = {};
+    new Function('window', script)(sandbox);
+    expect(sandbox['__SF_AGENT_REPLY__']).toEqual({
+      markdown: 'What is $\\frac{a}{b}$?',
+      theme: 'light',
+      format: 'mathText',
+      size: 'title',
+    });
+  });
+});

@@ -28,6 +28,7 @@ import { cn } from '../../../../lib/utils';
 import { Card, CardContent } from '../../../../components/ui/Card';
 import { Button } from '../../../../components/ui/Button';
 import { QuizQuestionHeader } from '../../../../components/QuizQuestionHeader';
+import { MathText } from '../../../../components/MathText';
 import {
   selectSequenceQuizState,
   selectSequenceQuizProgress,
@@ -125,7 +126,9 @@ const SortableBlock = ({
         </span>
       )}
 
-      <span className="flex-1 leading-snug">{text}</span>
+      <span className="flex-1 leading-snug">
+        <MathText text={text} />
+      </span>
 
       {inTarget && !isChecked && onRemove && (
         <button
@@ -444,7 +447,9 @@ export const SequenceQuestionCard: React.FC<ISequenceQuestionCardProps> = ({
               )}
             >
               <GripVertical size={16} className="text-muted-foreground" />
-              <span>{activeItemText}</span>
+              <span>
+                <MathText text={activeItemText} />
+              </span>
             </div>
           ) : null}
         </DragOverlay>
@@ -502,7 +507,9 @@ export const SequenceQuestionCard: React.FC<ISequenceQuestionCardProps> = ({
                     <span className="w-4 h-4 rounded-full bg-success/20 text-success text-[10px] font-bold flex items-center justify-center shrink-0">
                       {i + 1}
                     </span>
-                    <span className="text-muted-foreground">{item}</span>
+                    <span className="text-muted-foreground">
+                      <MathText text={item} />
+                    </span>
                   </div>
                 ))}
               </div>

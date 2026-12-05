@@ -9,6 +9,8 @@ import {
 } from '@shared-types';
 import { MarkdownRenderer } from '../components/MarkdownRenderer/MarkdownRenderer';
 import { ThemeProvider } from '../contexts/ThemeContext';
+import { MathText } from '../components/MathText';
+import { cn } from '../lib/utils';
 
 /**
  * Renders one Workspace agent reply for the mobile app's WebView: tables,
@@ -23,6 +25,12 @@ declare global {
   }
 }
 
+const MATH_TEXT_SIZE_CLASSES: Record<AgentReplyEmbedPayload['size'], string> = {
+  body: 'text-[16px] leading-normal',
+  title: 'text-[19px] font-semibold leading-7',
+  caption: 'text-[13px] leading-snug text-muted-foreground',
+};
+
 function post(message: AgentReplyEmbedMessage): void {
   window.ReactNativeWebView?.postMessage(JSON.stringify(message));
 }
@@ -31,7 +39,9 @@ function readPayload(): AgentReplyEmbedPayload {
   const parsed = agentReplyEmbedPayloadSchema.safeParse(
     Reflect.get(window, AGENT_REPLY_EMBED_GLOBAL),
   );
-  return parsed.success ? parsed.data : { markdown: '', theme: 'dark' };
+  return parsed.success
+    ? parsed.data
+    : { markdown: '', theme: 'dark', format: 'markdown', size: 'body' };
 }
 
 function AgentReplyEmbed({ payload }: { payload: AgentReplyEmbedPayload }) {
@@ -73,6 +83,18 @@ function AgentReplyEmbed({ payload }: { payload: AgentReplyEmbedPayload }) {
     document.addEventListener('click', handleClick);
     return () => document.removeEventListener('click', handleClick);
   }, []);
+
+  if (payload.format === 'mathText') {
+    // One piece of quiz text with formulas drawn; sizes match the native text.
+    return (
+      <div
+        ref={rootRef}
+        className={cn('break-words py-0.5', MATH_TEXT_SIZE_CLASSES[payload.size])}
+      >
+        <MathText text={payload.markdown} />
+      </div>
+    );
+  }
 
   return (
     <div ref={rootRef} className="px-0.5 py-0.5 text-[15px] leading-relaxed">

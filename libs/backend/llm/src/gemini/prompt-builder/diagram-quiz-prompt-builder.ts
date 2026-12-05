@@ -4,6 +4,7 @@ import {
   buildQuizHintJsonRule,
   buildQuizHintExampleLine,
 } from './quiz-hint-prompt-builder';
+import { buildQuizMathInstruction } from './quiz-math-prompt-builder';
 
 /**
  * Prompt builder for diagram quizzes: each answer option is a Mermaid diagram.
@@ -146,7 +147,8 @@ For question N, option at index matching the letter above must be the factually 
 - \`diagrams\` must be a string array of length **4** for every question — each string is full Mermaid source.
 - \`correctAnswer\` is integer 0, 1, 2, or 3.
 - \`knowledge\` is required with \`subjectName\`, \`knowledgeDomainName\`, and \`topicTags\` (1-5 short strings).
-${buildQuizHintJsonRule()}`;
+${buildQuizHintJsonRule()}
+${buildQuizMathInstruction({ scope: 'question-and-hint' })}`;
   }
 
   private static getExampleStructure(): string {
@@ -310,7 +312,8 @@ ${content.content}
 - \`correctAnswer\` is integer 0, 1, 2, or 3.
 - \`hint\` is a required non-empty string.
 - \`knowledge\` is required with \`subjectName\`, \`knowledgeDomainName\`, and \`topicTags\`.
-${buildQuizHintJsonRule()}`;
+${buildQuizHintJsonRule()}
+${buildQuizMathInstruction({ scope: 'question-and-hint' })}`;
   }
 
   private static getQuestionPlanExample(questionCount: number): string {

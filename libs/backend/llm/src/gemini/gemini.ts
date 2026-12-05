@@ -980,7 +980,8 @@ ${markdownContent}
 
       // Apply state-based character processing for advanced cleanup
       const result = JsonSanitizer.applyStateBased(cleanText);
-      cleanText = result;
+      // Keep LaTeX in questions and options through JSON.parse
+      cleanText = JsonSanitizer.escapeLatexBackslashes(result);
 
       // Attempt to parse the cleaned JSON
       const parsed = JSON.parse(cleanText);
@@ -1167,6 +1168,7 @@ ${markdownContent}
       cleanText = JsonSanitizer.sanitizeJsonText(cleanText);
       cleanText = JsonSanitizer.applyComprehensiveCleanup(cleanText);
       cleanText = JsonSanitizer.applyStateBased(cleanText);
+      cleanText = JsonSanitizer.escapeLatexBackslashes(cleanText);
       const parsed = JSON.parse(cleanText) as {
         questions?: unknown;
       };
@@ -1218,6 +1220,7 @@ ${markdownContent}
       cleanText = JsonSanitizer.sanitizeJsonText(cleanText);
       cleanText = JsonSanitizer.applyComprehensiveCleanup(cleanText);
       cleanText = JsonSanitizer.applyStateBased(cleanText);
+      cleanText = JsonSanitizer.escapeLatexBackslashes(cleanText);
       const parsed = JSON.parse(cleanText);
       this.validateDiagramQuizStructure(parsed);
       return parsed as GeminiDiagramQuizResponse;
@@ -1316,6 +1319,7 @@ ${markdownContent}
       cleanText = JsonSanitizer.sanitizeJsonText(cleanText);
       cleanText = JsonSanitizer.applyComprehensiveCleanup(cleanText);
       cleanText = JsonSanitizer.applyStateBased(cleanText);
+      cleanText = JsonSanitizer.escapeLatexBackslashes(cleanText);
       parsed = JSON.parse(cleanText);
     } catch (error) {
       JsonSanitizer.logParsingError(error, responseText, cleanText);
@@ -1580,6 +1584,7 @@ ${markdownContent}
       cleanText = JsonSanitizer.sanitizeJsonText(cleanText);
       cleanText = JsonSanitizer.applyComprehensiveCleanup(cleanText);
       cleanText = JsonSanitizer.applyStateBased(cleanText);
+      cleanText = JsonSanitizer.escapeLatexBackslashes(cleanText);
       parsed = JSON.parse(cleanText);
     } catch (error) {
       JsonSanitizer.logParsingError(error, responseText, cleanText);

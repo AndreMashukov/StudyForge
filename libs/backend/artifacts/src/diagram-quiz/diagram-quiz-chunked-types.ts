@@ -54,6 +54,7 @@ function sanitizeAndParseJson(raw: string): unknown {
   cleaned = JsonSanitizer.sanitizeJsonText(cleaned);
   cleaned = JsonSanitizer.applyComprehensiveCleanup(cleaned);
   cleaned = JsonSanitizer.applyStateBased(cleaned);
+  cleaned = JsonSanitizer.escapeLatexBackslashes(cleaned);
   try {
     return JSON.parse(cleaned);
   } catch (error) {
