@@ -245,3 +245,18 @@ export const formatUtcIsoDate = (
   const parsedDate = parseDate(date);
   return parsedDate ? parsedDate.toISOString().slice(0, 10) : 'Invalid date';
 };
+
+/** Date groups in workspace-agent History use the learner's local calendar. */
+export const agentHistoryDateGroup = (
+  value: Parameters<typeof formatDate>[0],
+): string => {
+  const date = parseDate(value);
+  if (!date) return 'Earlier';
+  const today = new Date();
+  if (formatLocalIsoDate(date) === formatLocalIsoDate(today)) return 'Today';
+  const yesterday = new Date(today);
+  yesterday.setDate(yesterday.getDate() - 1);
+  return formatLocalIsoDate(date) === formatLocalIsoDate(yesterday)
+    ? 'Yesterday'
+    : 'Earlier';
+};

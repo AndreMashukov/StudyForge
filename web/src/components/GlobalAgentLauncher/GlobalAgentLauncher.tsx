@@ -29,7 +29,8 @@ export const GlobalAgentLauncher: React.FC = () => {
   const [panelThread, setPanelThread] = useState<{ threadId: string | null }>();
   // Bumped per request so asking again for the shown thread still remounts.
   const [panelThreadRequest, setPanelThreadRequest] = useState(0);
-  const panelVisible = Boolean(user) && !isAppFullscreen && !hasOpenModal && open;
+  const panelVisible =
+    Boolean(user) && !isAppFullscreen && !hasOpenModal && open;
 
   useEffect(() => {
     setOpen(false);
@@ -73,7 +74,7 @@ export const GlobalAgentLauncher: React.FC = () => {
     }
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
+      if (event.key === 'Escape' && !event.defaultPrevented) {
         setOpen(false);
       }
     };
@@ -83,7 +84,12 @@ export const GlobalAgentLauncher: React.FC = () => {
   }, [open]);
 
   // The welcome screen has its own agent conversation.
-  if (!user || isAppFullscreen || hasOpenModal || location.pathname === WELCOME_PATH) {
+  if (
+    !user ||
+    isAppFullscreen ||
+    hasOpenModal ||
+    location.pathname === WELCOME_PATH
+  ) {
     return null;
   }
 

@@ -27,6 +27,8 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: [
+      'src/store/slices/agentComposerSlice.spec.ts',
+      'src/components/AgentPanel/**/*.spec.tsx',
       'src/pages/HomePage/**/*.spec.ts',
       'src/services/dashboardArtifacts.spec.ts',
       'src/services/statistics*.spec.ts',

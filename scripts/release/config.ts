@@ -7,9 +7,9 @@ export const REGION = 'asia-east1';
 /** Numeric project id — pins the compute SA and Google service agents an LLM grant may name. */
 export const PROJECT_NUMBER = process.env.RELEASE_PROJECT_NUMBER || '853327102927';
 
-/** Together AI serves the Anthropic Messages API at {baseURL}/v1/messages. */
-export const LLM_BASE_URL = process.env.RELEASE_LLM_BASE_URL || 'https://api.together.xyz';
-export const LLM_MODEL = process.env.RELEASE_LLM_MODEL || 'MiniMaxAI/MiniMax-M3.1-Flash';
+/** MiniMax serves the Anthropic Messages API at {baseURL}/v1/messages. */
+export const LLM_BASE_URL = process.env.ANTHROPIC_BASE_URL || 'https://api.minimax.io/anthropic';
+export const LLM_MODEL = process.env.ANTHROPIC_MODEL || 'MiniMax-M3.1-Flash';
 export const LLM_TIMEOUT_MS = 90_000;
 /** One initial attempt plus two retries (network failure, unparseable reply or invalid plan). */
 export const LLM_MAX_ATTEMPTS = 3;

@@ -104,7 +104,12 @@ Done. Set these repository variables (not secrets):
 
 And the LLM key as a secret:
 
-  gh secret set TOGETHER_API_KEY --repo ${REPO}
+  gh secret set ANTHROPIC_API_KEY --repo ${REPO}
+
+Optional LLM endpoint and model overrides (repository variables):
+
+  gh variable set ANTHROPIC_BASE_URL --repo ${REPO} --body "https://api.minimax.io/anthropic"
+  gh variable set ANTHROPIC_MODEL --repo ${REPO} --body "MiniMax-M3.1-Flash"
 
 Then, once:
   - firebase functions:artifacts:setpolicy --project ${PROJECT_ID} --location asia-east1 --days 7

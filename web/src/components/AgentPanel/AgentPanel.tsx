@@ -1,8 +1,7 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
-import { Bot, ChevronDown, FolderTree, Send, Square } from 'lucide-react';
+import { FileText, FolderTree, ListChecks, Sparkles, X } from 'lucide-react';
 import type { AgentProposedDelete } from '@shared-types';
 import { Button } from '../ui/Button';
-import { Textarea } from '../ui/Textarea';
 import { Spinner } from '../ui/Spinner';
 import { cn } from '../../lib/utils';
 import { useAuth } from '../../contexts/AuthContext';
@@ -13,9 +12,8 @@ import { useListAgentThreadsQuery } from '../../store/api/AgentThread';
 import { AgentChatMessage } from './AgentChatMessage';
 import { AgentQuestionCard } from './AgentQuestionCard';
 import { findOpenAgentQuestions } from '../../services/agentConversation';
-import { AgentContextPill, AgentRestoreContextPill } from './AgentContextPill';
 import { AgentThreadHistoryMenu } from './AgentThreadHistoryMenu';
-import { IAgentPanel } from './IAgentPanel';
+import type { IAgentPanel } from './IAgentPanel';
 import { isAgentThreadMissingError } from './agentPanelErrors';
 import {
   useAgentConversation,
@@ -26,43 +24,11 @@ import { useAgentPanelHandlers } from './hooks/useAgentPanelHandlers';
 import { useAgentPanelThread } from './hooks/useAgentPanelThread';
 import { useIsMobileOverlay } from './hooks/useIsMobileOverlay';
 import { useAgentPromptSlashMenu } from './hooks/useAgentPromptSlashMenu';
-import { AgentPromptMenu } from './AgentPromptMenu';
-import { AgentPromptChip } from './AgentPromptChip';
-import {
-  useAgentLocationContext,
-  type AgentLocationContextKind,
-} from './useAgentLocationContext';
-
-const MAX_MESSAGE_LENGTH = 10_000;
-/** Matches TopAppBar `h-12` and Sidebar `top-12`. */
-const APP_BAR_HEIGHT_PX = 48;
-/** Matches Page / Sidebar expanded & collapsed widths. */
-const SIDEBAR_EXPANDED_PX = 220;
-const SIDEBAR_COLLAPSED_PX = 64;
-const PAGE_WIDE_GAP_PX = 16;
-
-const EMPTY_STATE_PROMPTS: Record<AgentLocationContextKind, string[]> = {
-  workspace: [
-    'List all my directories and documents',
-    'Search my knowledge for machine learning notes',
-    'Create a study folder with a summary document',
-  ],
-  directory: [
-    'Summarize the sources in this folder',
-    'Create a subfolder called Research',
-    'Generate a quiz from the latest document',
-  ],
-  document: [
-    'Summarize this document',
-    'Create a quiz from this document',
-    'Explain the key concepts in this document',
-  ],
-  rule: [
-    'Summarize this prompt',
-    'Improve this prompt for clarity',
-    'Where is this prompt applied?',
-  ],
-};
+import { useAgentComposerDraft } from './hooks/useAgentComposerDraft';
+import { useAgentKeyboardInset } from './hooks/useAgentKeyboardInset';
+import { useAgentLocationContext } from './useAgentLocationContext';
+import { AgentComposer } from './AgentComposer';
+import './AgentPanel.css';
 
 function deleteProposalKey(
   entryId: string,
@@ -71,11 +37,6 @@ function deleteProposalKey(
   return `${entryId}:${proposal.targetType}:${proposal.targetId}`;
 }
 
-/**
- * Agent chat panel. Replies are durable agent turns (ADR 010): they run on
- * the server, so collapsing the panel, changing page or closing the tab never
- * stops one, and reopening re-attaches to it. Only Stop cancels.
- */
 export const AgentPanel: React.FC<IAgentPanel> = ({
   scope = 'workspace',
   directoryId,
@@ -89,8 +50,6 @@ export const AgentPanel: React.FC<IAgentPanel> = ({
 }) => {
   const { user } = useAuth();
   const userId = user?.uid;
-  const [input, setInput] = useState(initialInput ?? '');
-  const [organizeLibrary, setOrganizeLibrary] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [contextDismissed, setContextDismissed] = useState(false);
   const [pendingTurn, setPendingTurn] = useState<IAgentPendingTurn | null>(
@@ -108,16 +67,8 @@ export const AgentPanel: React.FC<IAgentPanel> = ({
   const { isAppFullscreen } = useAppFullscreen();
   const isOverlay = variant === 'overlay';
   const isMobile = useIsMobileOverlay(isOverlay);
+  const keyboardInset = useAgentKeyboardInset(isOverlay && isMobile);
   const locationContext = useAgentLocationContext();
-  // Saved agent prompts ("/" menu, ADR 017); not in the onboarding chat.
-  const slashMenu = useAgentPromptSlashMenu({
-    enabled: !pinnedThreadId,
-    value: input,
-    setValue: setInput,
-    maxLength: MAX_MESSAGE_LENGTH,
-    textareaRef,
-  });
-
   const { threadId, selectThread, rememberThread } = useAgentPanelThread({
     userId,
     scope,
@@ -125,20 +76,46 @@ export const AgentPanel: React.FC<IAgentPanel> = ({
     pinnedThreadId,
     initialThread,
   });
-  const { data: threadListData, isLoading: isThreadListLoading } =
-    useListAgentThreadsQuery({});
-  const { entries, threadData, threadError, isThreadLoading, turn, isWorking } =
-    useAgentConversation({ threadId, pendingTurn });
-
+  const draft = useAgentComposerDraft({
+    userId,
+    scope,
+    directoryId,
+    threadId,
+    initialInput,
+  });
+  const slashMenu = useAgentPromptSlashMenu({
+    enabled: !pinnedThreadId,
+    value: draft.input,
+    setValue: draft.setInput,
+    maxLength: 10_000,
+    textareaRef,
+    picked: draft.picked,
+    setPicked: draft.setPicked,
+  });
+  const {
+    data: threadListData,
+    isLoading: isThreadListLoading,
+    refetch: refetchThreads,
+  } = useListAgentThreadsQuery({}, { skip: Boolean(pinnedThreadId) });
+  const {
+    entries,
+    threadData,
+    threadError,
+    isThreadLoading,
+    isThreadFetching,
+    turn,
+    isWorking,
+  } = useAgentConversation({ threadId, pendingTurn });
   const activePromptContext = contextDismissed
     ? undefined
     : locationContext?.promptContext;
-  const suggestionKind: AgentLocationContextKind =
-    activePromptContext?.type ?? 'workspace';
-
-  const clearPendingTurn = useCallback((turnId: string) => {
-    setPendingTurn((current) => (current?.turnId === turnId ? null : current));
-  }, []);
+  const clearPendingTurn = useCallback(
+    (turnId: string) =>
+      setPendingTurn((current) =>
+        current?.turnId === turnId ? null : current,
+      ),
+    [],
+  );
 
   useAgentPanelEffects({
     scope,
@@ -146,6 +123,7 @@ export const AgentPanel: React.FC<IAgentPanel> = ({
     threadId,
     threadData,
     threadError,
+    isThreadFetching,
     turn,
     entries,
     pendingTurn,
@@ -154,14 +132,7 @@ export const AgentPanel: React.FC<IAgentPanel> = ({
     clearPendingTurn,
     onMutated,
   });
-
-  const {
-    handleSend,
-    handleStop,
-    handleNewChat,
-    handleSelectThread,
-    isStopping,
-  } = useAgentPanelHandlers({
+  const handlers = useAgentPanelHandlers({
     scope,
     directoryId,
     threadId,
@@ -171,310 +142,300 @@ export const AgentPanel: React.FC<IAgentPanel> = ({
     selectThread,
     rememberThread,
     setPendingTurn,
-    setInput,
-    setAgentPrompt: slashMenu.setPicked,
+    setInput: draft.setInput,
+    setAgentPrompt: draft.setPicked,
+    restoreSendDraft: draft.restoreSendDraft,
+    promoteDraft: draft.promoteDraft,
+    clearRetriedDraft: draft.clearRetriedDraft,
     setError,
   });
 
   const handleDeleteProposalConfirmed = useCallback(
     (entryId: string, proposal: AgentProposedDelete) => {
-      setConfirmedDeleteKeys((current) => {
-        const next = new Set(current);
-        next.add(deleteProposalKey(entryId, proposal));
-        return next;
-      });
+      setConfirmedDeleteKeys((current) =>
+        new Set(current).add(deleteProposalKey(entryId, proposal)),
+      );
       onMutated?.();
     },
     [onMutated],
   );
-
-  const visibleThreads = useMemo(() => {
-    const threads = threadListData?.threads ?? [];
-    if (scope === 'directory') {
-      return threads.filter(
-        (thread) =>
-          thread.scope === 'directory' && thread.directoryId === directoryId,
-      );
-    }
-    return threads.filter((thread) => thread.scope === 'workspace');
-  }, [directoryId, scope, threadListData?.threads]);
-
-  const pageWideStyle = useMemo(() => {
-    if (!isOverlay) {
-      return undefined;
-    }
-    const sidebarWidth = sidebarIsOpen
-      ? SIDEBAR_EXPANDED_PX
-      : SIDEBAR_COLLAPSED_PX;
-    const contentLeft = !isMobile && !isAppFullscreen ? sidebarWidth : 0;
-    const contentTop = isAppFullscreen ? 0 : APP_BAR_HEIGHT_PX;
-    return {
-      top: contentTop + PAGE_WIDE_GAP_PX,
-      left: contentLeft + PAGE_WIDE_GAP_PX,
-      right: PAGE_WIDE_GAP_PX,
-      bottom: PAGE_WIDE_GAP_PX,
-    };
-  }, [isAppFullscreen, isMobile, isOverlay, sidebarIsOpen]);
-
+  const visibleThreads = useMemo(
+    () =>
+      (threadListData?.threads ?? []).filter((thread) =>
+        scope === 'directory'
+          ? thread.scope === 'directory' && thread.directoryId === directoryId
+          : thread.scope === 'workspace',
+      ),
+    [directoryId, scope, threadListData?.threads],
+  );
+  const pageWideStyle = isOverlay
+    ? {
+        top: (isAppFullscreen ? 0 : 48) + (isMobile ? 0 : 16),
+        left:
+          (!isMobile && !isAppFullscreen ? (sidebarIsOpen ? 220 : 64) : 0) +
+          (isMobile ? 0 : 16),
+        right: isMobile ? 0 : 16,
+        bottom: keyboardInset + (isMobile ? 0 : 16),
+      }
+    : undefined;
   const openQuestions = useMemo(
     () => findOpenAgentQuestions(entries),
     [entries],
   );
   const visibleQuestions =
-    openQuestions && openQuestions.entryId !== dismissedQuestionsId
-      ? openQuestions
-      : null;
-
-  const canOrganize = scope === 'workspace' && !pinnedThreadId;
-  const answeringLibraryQuestions =
-    visibleQuestions?.libraryChangeApprovals === true;
-  const libraryChangeApprovals = canOrganize
-    ? organizeLibrary || answeringLibraryQuestions
-    : undefined;
-
+    openQuestions?.entryId !== dismissedQuestionsId ? openQuestions : null;
+  const loadingThread = Boolean(
+    threadId &&
+      entries.length === 0 &&
+      !isAgentThreadMissingError(threadError) &&
+      (isThreadLoading ||
+        isThreadFetching ||
+        threadData?.thread.id === threadId),
+  );
+  const failedThread = Boolean(
+    threadError && !isAgentThreadMissingError(threadError),
+  );
+  const showWelcome = !entries.length && !loadingThread && !failedThread;
   const canStop =
-    Boolean(turn) && isWorking && !turn?.cancelRequested && !isStopping;
-
-  const handleSubmit = (event: React.FormEvent) => {
-    event.preventDefault();
-    if (slashMenu.isOpen) {
-      return;
-    }
-    void handleSend(input, {
+    Boolean(turn) &&
+    isWorking &&
+    !turn?.cancelRequested &&
+    !handlers.isStopping;
+  const handleSend = () => {
+    if (loadingThread || failedThread || draft.input.length > 10_000) return;
+    void handlers.handleSend(draft.input, {
       agentPrompt: slashMenu.picked ?? undefined,
-      libraryChangeApprovals,
+      libraryChangeApprovals: visibleQuestions?.libraryChangeApprovals,
     });
   };
+  const insertSuggestedRequest = (sentence: string) => {
+    draft.insertSuggestedRequest(sentence);
+    textareaRef.current?.focus();
+  };
+  const composer = (
+    <AgentComposer
+      input={draft.input}
+      menu={slashMenu}
+      textareaRef={textareaRef}
+      locationContext={locationContext}
+      contextDismissed={contextDismissed}
+      onRemoveContext={() => setContextDismissed(true)}
+      onRestoreContext={() => setContextDismissed(false)}
+      onSend={handleSend}
+      onStop={() => void handlers.handleStop()}
+      isWorking={isWorking}
+      canStop={canStop}
+      canSend={!loadingThread && !failedThread}
+      isStopping={handlers.isStopping}
+      promptsEnabled={!pinnedThreadId}
+      libraryProposalsEnabled={!pinnedThreadId}
+      answeringQuestion={Boolean(visibleQuestions)}
+    />
+  );
 
   return (
     <section
       className={cn(
-        'flex flex-col rounded-lg border border-border bg-card/40',
+        'agent-panel flex min-h-0 flex-col overflow-hidden border border-border bg-background text-foreground',
         isOverlay
-          ? 'fixed z-50 h-auto w-auto max-w-none bg-background/95 shadow-2xl backdrop-blur transition-[top,left] duration-300'
-          : 'h-[800px]',
+          ? 'fixed z-50 rounded-none shadow-2xl md:rounded-xl'
+          : 'h-[800px] rounded-xl',
         className,
       )}
       style={pageWideStyle}
-      aria-label="StudyForge agent"
+      aria-label="Workspace agent"
     >
-      <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
+      <header className="flex h-14 shrink-0 items-center justify-between gap-3 px-3 sm:px-5">
         <div className="flex min-w-0 items-center gap-2">
-          <Bot size={18} className="shrink-0 text-primary" aria-hidden="true" />
-          <h2 className="truncate text-base font-semibold">Agent</h2>
+          <Sparkles
+            size={18}
+            className="shrink-0 text-primary"
+            aria-hidden="true"
+          />
+          <h2 className="truncate text-sm font-semibold sm:text-base">
+            Workspace agent
+          </h2>
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          {pinnedThreadId ? null : (
+          {!pinnedThreadId ? (
             <AgentThreadHistoryMenu
               threads={visibleThreads}
               activeThreadId={threadId}
+              onOpen={() => void refetchThreads()}
               isLoading={isThreadListLoading}
-              disabled={false}
               onSelectThread={(id) => {
-                setOrganizeLibrary(false);
-                handleSelectThread(id);
+                slashMenu.handleDismiss();
+                handlers.handleSelectThread(id);
               }}
               onNewChat={() => {
-                setOrganizeLibrary(false);
-                handleNewChat();
+                slashMenu.handleDismiss();
+                draft.resetNewDraft();
+                setContextDismissed(false);
+                handlers.handleNewChat();
               }}
             />
-          )}
-          {isWorking ? <Spinner size="xs" /> : null}
+          ) : null}
           {onClose ? (
             <Button
               type="button"
               variant="ghost"
               size="icon"
-              className="h-8 w-8"
+              className="h-8 w-8 text-muted-foreground"
               onClick={onClose}
-              aria-label="Collapse agent"
-              aria-expanded={true}
+              aria-label="Close workspace agent"
+              title="Close workspace agent"
             >
-              <ChevronDown size={16} />
+              <X size={17} />
             </Button>
           ) : null}
         </div>
-      </div>
-
-      <div className="flex-1 overflow-y-auto px-4 py-4">
-        {threadId &&
-        entries.length === 0 &&
-        !isAgentThreadMissingError(threadError) &&
-        (isThreadLoading || threadData?.thread.id === threadId) ? (
-          <div className="flex items-center gap-2 rounded-md border border-border bg-muted/30 p-4 text-sm text-muted-foreground">
-            <Spinner size="xs" />
-            Loading conversation...
-          </div>
-        ) : threadError && !isAgentThreadMissingError(threadError) ? (
-          <div className="rounded-md border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">
-            Failed to load conversation.
-          </div>
-        ) : entries.length === 0 ? (
-          <div className="space-y-3">
-            <div className="rounded-md border border-border bg-muted/30 p-4 text-sm text-muted-foreground">
-              Ask about your workspace, create content, or run StudyForge
-              actions with tools.
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {!libraryChangeApprovals &&
-                EMPTY_STATE_PROMPTS[suggestionKind].map((prompt) => (
-                  <button
-                    key={prompt}
-                    type="button"
-                    className="rounded-full border border-border px-3 py-1.5 text-left text-xs text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
-                    onClick={() =>
-                      void handleSend(prompt, { libraryChangeApprovals })
-                    }
-                  >
-                    {prompt}
-                  </button>
-                ))}
-            </div>
-          </div>
-        ) : (
-          <div className="space-y-4">
+      </header>
+      <div
+        className={cn(
+          'flex min-h-0 flex-1 flex-col',
+          showWelcome && 'overflow-y-auto overscroll-contain',
+        )}
+      >
+        <div className={cn('min-h-6 flex-1', !showWelcome && 'hidden')} />
+        <div hidden={!showWelcome} className="shrink-0">
+          <Sparkles
+            size={29}
+            className="mx-auto mb-5 block text-primary/80"
+            aria-hidden="true"
+          />
+          <h3 className="mx-auto mb-5 max-w-[700px] px-5 text-center text-[27px] font-medium leading-tight tracking-tight sm:text-[33px]">
+            What would you like to work on?
+          </h3>
+        </div>
+        <div
+          className={cn(
+            'min-h-0 flex-1 overflow-y-auto overscroll-contain',
+            showWelcome && 'hidden',
+          )}
+          data-agent-scroll
+          role="log"
+          aria-label="Conversation"
+        >
+          <div className="mx-auto w-full max-w-[812px] space-y-7 px-4 pb-5 pt-3 sm:px-6">
+            {loadingThread ? (
+              <div className="flex items-center gap-2 py-4 text-sm text-muted-foreground">
+                <Spinner size="xs" /> Loading conversation…
+              </div>
+            ) : null}
+            {failedThread ? (
+              <p
+                role="alert"
+                className="rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive"
+              >
+                Couldn’t load this conversation. Try reopening it from History.
+              </p>
+            ) : null}
             {entries.map((entry) => (
-              <AgentChatMessage
-                key={entry.id}
-                threadId={threadId ?? ''}
-                entry={entry}
-                proposedDeletes={entry.proposedDeletes.filter(
-                  (proposal) =>
-                    !confirmedDeleteKeys.has(
-                      deleteProposalKey(entry.id, proposal),
-                    ),
-                )}
-                onDeleteConfirmed={(proposal) =>
-                  handleDeleteProposalConfirmed(entry.id, proposal)
-                }
-              />
+              <div key={entry.id}>
+                <AgentChatMessage
+                  threadId={threadId ?? ''}
+                  entry={entry}
+                  proposedDeletes={entry.proposedDeletes.filter(
+                    (proposal) =>
+                      !confirmedDeleteKeys.has(
+                        deleteProposalKey(entry.id, proposal),
+                      ),
+                  )}
+                  onDeleteConfirmed={(proposal) =>
+                    handleDeleteProposalConfirmed(entry.id, proposal)
+                  }
+                  onReviseProposal={() =>
+                    insertSuggestedRequest(
+                      'Please revise the library-change proposal above.',
+                    )
+                  }
+                  onRefreshProposal={() =>
+                    insertSuggestedRequest(
+                      'Prepare a fresh library-change proposal.',
+                    )
+                  }
+                  onRetryArtifact={(item) =>
+                    insertSuggestedRequest(
+                      `Help me retry generation of "${item.title}" (type: ${item.itemType}, ID: ${item.id}) using its original source documents. Verify its status and what already completed first.`,
+                    )
+                  }
+                  onRecoverResponse={() =>
+                    insertSuggestedRequest(
+                      'Continue the request above. Verify what already completed before retrying any work.',
+                    )
+                  }
+                />
+                {visibleQuestions?.entryId === entry.id ? (
+                  <AgentQuestionCard
+                    key={visibleQuestions.entryId}
+                    questions={visibleQuestions.questions}
+                    disabled={isWorking}
+                    onSubmit={(message) =>
+                      void handlers.handleSend(message, {
+                        fromQuestionCard: true,
+                        libraryChangeApprovals:
+                          visibleQuestions.libraryChangeApprovals,
+                      })
+                    }
+                    onDismiss={() =>
+                      setDismissedQuestionsId(visibleQuestions.entryId)
+                    }
+                  />
+                ) : null}
+              </div>
             ))}
             <div ref={scrollRef} />
           </div>
-        )}
-      </div>
-
-      {error ? (
-        <div className="border-t border-border px-4 py-2 text-sm text-destructive">
-          {error}
         </div>
-      ) : null}
-
-      <div className="border-t border-border">
-        {visibleQuestions ? (
-          <AgentQuestionCard
-            key={visibleQuestions.entryId}
-            questions={visibleQuestions.questions}
-            disabled={isWorking}
-            onSubmit={(message) =>
-              void handleSend(message, {
-                fromQuestionCard: true,
-                libraryChangeApprovals,
-              })
-            }
-            onDismiss={() => setDismissedQuestionsId(visibleQuestions.entryId)}
-          />
-        ) : null}
-
-        <form onSubmit={handleSubmit} className="p-3">
-          {slashMenu.picked ? (
-            <div className="mb-2">
-              <AgentPromptChip
-                name={slashMenu.picked.name}
-                onRemove={
-                  isWorking ? undefined : () => slashMenu.setPicked(null)
-                }
-              />
-            </div>
-          ) : null}
-          <div className="relative">
-            {slashMenu.isOpen && !isWorking ? (
-              <AgentPromptMenu menu={slashMenu} />
-            ) : null}
-            <Textarea
-              ref={textareaRef}
-              value={input}
-              onChange={slashMenu.handleChange}
-              onSelect={slashMenu.handleSelect}
-              onKeyDown={(event) => {
-                slashMenu.handleKeyDown(event);
-              }}
-              placeholder={
-                visibleQuestions
-                  ? 'Or reply in your own words...'
-                  : slashMenu.picked
-                    ? 'Add details for this run (optional)...'
-                    : libraryChangeApprovals
-                      ? 'Describe how to organize your library...'
-                      : pinnedThreadId
-                        ? 'Ask the agent...'
-                        : 'Ask the agent, or type / for saved prompts...'
-              }
-              rows={3}
-              maxLength={MAX_MESSAGE_LENGTH}
-              showCharCount
-              disabled={isWorking}
-              aria-expanded={slashMenu.isOpen}
-              aria-autocomplete="list"
-            />
-          </div>
-          <div className="mt-2 flex items-center justify-between gap-2">
-            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-              {canOrganize ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={libraryChangeApprovals ? 'secondary' : 'outline'}
-                  aria-pressed={libraryChangeApprovals}
-                  disabled={isWorking || answeringLibraryQuestions}
-                  onClick={() => setOrganizeLibrary((selected) => !selected)}
-                  className="gap-1.5"
-                >
-                  <FolderTree size={14} aria-hidden="true" />
-                  Organize library
-                </Button>
-              ) : null}
-              {locationContext && !contextDismissed ? (
-                <AgentContextPill
-                  locationContext={locationContext}
-                  onRemove={() => setContextDismissed(true)}
-                  disabled={isWorking}
-                />
-              ) : null}
-              {locationContext && contextDismissed ? (
-                <AgentRestoreContextPill
-                  onRestore={() => setContextDismissed(false)}
-                  disabled={isWorking}
-                />
-              ) : null}
-            </div>
-            {isWorking ? (
+        {error ? (
+          <div
+            role="alert"
+            className="mx-auto w-full max-w-[812px] px-4 pt-2 text-sm text-destructive sm:px-6"
+          >
+            {error}
+            {handlers.hasFailedSend ? (
               <Button
                 type="button"
+                variant="ghost"
                 size="sm"
-                variant="outline"
-                disabled={!canStop}
-                className="gap-2"
-                onClick={() => void handleStop()}
-                aria-label="Stop the agent"
+                className="ml-2"
+                disabled={isWorking}
+                onClick={handlers.handleRetrySend}
               >
-                <Square size={14} />
-                {turn?.cancelRequested || isStopping ? 'Stopping...' : 'Stop'}
+                Retry message
               </Button>
-            ) : (
-              <Button
-                type="submit"
-                size="sm"
-                disabled={!input.trim() && !slashMenu.picked}
-                className="gap-2"
-              >
-                <Send size={14} />
-                Send
-              </Button>
-            )}
+            ) : null}
           </div>
-        </form>
+        ) : null}
+        {composer}
+        {showWelcome && !pinnedThreadId ? (
+          <div className="mx-auto mt-3 flex max-w-[780px] flex-wrap justify-center gap-2 px-4 pb-3">
+            {slashMenu.defaultShortcuts.map((prompt, index) => {
+              const Icon =
+                [FileText, ListChecks, FolderTree][index] ?? Sparkles;
+              return (
+                <Button
+                  key={`${prompt.source}-${prompt.id}`}
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-auto gap-2 rounded-xl bg-transparent px-3 py-2.5 text-xs font-normal text-muted-foreground hover:border-primary/50 hover:bg-primary/10"
+                  onClick={() => slashMenu.handlePick(prompt)}
+                >
+                  <Icon
+                    size={14}
+                    className="text-primary/80"
+                    aria-hidden="true"
+                  />
+                  {prompt.name}
+                </Button>
+              );
+            })}
+          </div>
+        ) : null}
+        <div
+          className={cn('min-h-8 flex-1 sm:min-h-14', !showWelcome && 'hidden')}
+        />
       </div>
     </section>
   );

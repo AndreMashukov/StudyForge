@@ -1,144 +1,190 @@
-import React from 'react';
+import { useId, useRef, type RefObject } from 'react';
+import * as Popover from '@radix-ui/react-popover';
 import { Link } from 'react-router-dom';
-import { CopyPlus, Settings2 } from 'lucide-react';
+import { CopyPlus, Search, Settings2, Sparkles, X } from 'lucide-react';
 import type { IAgentPromptMenuItem } from '@shared-types';
+import { Input } from '../ui/Input';
+import { Button } from '../ui/Button';
 import { Spinner } from '../ui/Spinner';
 import { cn } from '../../lib/utils';
 import type { IAgentPromptSlashMenu } from './hooks/useAgentPromptSlashMenu';
 
 export const AGENT_PROMPTS_MANAGE_PATH = '/rules?type=agent';
 
-interface IAgentPromptMenuRow {
-  item: IAgentPromptMenuItem;
-  index: number;
+interface IAgentPromptMenu {
   menu: IAgentPromptSlashMenu;
+  textareaRef: RefObject<HTMLTextAreaElement | null>;
 }
 
-const AgentPromptMenuRow: React.FC<IAgentPromptMenuRow> = ({
-  item,
-  index,
-  menu,
-}) => {
-  const active = index === menu.activeIndex;
-  return (
-    <li
-      id={`agent-prompt-option-${item.source}-${item.id}`}
-      role="option"
-      aria-selected={active}
-      className={cn(
-        'flex cursor-pointer items-start gap-2 rounded-md px-2 py-1.5',
-        active ? 'bg-muted' : 'hover:bg-muted/60',
-      )}
-      onMouseEnter={() => menu.setActiveIndex(index)}
-      onMouseDown={(event) => {
-        // Keep focus in the composer.
-        event.preventDefault();
-        menu.handlePick(item);
-      }}
-    >
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-medium text-foreground">
-          /{item.name}
-        </p>
-        {item.description ? (
-          <p className="truncate text-xs text-muted-foreground">
-            {item.description}
-          </p>
-        ) : null}
-      </div>
-      {item.source === 'blueprint' ? (
+export const AgentPromptMenu = ({ menu, textareaRef }: IAgentPromptMenu) => {
+  const searchRef = useRef<HTMLInputElement>(null);
+  const searchId = useId();
+  const hasItems = menu.own.length + menu.suggested.length > 0;
+  function renderRow(item: IAgentPromptMenuItem, index: number) {
+    return (
+      <li
+        key={`${item.source}-${item.id}`}
+        role="presentation"
+        className="flex items-center gap-1"
+      >
         <button
           type="button"
-          className="flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-xs text-muted-foreground hover:bg-background hover:text-foreground disabled:opacity-50"
-          aria-label={`Save a copy of ${item.name}`}
-          disabled={menu.savingCopyId === item.id}
-          onMouseDown={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            void menu.handleSaveCopy(item);
-          }}
-        >
-          {menu.savingCopyId === item.id ? (
-            <Spinner size="xs" />
-          ) : (
-            <CopyPlus className="h-3.5 w-3.5" aria-hidden="true" />
+          role="option"
+          aria-selected={menu.activeIndex === index}
+          className={cn(
+            'flex min-w-0 flex-1 items-start gap-3 rounded-lg px-3 py-2.5 text-left hover:bg-primary/10 focus-visible:bg-primary/10',
+            menu.activeIndex === index && 'bg-primary/10',
           )}
-          Save a copy
+          onMouseEnter={() => menu.setActiveIndex(index)}
+          onFocus={() => menu.setActiveIndex(index)}
+          onClick={() => menu.handlePick(item)}
+        >
+          <Sparkles
+            size={15}
+            className="mt-0.5 shrink-0 text-primary"
+            aria-hidden="true"
+          />
+          <span className="min-w-0">
+            <span className="block break-words text-sm font-medium">
+              {item.name}
+            </span>
+            {item.description ? (
+              <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">
+                {item.description}
+              </span>
+            ) : null}
+          </span>
         </button>
-      ) : null}
-    </li>
-  );
-};
-
-/** The "/" menu above the agent composer (ADR 017). */
-export const AgentPromptMenu: React.FC<{ menu: IAgentPromptSlashMenu }> = ({
-  menu,
-}) => {
-  const hasItems = menu.own.length + menu.suggested.length > 0;
+        {item.source === 'blueprint' ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="h-8 w-8 shrink-0 text-muted-foreground"
+            title={`Save a copy of ${item.name}`}
+            aria-label={`Save a copy of ${item.name}`}
+            disabled={menu.savingCopyId === item.id}
+            onClick={() => void menu.handleSaveCopy(item)}
+          >
+            {menu.savingCopyId === item.id ? (
+              <Spinner size="xs" />
+            ) : (
+              <CopyPlus size={14} aria-hidden="true" />
+            )}
+          </Button>
+        ) : null}
+      </li>
+    );
+  }
   return (
-    <div
-      className="absolute bottom-full left-0 right-0 z-20 mb-2 overflow-hidden rounded-lg border border-border bg-popover text-popover-foreground shadow-lg"
-      role="dialog"
-      aria-label="Saved prompts"
-    >
-      <div className="max-h-72 overflow-y-auto p-1">
-        {menu.isLoading && !hasItems ? (
-          <div className="flex items-center gap-2 px-2 py-2 text-sm text-muted-foreground">
-            <Spinner size="xs" />
-            Loading prompts...
-          </div>
-        ) : !hasItems ? (
-          <p className="px-2 py-2 text-sm text-muted-foreground">
-            {menu.query
-              ? `No prompts match "/${menu.query}".`
-              : 'No prompts yet. Ask the assistant to save one, or create one in Prompts.'}
-          </p>
-        ) : (
-          <ul role="listbox" aria-label="Saved prompts">
-            {menu.own.length > 0 ? (
-              <li
-                role="presentation"
-                className="px-2 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground"
-              >
-                Your prompts
-              </li>
-            ) : null}
-            {menu.own.map((item, index) => (
-              <AgentPromptMenuRow
-                key={`rule-${item.id}`}
-                item={item}
-                index={index}
-                menu={menu}
-              />
-            ))}
-            {menu.suggested.length > 0 ? (
-              <li
-                role="presentation"
-                className="px-2 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground"
-              >
-                Suggested
-              </li>
-            ) : null}
-            {menu.suggested.map((item, index) => (
-              <AgentPromptMenuRow
-                key={`blueprint-${item.id}`}
-                item={item}
-                index={menu.own.length + index}
-                menu={menu}
-              />
-            ))}
-          </ul>
-        )}
-      </div>
-      <Link
-        to={AGENT_PROMPTS_MANAGE_PATH}
-        className="flex items-center gap-2 border-t border-border px-3 py-2 text-xs text-muted-foreground hover:bg-muted/60 hover:text-foreground"
-        onMouseDown={(event) => event.preventDefault()}
-        onClick={menu.handleDismiss}
+    <Popover.Portal>
+      <Popover.Content
+        side="top"
+        align="start"
+        sideOffset={10}
+        collisionPadding={12}
+        className="agent-surface z-[1200] flex max-h-[var(--radix-popover-content-available-height)] w-[var(--radix-popover-trigger-width)] min-w-[min(20rem,calc(100vw-1.5rem))] max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-xl border border-border bg-card p-1.5 text-foreground shadow-2xl outline-none sm:min-w-[min(32rem,calc(100vw-2rem))]"
+        aria-label="Prompts"
+        onEscapeKeyDown={(event) => {
+          event.stopPropagation();
+          menu.handleDismiss();
+        }}
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          if (!menu.fromSlash) searchRef.current?.focus();
+        }}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          textareaRef.current?.focus({ preventScroll: true });
+        }}
+        onInteractOutside={(event) => {
+          const target = event.target;
+          if (
+            target instanceof Element &&
+            ((target === textareaRef.current && menu.fromSlash) ||
+              target.closest('[data-agent-prompt-trigger]'))
+          )
+            event.preventDefault();
+        }}
       >
-        <Settings2 className="h-3.5 w-3.5" aria-hidden="true" />
-        Manage prompts
-      </Link>
-    </div>
+        <div className="flex items-center justify-between px-2 pb-1 pt-1 text-sm font-medium">
+          Prompts
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="h-7 w-7"
+            aria-label="Close prompts"
+            onClick={menu.handleDismiss}
+          >
+            <X size={15} />
+          </Button>
+        </div>
+        {!menu.fromSlash ? (
+          <div className="relative mx-1 mb-2">
+            <Search
+              size={15}
+              className="absolute left-3 top-2.5 text-muted-foreground"
+              aria-hidden="true"
+            />
+            <label className="sr-only" htmlFor={searchId}>
+              Search prompts
+            </label>
+            <Input
+              id={searchId}
+              ref={searchRef}
+              value={menu.query}
+              onChange={(event) => menu.setQuery(event.target.value)}
+              onKeyDown={menu.handleMenuKeyDown}
+              placeholder="Search prompts…"
+              className="h-9 pl-9 text-sm"
+            />
+          </div>
+        ) : null}
+        <div className="min-h-0 overflow-y-auto overscroll-contain">
+          {menu.isLoading && !hasItems ? (
+            <div className="flex items-center gap-2 p-3 text-sm text-muted-foreground">
+              <Spinner size="xs" /> Loading prompts…
+            </div>
+          ) : !hasItems ? (
+            <p className="p-3 text-sm text-muted-foreground">
+              {menu.query
+                ? 'No prompts match your search.'
+                : 'No prompts available. Create one in Prompts.'}
+            </p>
+          ) : (
+            <ul role="listbox" aria-label="Available prompts">
+              {menu.own.length ? (
+                <li
+                  role="presentation"
+                  className="px-3 pb-1 pt-2 text-[10px] uppercase tracking-wider text-muted-foreground"
+                >
+                  Your prompts
+                </li>
+              ) : null}
+              {menu.own.map((item, index) => renderRow(item, index))}
+              {menu.suggested.length ? (
+                <li
+                  role="presentation"
+                  className="px-3 pb-1 pt-3 text-[10px] uppercase tracking-wider text-muted-foreground"
+                >
+                  Default prompts
+                </li>
+              ) : null}
+              {menu.suggested.map((item, index) =>
+                renderRow(item, index + menu.own.length),
+              )}
+            </ul>
+          )}
+        </div>
+        <Link
+          to={AGENT_PROMPTS_MANAGE_PATH}
+          className="mt-1 flex shrink-0 items-center gap-2 border-t border-border px-3 py-2.5 text-xs text-muted-foreground hover:text-foreground"
+          onClick={menu.handleDismiss}
+        >
+          <Settings2 size={14} /> Manage prompts
+        </Link>
+      </Popover.Content>
+    </Popover.Portal>
   );
 };

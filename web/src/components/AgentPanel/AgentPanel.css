@@ -1,0 +1,23 @@
+.agent-panel,
+.agent-surface {
+  --background: 33 33 33;
+  --foreground: 236 236 236;
+  --card: 40 38 43;
+  --popover: 40 38 43;
+  --popover-foreground: 236 236 236;
+  --muted: 47 45 49;
+  --muted-foreground: 166 160 174;
+  --border: 65 59 71;
+  --input: 47 45 49;
+  color-scheme: dark;
+}
+
+.agent-panel textarea {
+  scrollbar-width: thin;
+}
+
+.agent-panel .markdown-content,
+.agent-panel .markdown-content > * {
+  min-width: 0;
+  max-width: 100%;
+}

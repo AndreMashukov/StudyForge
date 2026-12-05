@@ -4,7 +4,7 @@
  *
  *   tsx scripts/release/plan.ts --facts .release/facts.json --out .release/plan.json --summary .release/plan.md [--preview]
  *
- * Diff mode calls the LLM (TOGETHER_API_KEY). If the LLM fails or keeps returning an invalid
+ * Diff mode calls the LLM (ANTHROPIC_API_KEY). If the LLM fails or keeps returning an invalid
  * plan, this exits non-zero and the release does not run. deploy-all mode never calls the LLM.
  * Outside --preview, blockers also exit non-zero (after writing the summary).
  */
@@ -39,8 +39,8 @@ async function main(): Promise<void> {
   if (facts.mode === 'deploy-all' || facts.changedFiles.length === 0) {
     plan = mergePlan(facts, null, null);
   } else {
-    const apiKey = process.env.TOGETHER_API_KEY;
-    if (!apiKey) throw new Error('TOGETHER_API_KEY is not set — the release planner cannot run.');
+    const apiKey = process.env.ANTHROPIC_API_KEY;
+    if (!apiKey) throw new Error('ANTHROPIC_API_KEY is not set — the release planner cannot run.');
     const result = await proposeWithLlm(facts, apiKey);
     console.log(`LLM plan accepted after ${result.attempts} attempt(s) (${result.model}).`);
     plan = mergePlan(facts, result.proposal, result.model);

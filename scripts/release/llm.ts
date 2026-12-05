@@ -1,5 +1,5 @@
 /**
- * Release planner call: Together AI's Anthropic-compatible Messages API via @anthropic-ai/sdk.
+ * Release planner call: MiniMax's Anthropic-compatible Messages API via @anthropic-ai/sdk.
  * One request with the facts + diff, no tools. The reply must be a JSON proposal that passes
  * validateProposal(); on failure the errors are fed back (up to LLM_MAX_ATTEMPTS). If every try fails, the release fails.
  */

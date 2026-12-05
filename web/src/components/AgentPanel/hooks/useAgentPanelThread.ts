@@ -1,9 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AgentScope } from '@shared-types';
-import {
-  readActiveThreadId,
-  writeActiveThreadId,
-} from '../agentThreadStorage';
+import { readActiveThreadId, writeActiveThreadId } from '../agentThreadStorage';
 
 export interface IUseAgentPanelThread {
   threadId: string | undefined;
@@ -26,7 +23,11 @@ export function useAgentPanelThread(input: {
   initialThread?: { threadId: string | null };
 }): IUseAgentPanelThread {
   const { userId, scope, directoryId, pinnedThreadId, initialThread } = input;
-  const [threadId, setThreadId] = useState<string | undefined>();
+  const [threadId, setThreadId] = useState<string | undefined>(() =>
+    initialThread
+      ? (initialThread.threadId ?? undefined)
+      : readActiveThreadId(userId, scope, directoryId),
+  );
   const initialThreadRef = useRef(initialThread);
 
   useEffect(() => {

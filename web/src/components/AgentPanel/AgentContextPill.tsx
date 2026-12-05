@@ -1,6 +1,11 @@
 import React from 'react';
 import { FileText, Folder, ScrollText, X } from 'lucide-react';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../ui/Tooltip';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '../ui/Tooltip';
 import { cn } from '../../lib/utils';
 import type { IAgentLocationContext } from './useAgentLocationContext';
 
@@ -32,8 +37,9 @@ export const AgentContextPill: React.FC<IAgentContextPill> = ({
       <Tooltip>
         <TooltipTrigger asChild>
           <span
+            tabIndex={0}
             className={cn(
-              'inline-flex max-w-full items-center gap-1.5 rounded-full border border-border bg-muted/40 py-1 pl-2.5 pr-1 text-xs text-muted-foreground',
+              'inline-flex max-w-full items-center gap-1.5 rounded-lg border border-border bg-foreground/5 py-1 pl-2.5 pr-1 text-xs text-muted-foreground',
               disabled && 'opacity-60',
             )}
           >
@@ -50,7 +56,9 @@ export const AgentContextPill: React.FC<IAgentContextPill> = ({
             </button>
           </span>
         </TooltipTrigger>
-        <TooltipContent side="top">{locationContext.tooltipPath}</TooltipContent>
+        <TooltipContent side="top">
+          {locationContext.tooltipPath}
+        </TooltipContent>
       </Tooltip>
     </TooltipProvider>
   );

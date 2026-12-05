@@ -18,7 +18,9 @@ Web deploys only when nx marks `web` affected (or the `firebase.json` hosting se
 ## Required GitHub Secrets
 
 ```
-TOGETHER_API_KEY                 # secret
+ANTHROPIC_API_KEY                # secret (MiniMax key)
+ANTHROPIC_BASE_URL               # optional variable (MiniMax Anthropic endpoint)
+ANTHROPIC_MODEL                  # optional variable (MiniMax model ID)
 GCP_WIF_PROVIDER                 # variable (gh variable list)
 GCP_RELEASE_SA                   # variable
 GCP_RELEASE_PREVIEW_SA           # variable

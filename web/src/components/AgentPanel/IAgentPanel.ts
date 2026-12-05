@@ -4,6 +4,7 @@ import type {
   AgentProposedDelete,
   AgentQuestion,
   AgentScope,
+  AgentReferencedItem,
 } from '@shared-types';
 
 export interface IAgentPanel {
@@ -34,6 +35,10 @@ export interface IAgentChatMessage {
   /** Delete proposals still awaiting confirmation (confirmed ones are hidden). */
   proposedDeletes: AgentProposedDelete[];
   onDeleteConfirmed: (proposal: AgentProposedDelete) => void;
+  onReviseProposal?: () => void;
+  onRefreshProposal?: () => void;
+  onRetryArtifact?: (item: AgentReferencedItem) => void;
+  onRecoverResponse?: () => void;
 }
 
 export interface IAgentDeleteProposalCard {

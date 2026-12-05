@@ -22,7 +22,9 @@ Production deploys via GitHub Actions on push to `main` — see `scripts/release
 
 | Secret / variable | Purpose |
 |--------|---------|
-| `TOGETHER_API_KEY` (secret) | Release planner LLM (Together AI, MiniMax M3.1 Flash) |
+| `ANTHROPIC_API_KEY` (secret) | Release planner LLM (MiniMax) |
+| `ANTHROPIC_BASE_URL` (optional variable) | Release planner endpoint; defaults to `https://api.minimax.io/anthropic` |
+| `ANTHROPIC_MODEL` (optional variable) | Release planner model; defaults to `MiniMax-M3.1-Flash` |
 | `GCP_WIF_PROVIDER` (variable) | Workload Identity Federation provider — from `scripts/release/setup-release-identity.sh` |
 | `GCP_RELEASE_SA` (variable) | Deploy service account (main only) |
 | `GCP_RELEASE_PREVIEW_SA` (variable) | Read-only planner service account (PR previews + plan job) |
@@ -54,7 +56,7 @@ The `admin` app deploys separately to Vercel:
 | `Failed to authenticate` / `Premature close` on deploy | Keep Node pinned to `22.22.0` — see `skills/firebase-hosting` |
 | `google-github-actions/auth` fails | `GCP_WIF_PROVIDER` / `GCP_RELEASE_*SA` variables unset, or the run is not on `refs/heads/main` |
 | Release blocked: ledger not seeded | Run `tsx scripts/release/seed-migration-ledger.ts --write` once |
-| Release planner LLM failed | Together API down or an invalid plan on every attempt — the release aborts by design; re-run the workflow |
+| Release planner LLM failed | MiniMax API down or an invalid plan on every attempt — the release aborts by design; re-run the workflow |
 | CORS 404 on callable functions | Emulator/deploy `--project` does not match `NX_PUBLIC_FIREBASE_PROJECT_ID` |
 | Build succeeds but app shows demo config | `NX_PUBLIC_*` secrets missing in the build step env block |
 
