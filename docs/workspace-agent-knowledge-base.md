@@ -280,6 +280,8 @@ For language learning, humanities, or simple reading topics:
 - use Doc HTML Format when needed
 - skip math and plot blueprints unless the user asks for them
 
+Formulas in quizzes need no prompt. Quiz generation (quizzes, sequence quizzes, match quizzes and diagram quizzes) writes formulas on its own when the source document has maths, and the app draws them. Do not attach "Web Math Formula Rendering" to a folder for quizzes: that prompt is for documents. Diagram quizzes keep formulas to the question and hint; their diagrams stay plain text.
+
 ### Blueprint categories
 
 Published blueprints cover these applicability values:
