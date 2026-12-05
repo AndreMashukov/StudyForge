@@ -24,6 +24,12 @@ Firestore data migrations and backfills. The release pipeline (`.github/workflow
 
 The header is also what the planner LLM reads to decide whether this release needs the script, so describe what it changes and which feature it supports.
 
+`publish-default-agent-prompts.ts` publishes the Focused chat welcome shortcuts
+(Summarize documents, Create a quiz, Organize library) as shared agent blueprints.
+It creates missing records only, preserving admin edits and archived records.
+Use `--emulator` for local verification; publication in production belongs to the
+release pipeline.
+
 ## Migration ledger
 
 Firestore `_releaseMigrations/{scriptFile}` records every script that has been applied. A script with a ledger entry never runs again. Scripts that existed before the ledger were seeded as `pre-ledger-seed` (`yarn release:seed-ledger --write`).

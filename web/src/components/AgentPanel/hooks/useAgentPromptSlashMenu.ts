@@ -9,6 +9,7 @@ import {
 } from 'react';
 import {
   buildAgentPromptMenu,
+  DEFAULT_AGENT_PROMPT_IDS,
   findAgentPromptSlashTrigger,
   RuleApplicability,
   RuleColor,
@@ -37,6 +38,11 @@ export interface IAgentPromptSlashMenu {
   handlePick: (item: IAgentPromptMenuItem) => void;
   handleSaveCopy: (item: IAgentPromptMenuItem) => Promise<void>;
   handleDismiss: () => void;
+  handleOpen: () => void;
+  setQuery: (query: string) => void;
+  fromSlash: boolean;
+  handleMenuKeyDown: (event: KeyboardEvent<HTMLElement>) => boolean;
+  defaultShortcuts: IAgentPromptMenuItem[];
   handleChange: (event: ChangeEvent<HTMLTextAreaElement>) => void;
   handleSelect: (event: SyntheticEvent<HTMLTextAreaElement>) => void;
   /** Returns true when the key was handled by the menu. */
@@ -54,20 +60,31 @@ export function useAgentPromptSlashMenu(input: {
   setValue: (value: string) => void;
   maxLength: number;
   textareaRef: RefObject<HTMLTextAreaElement | null>;
+  picked: IAgentPromptMenuItem | null;
+  setPicked: (item: IAgentPromptMenuItem | null) => void;
 }): IAgentPromptSlashMenu {
-  const { enabled, value, setValue, maxLength, textareaRef } = input;
+  const {
+    enabled,
+    value,
+    setValue,
+    maxLength,
+    textareaRef,
+    picked,
+    setPicked,
+  } = input;
   const { showToast } = useToast();
   const [caret, setCaret] = useState(value.length);
-  const [picked, setPicked] = useState<IAgentPromptMenuItem | null>(null);
+  const [manuallyOpen, setManuallyOpen] = useState(false);
+  const [manualQuery, setManualQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const [dismissedStart, setDismissedStart] = useState<number | null>(null);
-  const [hasOpened, setHasOpened] = useState(false);
   const [savingCopyId, setSavingCopyId] = useState<string | null>(null);
 
   const trigger =
     enabled && !picked ? findAgentPromptSlashTrigger(value, caret) : null;
-  const isOpen = Boolean(trigger) && trigger?.start !== dismissedStart;
-  const skipData = !enabled || (!isOpen && !hasOpened);
+  const fromSlash = Boolean(trigger) && trigger?.start !== dismissedStart;
+  const isOpen = enabled && (manuallyOpen || fromSlash);
+  const skipData = !enabled;
 
   const { data: rules, isLoading: isRulesLoading } = useGetRulesQuery(
     undefined,
@@ -77,7 +94,7 @@ export function useAgentPromptSlashMenu(input: {
     useListSuggestedAgentPromptsQuery(undefined, { skip: skipData });
   const [createRule] = useCreateRuleMutation();
 
-  const query = trigger?.query ?? '';
+  const query = manuallyOpen ? manualQuery : (trigger?.query ?? '');
   const menu = useMemo(
     () =>
       buildAgentPromptMenu({
@@ -92,6 +109,24 @@ export function useAgentPromptSlashMenu(input: {
     [menu.own, menu.suggested],
   );
   const clampedIndex = Math.min(activeIndex, Math.max(items.length - 1, 0));
+  const defaultShortcuts = useMemo(() => {
+    const unfiltered = buildAgentPromptMenu({
+      rules: rules ?? [],
+      suggested: suggestedPrompts ?? [],
+      query: '',
+    });
+    return Object.values(DEFAULT_AGENT_PROMPT_IDS).flatMap((id) => {
+      const copy = rules?.find(
+        (rule) =>
+          rule.sourceBlueprintId === id &&
+          rule.applicableTo.includes(RuleApplicability.AGENT),
+      );
+      const item = copy
+        ? unfiltered.own.find((entry) => entry.id === copy.id)
+        : unfiltered.suggested.find((entry) => entry.id === id);
+      return item ? [item] : [];
+    });
+  }, [rules, suggestedPrompts]);
 
   const placeCaret = useCallback(
     (position: number) => {
@@ -109,18 +144,19 @@ export function useAgentPromptSlashMenu(input: {
 
   const handlePick = useCallback(
     (item: IAgentPromptMenuItem) => {
-      if (!trigger) {
-        return;
+      const before = trigger ? value.slice(0, trigger.start) : value;
+      if (trigger) {
+        const end = trigger.start + 1 + trigger.query.length;
+        const after = value.slice(end).replace(/^\s+/, '');
+        setValue(`${before}${after}`);
       }
-      const end = trigger.start + 1 + trigger.query.length;
-      const before = value.slice(0, trigger.start);
-      const after = value.slice(end).replace(/^\s+/, '');
-      setValue(`${before}${after}`);
       setPicked(item);
+      setManuallyOpen(false);
+      setManualQuery('');
       setActiveIndex(0);
       placeCaret(before.length);
     },
-    [placeCaret, setValue, trigger, value],
+    [placeCaret, setPicked, setValue, trigger, value],
   );
 
   const handleSaveCopy = useCallback(
@@ -142,7 +178,10 @@ export function useAgentPromptSlashMenu(input: {
           sourceBlueprintVersion: prompt.version,
           sourceBlueprintName: prompt.name,
         }).unwrap();
-        showToast(`Saved a copy of "${prompt.name}" to your prompts`, 'success');
+        showToast(
+          `Saved a copy of "${prompt.name}" to your prompts`,
+          'success',
+        );
       } catch {
         // The global error toast middleware shows the failure.
       } finally {
@@ -153,6 +192,7 @@ export function useAgentPromptSlashMenu(input: {
   );
 
   const handleDismiss = useCallback(() => {
+    setManuallyOpen(false);
     if (trigger) {
       setDismissedStart(trigger.start);
     }
@@ -168,9 +208,6 @@ export function useAgentPromptSlashMenu(input: {
       const nextTrigger = enabled
         ? findAgentPromptSlashTrigger(nextValue, nextCaret)
         : null;
-      if (nextTrigger) {
-        setHasOpened(true);
-      }
       if (!nextTrigger || nextTrigger.start !== dismissedStart) {
         setDismissedStart(null);
       }
@@ -185,22 +222,20 @@ export function useAgentPromptSlashMenu(input: {
     [],
   );
 
-  const handleKeyDown = useCallback(
-    (event: KeyboardEvent<HTMLTextAreaElement>): boolean => {
+  const handleMenuKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLElement>): boolean => {
       if (isOpen) {
         if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
           event.preventDefault();
           if (items.length > 0) {
             const step = event.key === 'ArrowDown' ? 1 : -1;
-            setActiveIndex(
-              (clampedIndex + step + items.length) % items.length,
-            );
+            setActiveIndex((clampedIndex + step + items.length) % items.length);
           }
           return true;
         }
         if (
           (event.key === 'Enter' && !event.shiftKey) ||
-          event.key === 'Tab'
+          (event.key === 'Tab' && fromSlash)
         ) {
           const item = items[clampedIndex];
           if (item) {
@@ -217,7 +252,13 @@ export function useAgentPromptSlashMenu(input: {
           return true;
         }
       }
-      // Backspace at the very start removes the picked prompt.
+      return false;
+    },
+    [clampedIndex, fromSlash, handleDismiss, handlePick, isOpen, items],
+  );
+  const handleKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLTextAreaElement>): boolean => {
+      if (handleMenuKeyDown(event)) return true;
       if (
         picked &&
         event.key === 'Backspace' &&
@@ -230,7 +271,7 @@ export function useAgentPromptSlashMenu(input: {
       }
       return false;
     },
-    [clampedIndex, handleDismiss, handlePick, isOpen, items, picked],
+    [handleMenuKeyDown, picked, setPicked],
   );
 
   return {
@@ -247,6 +288,18 @@ export function useAgentPromptSlashMenu(input: {
     handlePick,
     handleSaveCopy,
     handleDismiss,
+    handleOpen: () => {
+      setManuallyOpen(true);
+      setManualQuery('');
+      setActiveIndex(0);
+    },
+    setQuery: (nextQuery: string) => {
+      setManualQuery(nextQuery);
+      setActiveIndex(0);
+    },
+    fromSlash,
+    handleMenuKeyDown,
+    defaultShortcuts,
     handleChange,
     handleSelect,
     handleKeyDown,

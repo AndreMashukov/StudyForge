@@ -107,6 +107,7 @@ export const AgentQuestionCard: React.FC<IAgentQuestionCard> = ({
   const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (event.key === 'Escape') {
       event.preventDefault();
+      event.stopPropagation();
       onDismiss();
       return;
     }
@@ -133,7 +134,7 @@ export const AgentQuestionCard: React.FC<IAgentQuestionCard> = ({
     <div
       role="group"
       aria-label="The agent has a question"
-      className="mx-3 mt-3 max-h-[38dvh] sm:max-h-[min(32rem,55dvh)] overflow-y-auto overscroll-contain rounded-xl border border-primary/30 bg-card shadow-sm"
+      className="mt-4 rounded-xl border border-primary/30 bg-card shadow-sm"
       onKeyDown={handleKeyDown}
     >
       <div className="flex items-center justify-between gap-2 px-4 pt-3">
@@ -185,7 +186,7 @@ export const AgentQuestionCard: React.FC<IAgentQuestionCard> = ({
         {question.question}
       </p>
 
-      <div className="space-y-1.5 px-3 pt-3" role="list">
+      <div className="space-y-1.5 px-3 pt-3">
         {question.options.map((option, index) => {
           const isHighlighted = highlight === index;
           const wasChosen = previousOptionIndex === index;
@@ -196,7 +197,6 @@ export const AgentQuestionCard: React.FC<IAgentQuestionCard> = ({
                 rowRefs.current[index] = element;
               }}
               type="button"
-              role="listitem"
               disabled={disabled}
               onClick={() => dispatch({ type: 'answer', answer: option.label })}
               onMouseEnter={() => setHighlight(index)}

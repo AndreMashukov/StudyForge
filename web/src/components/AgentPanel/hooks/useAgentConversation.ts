@@ -23,6 +23,7 @@ export interface IUseAgentConversation {
   threadData: GetAgentThreadResponse | undefined;
   threadError: unknown;
   isThreadLoading: boolean;
+  isThreadFetching: boolean;
   /** The turn the panel follows: the one just sent, or the thread's active turn. */
   turn: AgentTurn | null;
   /** A reply is being prepared (start in flight, queued or running). */
@@ -51,7 +52,11 @@ export function useAgentConversation(input: {
     data: threadQueryData,
     error: threadError,
     isLoading: isThreadLoading,
-  } = useGetAgentThreadQuery({ threadId: threadId ?? '' }, { skip: !threadId });
+    isFetching: isThreadFetching,
+  } = useGetAgentThreadQuery(
+    { threadId: threadId ?? '' },
+    { skip: !threadId, refetchOnMountOrArgChange: true },
+  );
   const threadData =
     threadQueryData?.thread.id === threadId ? threadQueryData : undefined;
 
@@ -83,6 +88,7 @@ export function useAgentConversation(input: {
     threadData,
     threadError,
     isThreadLoading,
+    isThreadFetching,
     turn,
     isWorking: Boolean(pending && !turn) || turnActive,
   };

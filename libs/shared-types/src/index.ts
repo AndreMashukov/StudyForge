@@ -2802,6 +2802,7 @@ export interface IBulkDeleteArtifactsRequest {
 
 export * from './feature-flags';
 export * from './rule-blueprints';
+export * from './default-agent-prompts';
 export * from './statistics-keys';
 
 export type {

@@ -1,7 +1,7 @@
 /**
- * Threads whose first startAgentTurn call is still in flight. A panel that
- * remounts in that window reads the thread as not found; it must keep the
- * thread selected and re-read it once the start lands, not forget it.
+ * New threads not yet confirmed by a client read. HTTP acknowledgement can
+ * precede the first Firestore query finishing, so a cached not-found response
+ * must not discard the selection or its draft in that window.
  */
 const startingThreadIds = new Set<string>();
 

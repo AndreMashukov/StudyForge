@@ -7,4 +7,5 @@ export interface IAgentThreadHistoryMenu {
   disabled?: boolean;
   onSelectThread: (threadId: string) => void;
   onNewChat: () => void;
+  onOpen?: () => void;
 }

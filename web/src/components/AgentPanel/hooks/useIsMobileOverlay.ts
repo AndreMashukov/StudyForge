@@ -4,7 +4,10 @@ const MOBILE_BREAKPOINT_PX = 768;
 
 /** Narrow viewport check for the overlay layout (only tracked when `enabled`). */
 export function useIsMobileOverlay(enabled: boolean): boolean {
-  const [isMobile, setIsMobile] = useState(false);
+  const [isMobile, setIsMobile] = useState(
+    () =>
+      typeof window !== 'undefined' && window.innerWidth < MOBILE_BREAKPOINT_PX,
+  );
 
   useEffect(() => {
     if (!enabled) {

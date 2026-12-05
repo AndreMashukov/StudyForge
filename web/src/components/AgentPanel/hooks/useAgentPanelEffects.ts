@@ -15,7 +15,7 @@ import { useAppDispatch } from '../../../hooks/redux';
 import type { IAgentConversationEntry } from '../../../services/agentConversation';
 import { threadMatchesPanelContext } from '../agentThreadStorage';
 import { isAgentThreadMissingError } from '../agentPanelErrors';
-import { isThreadStarting } from '../agentThreadStarts';
+import { clearThreadStarting, isThreadStarting } from '../agentThreadStarts';
 import type { IAgentPendingTurn } from './useAgentConversation';
 
 const RULE_CACHE_ACTION_KINDS = new Set<AgentActionKind>([
@@ -32,6 +32,7 @@ export function useAgentPanelEffects(input: {
   threadId: string | undefined;
   threadData: GetAgentThreadResponse | undefined;
   threadError: unknown;
+  isThreadFetching: boolean;
   turn: AgentTurn | null;
   entries: IAgentConversationEntry[];
   pendingTurn: IAgentPendingTurn | null;
@@ -46,6 +47,7 @@ export function useAgentPanelEffects(input: {
     threadId,
     threadData,
     threadError,
+    isThreadFetching,
     turn,
     entries,
     pendingTurn,
@@ -57,10 +59,15 @@ export function useAgentPanelEffects(input: {
   const dispatch = useAppDispatch();
   const seenActionKeysRef = useRef(new Set<string>());
   const refreshedTurnIdRef = useRef<string | null>(null);
+  const followBottomRef = useRef(true);
 
   // A remembered thread from another panel context, or one that was deleted.
   useEffect(() => {
-    if (threadData && !threadMatchesPanelContext(threadData.thread, scope, directoryId)) {
+    if (threadData) clearThreadStarting(threadData.thread.id);
+    if (
+      threadData &&
+      !threadMatchesPanelContext(threadData.thread, scope, directoryId)
+    ) {
       selectThread(undefined);
     }
   }, [directoryId, scope, selectThread, threadData]);
@@ -70,11 +77,19 @@ export function useAgentPanelEffects(input: {
       threadId &&
       threadError &&
       isAgentThreadMissingError(threadError) &&
+      !isThreadFetching &&
+      pendingTurn?.threadId !== threadId &&
       !isThreadStarting(threadId)
     ) {
       selectThread(undefined);
     }
-  }, [selectThread, threadError, threadId]);
+  }, [
+    isThreadFetching,
+    pendingTurn?.threadId,
+    selectThread,
+    threadError,
+    threadId,
+  ]);
 
   // New actions from the running turn: refresh rule caches and tell the host page.
   useEffect(() => {
@@ -109,7 +124,9 @@ export function useAgentPanelEffects(input: {
     ) {
       refreshedTurnIdRef.current = turn.id;
       dispatch(
-        agentThreadApi.util.invalidateTags([{ type: 'AgentThread', id: 'LIST' }]),
+        agentThreadApi.util.invalidateTags([
+          { type: 'AgentThread', id: 'LIST' },
+        ]),
       );
     }
   }, [dispatch, turn]);
@@ -128,7 +145,27 @@ export function useAgentPanelEffects(input: {
   }, [clearPendingTurn, pendingTurn, threadData?.messages]);
 
   const lastEntry = entries[entries.length - 1];
+  const hasEntries = entries.length > 0;
   useEffect(() => {
-    scrollRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [entries.length, lastEntry?.content, lastEntry?.live?.statusMessage, scrollRef]);
+    followBottomRef.current = true;
+    const container = scrollRef.current?.closest<HTMLElement>(
+      '[data-agent-scroll]',
+    );
+    if (!container) return;
+    const trackScroll = () => {
+      followBottomRef.current =
+        container.scrollHeight - container.clientHeight - container.scrollTop <
+        96;
+    };
+    container.addEventListener('scroll', trackScroll, { passive: true });
+    return () => container.removeEventListener('scroll', trackScroll);
+  }, [hasEntries, scrollRef, threadId]);
+  useEffect(() => {
+    if (entries.some((entry) => entry.pending)) followBottomRef.current = true;
+    const container = scrollRef.current?.closest<HTMLElement>(
+      '[data-agent-scroll]',
+    );
+    if (container && followBottomRef.current)
+      container.scrollTop = container.scrollHeight;
+  }, [entries, lastEntry?.content, lastEntry?.live?.statusMessage, scrollRef]);
 }
