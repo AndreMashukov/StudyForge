@@ -73,20 +73,24 @@ How a directory's contents are listed, identical on web and mobile (`directory-i
 _Avoid_: per-type artifact order, A–Z (for documents or artifacts)
 
 **Quiz**:
-Multiple-choice questions derived from one or more documents. Generic quiz type — not a diagram quiz or sequence quiz.
+Multiple-choice questions derived from one or more documents. Generic quiz type — not a diagram quiz or sequence quiz. Question text, options and hints can hold a **Formula**.
 _Avoid_: test, assessment (unless user-facing copy)
 
 **Diagram quiz**:
-Quiz where each question presents four Mermaid diagrams; the learner picks the diagram that correctly answers the prompt.
+Quiz where each question presents four Mermaid diagrams; the learner picks the diagram that correctly answers the prompt. The question and hint can hold a **Formula**; the diagrams cannot.
 _Avoid_: diagram test, mermaid quiz
 
 **Sequence quiz**:
-Ordering quiz: the learner arranges shuffled items into the correct sequence.
+Ordering quiz: the learner arranges shuffled items into the correct sequence. Items can hold a **Formula**.
 _Avoid_: ordering quiz, sort quiz
 
 **Match quiz**:
-Quiz where the learner pairs each prompt with its matching option.
+Quiz where the learner pairs each prompt with its matching option. Prompts and options can hold a **Formula**.
 _Avoid_: matching exercise (when naming the artifact type)
+
+**Formula**:
+LaTeX inside quiz text, written as `$…$` (inline) or `$$…$$` (display, question only). Generators write formulas in a quiz's questions, options, hints, sequence items and match chips whenever the source material has maths, and plain text otherwise; no prompt needs attaching. A formula is drawn when quiz text is shown: in the quiz players on web, in **Progress** (question, hint, both answers, match pairs), and in the mobile quiz player, where text with a formula is drawn by the web app's embed page in a web view. Formulas are display-only: the stored text is never changed, so grading still compares the original strings. A diagram quiz's question and hint can hold formulas; the diagrams themselves stay plain text. Flashcards do not draw formulas yet. See [ADR 021](docs/adr/021-quiz-text-formulas.md).
+_Avoid_: equation, math prompt (the "Web Math Formula Rendering" prompt is for documents, not quizzes)
 
 **Flashcard set**:
 Front/back cards (with optional descriptions) derived from source documents.
