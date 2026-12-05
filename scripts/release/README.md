@@ -19,7 +19,7 @@ successful release, so earlier unreleased changes still count. An explicit
 ```
 facts.ts  ── deterministic ──►  facts.json  ──►  plan.ts ──►  plan.json / plan.md
    │                                                │
-   ├ changed files since last successful release    ├ LLM proposal (Together · MiniMax M3.1 Flash,
+   ├ changed files since last successful release    ├ LLM proposal (MiniMax M3.1 Flash,
    ├ web? nx affected `web` / firebase.json hosting │   @anthropic-ai/sdk → /v1/messages, no tools)
    ├ rules/indexes? file changed                    ├ validateProposal(): allowlists, known names
    ├ per-function import closure (esbuild metafile) │   invalid → errors fed back (3 tries) → still invalid = FAIL
@@ -59,8 +59,8 @@ Set the `RELEASE_WORKSPACE_KNOWLEDGE_DOCUMENT_ID` Actions secret in the `product
 ## First-time setup
 
 1. `scripts/release/setup-release-identity.sh` (as a project owner). It creates the WIF pool and both service accounts, then prints the `gh variable set` commands.
-2. `gh secret set TOGETHER_API_KEY`
-3. `TOGETHER_API_KEY=… yarn release:smoke-llm`. This confirms `MiniMaxAI/MiniMax-M3.1-Flash` answers on Together's `/v1/messages`. If it doesn't, set the `RELEASE_LLM_BASE_URL` env in the workflow to a LiteLLM proxy (see Together's docs).
+2. `gh secret set ANTHROPIC_API_KEY` and enter the MiniMax key at the prompt. Optional repository variables: `gh variable set ANTHROPIC_BASE_URL --body "https://api.minimax.io/anthropic"` and `gh variable set ANTHROPIC_MODEL --body "MiniMax-M3.1-Flash"`.
+3. `ANTHROPIC_API_KEY=… yarn release:smoke-llm`. This confirms `MiniMax-M3.1-Flash` answers on MiniMax's `/anthropic/v1/messages`. Set `ANTHROPIC_BASE_URL` and `ANTHROPIC_MODEL` locally to test custom values. These match the workflow's repository variables; when unset, the defaults are `https://api.minimax.io/anthropic` and `MiniMax-M3.1-Flash`. See [MiniMax's Anthropic SDK guide](https://platform.minimax.io/docs/api-reference/text-anthropic-api).
 4. `firebase functions:artifacts:setpolicy --project study-forge-202604 --location asia-east1 --days 7`
 5. `gcloud auth application-default login && yarn release:seed-ledger --write`
 6. Run **Release** manually with `deploy_all=true`. With no earlier successful run there's no base to diff from, so ship everything once. (A push-triggered plan with no successful run on record fails rather than guessing a base.)
@@ -72,7 +72,7 @@ The seed refuses to run twice, and refuses while `scripts/migrations/` has uncom
 ```bash
 yarn nx run functions:build
 yarn tsx scripts/release/facts.ts --base origin/main --head HEAD --out .release/facts.json --offline
-TOGETHER_API_KEY=… yarn tsx scripts/release/plan.ts --facts .release/facts.json --out .release/plan.json --summary .release/plan.md --preview
+ANTHROPIC_API_KEY=… yarn tsx scripts/release/plan.ts --facts .release/facts.json --out .release/plan.json --summary .release/plan.md --preview
 yarn release:test && yarn release:typecheck
 ```
 

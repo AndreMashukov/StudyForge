@@ -13,7 +13,7 @@ Functions were deployed by hand, and CI only deployed Hosting. All functions shi
 `.github/workflows/release.yml` builds a **Release plan** in two halves:
 
 - **Deterministic facts**: web vs. functions (nx affected), rules and index file changes, and each function export's import closure. The closure comes from the esbuild metafile and ignores type-only edits. Code also reads the deployed functions, the secrets, and the **Migration ledger**.
-- **LLM proposal**: MiniMax M3.1 Flash on Together AI, called through `@anthropic-ai/sdk` against Together's Anthropic-compatible `/v1/messages`. It is one call with no tools, and it may only *add*: extra functions, allowlisted resource-level IAM grants, and which tagged pending migrations to run.
+- **LLM proposal**: MiniMax M3.1 Flash directly on MiniMax, called through `@anthropic-ai/sdk` against MiniMax's Anthropic-compatible `/anthropic/v1/messages`. The key, base URL, and model use `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL`, and `ANTHROPIC_MODEL`. It is one call with no tools, and it may only *add*: extra functions, allowlisted resource-level IAM grants, and which tagged pending migrations to run.
 
 Code validates the proposal against allowlists and merges it with the deterministic floor. The LLM can't remove a graph-affected function, choose a migration's **Release phase**, or issue a free-form command. The result runs **unattended** in a fixed order: rules/indexes (not awaited) → pre-functions migrations → functions → IAM → post-functions migrations → Platform agent knowledge publishing and indexing → web. The plan schedules knowledge publishing when `docs/workspace-agent-knowledge-base.md` changes.
 
@@ -27,7 +27,7 @@ Code validates the proposal against allowlists and merges it with the determinis
 
 ## Consequences
 
-- A Together outage blocks every release, web-only ones included. `workflow_dispatch` with `deploy_all=true` skips the LLM.
+- A MiniMax outage blocks every release, web-only ones included. `workflow_dispatch` with `deploy_all=true` skips the LLM.
 - The pipeline never deletes functions or indexes and never grants project-level IAM. These appear in the plan as manual actions.
 - Any change to a shared dependency (root `package.json`, `yarn.lock`, `tsconfig.base.json`, or a file `index.ts` imports first) deploys all functions.
 - Index builds aren't awaited, so a new query can fail with `FAILED_PRECONDITION` for a few minutes after a release.

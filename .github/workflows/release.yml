@@ -64,7 +64,7 @@ jobs:
       - run: yarn nx affected -t typecheck --parallel=3
 
   plan:
-    # Fork PRs get neither the Together key nor an OIDC token, so they get no preview.
+    # Fork PRs get neither the MiniMax key nor an OIDC token, so they get no preview.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -154,10 +154,12 @@ jobs:
           DEPLOY_ALL: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_all && '--deploy-all' || '' }}
         run: yarn tsx scripts/release/facts.ts --base "$NX_BASE" --head "$NX_HEAD" --out .release/facts.json $DEPLOY_ALL
 
-      - name: Plan release (Together AI · MiniMax M3.1 Flash)
+      - name: Plan release (MiniMax)
         if: steps.scope.outputs.mobile_only == 'false'
         env:
-          TOGETHER_API_KEY: ${{ secrets.TOGETHER_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          ANTHROPIC_BASE_URL: ${{ vars.ANTHROPIC_BASE_URL }}
+          ANTHROPIC_MODEL: ${{ vars.ANTHROPIC_MODEL }}
           PREVIEW: ${{ github.event_name == 'pull_request' && '--preview' || '' }}
         run: yarn tsx scripts/release/plan.ts --facts .release/facts.json --out .release/plan.json --summary .release/plan.md $PREVIEW
 
