@@ -20,6 +20,7 @@ import type {
   StatisticsRecentFailure,
 } from '@shared-types';
 import { Badge } from '../../../../components/ui/Badge';
+import { MathText } from '../../../../components/MathText';
 import { Button } from '../../../../components/ui/Button';
 import { Card, CardContent } from '../../../../components/ui/Card';
 import { Input } from '../../../../components/ui/Input';
@@ -271,7 +272,7 @@ export const FailureList = ({
                   )}
                 </div>
                 <h3 className="my-4 break-words text-base font-semibold leading-relaxed">
-                  {selected.questionText}
+                  <MathText text={selected.questionText} />
                 </h3>
                 <FailureAnswerComparison failure={selected} />
                 {selected.hint && (
@@ -280,7 +281,7 @@ export const FailureList = ({
                       Hint
                     </summary>
                     <p className="mt-3 whitespace-pre-wrap break-words">
-                      {selected.hint}
+                      <MathText text={selected.hint} />
                     </p>
                   </details>
                 )}

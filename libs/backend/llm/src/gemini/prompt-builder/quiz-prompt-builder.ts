@@ -5,6 +5,7 @@ import {
   buildQuizHintJsonRule,
   buildQuizHintExampleLine,
 } from './quiz-hint-prompt-builder';
+import { buildQuizMathInstruction } from './quiz-math-prompt-builder';
 
 /**
  * Quiz Prompt Builder for Gemini AI
@@ -202,6 +203,8 @@ ${additionalPrompt}
 - **NEVER use double quotes (") inside JSON string values**
 - **NEVER use backticks inside JSON string values**
 - **NEVER use escaped quotes (\") inside JSON string values**
+
+${buildQuizMathInstruction()}
 
 **ARRAY VALUES - CRITICAL:**
 - ❌ WRONG: ["Option 1", Send(), "Option 3"] (unquoted function name)

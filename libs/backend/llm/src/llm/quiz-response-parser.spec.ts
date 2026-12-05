@@ -79,3 +79,28 @@ describe('parseQuizJson', () => {
     expect(parsed.title).toBe('Wrapped Quiz');
   });
 });
+
+describe('parseQuizJson with formulas', () => {
+  it('keeps LaTeX written with single backslashes in questions and options', () => {
+    const raw = String.raw`{
+      "title": "Derivatives",
+      "questions": [
+        {
+          "question": "What is $\frac{d}{dx}x^2$ at $x = \theta$?",
+          "options": ["$2x$", "$\alpha x$", "$\sqrt{x}$", "$\nabla f$"],
+          "correctAnswer": 0,
+          "hint": "Use the power rule: $\frac{d}{dx}x^n = nx^{n-1}$."
+        }
+      ]
+    }`;
+    const quiz = parseQuizJson(raw);
+    expect(quiz.questions[0].question).toBe(String.raw`What is $\frac{d}{dx}x^2$ at $x = \theta$?`);
+    expect(quiz.questions[0].options).toEqual(['$2x$', String.raw`$\alpha x$`, String.raw`$\sqrt{x}$`, String.raw`$\nabla f$`]);
+    expect(quiz.questions[0].hint).toContain(String.raw`$\frac{d}{dx}x^n`);
+  });
+
+  it('still reads a reply whose backslashes are already doubled', () => {
+    const raw = String.raw`{"title":"T","questions":[{"question":"$\\frac{a}{b}$?","options":["a","b","c","d"],"correctAnswer":1}]}`;
+    expect(parseQuizJson(raw).questions[0].question).toBe(String.raw`$\frac{a}{b}$?`);
+  });
+});

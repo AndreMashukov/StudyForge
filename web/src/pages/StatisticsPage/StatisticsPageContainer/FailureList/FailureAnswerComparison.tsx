@@ -1,6 +1,7 @@
 import type { StatisticsRecentFailure } from '@shared-types';
 import { Check, X } from 'lucide-react';
 import { MermaidDiagram } from '../../../../components/MermaidDiagram';
+import { MathText } from '../../../../components/MathText';
 import { cn } from '../../../../lib/utils';
 
 interface IFailureAnswerComparison {
@@ -23,7 +24,7 @@ const SequenceAnswer = ({ items, correctItems, correct }: ISequenceAnswer) => (
           !correct && item !== correctItems[index] && 'text-destructive',
         )}
       >
-        {item}
+        <MathText text={item} />
       </li>
     ))}
   </ol>
@@ -63,7 +64,7 @@ export const FailureAnswerComparison = ({
             {failure.matchPairs.map((pair, index) => (
               <tr key={index} className="border-t align-top">
                 <th scope="row" className="break-words p-2 font-medium sm:p-3">
-                  {pair.prompt}
+                  <MathText text={pair.prompt} />
                 </th>
                 <td
                   className={cn(
@@ -73,7 +74,7 @@ export const FailureAnswerComparison = ({
                       : 'bg-destructive/5 text-destructive',
                   )}
                 >
-                  {pair.selectedText}
+                  <MathText text={pair.selectedText} />
                   <span className="mt-1 flex items-center gap-1 text-[10px] text-muted-foreground">
                     {pair.isCorrect ? (
                       <Check className="h-3 w-3 shrink-0" aria-hidden="true" />
@@ -84,7 +85,7 @@ export const FailureAnswerComparison = ({
                   </span>
                 </td>
                 <td className="break-words bg-primary/5 p-2 sm:p-3">
-                  {pair.correctText}
+                  <MathText text={pair.correctText} />
                 </td>
               </tr>
             ))}
@@ -145,9 +146,13 @@ export const FailureAnswerComparison = ({
               />
             ) : (
               <p className="break-words">
-                {correct
-                  ? failure.correctAnswerLabel
-                  : failure.selectedAnswerLabel}
+                <MathText
+                  text={
+                    correct
+                      ? failure.correctAnswerLabel
+                      : failure.selectedAnswerLabel
+                  }
+                />
               </p>
             )}
           </div>

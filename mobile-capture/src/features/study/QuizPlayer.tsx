@@ -4,6 +4,7 @@ import { useRouter } from 'expo-router';
 import { Button, Heading, Text, cn } from '@studyforge/mobile-ui';
 import type { RecordQuizAttemptAnswerInput } from '@shared-types';
 import { startChat } from '../assistant/chatNavigation';
+import { MathTextView } from './MathTextView';
 import { telemetryOutbox } from './telemetry';
 import { useRecordOnLeave } from './useRecordOnLeave';
 import type { IMobileQuiz } from './studyData';
@@ -91,9 +92,11 @@ export function QuizPlayer({
       <Text variant="caption" tone="muted" className="text-center">
         Question {index + 1} of {questions.length}
       </Text>
-      <Text className="text-[19px] font-sans-semibold leading-7">
-        {question.question}
-      </Text>
+      <MathTextView
+        text={question.question}
+        size="title"
+        className="text-[19px] font-sans-semibold leading-7"
+      />
       <View className="gap-2">
         {question.options.map((option, optionIndex) => {
           const isCorrect = optionIndex === question.correctAnswer;
@@ -137,7 +140,9 @@ export function QuizPlayer({
                   {'ABCDEFGH'[optionIndex]}
                 </Text>
               </View>
-              <Text className="flex-1">{option}</Text>
+              <View className="flex-1">
+                <MathTextView text={option} />
+              </View>
             </Pressable>
           );
         })}
@@ -173,9 +178,12 @@ export function QuizPlayer({
           </View>
         </View>
       ) : question.hint ? (
-        <Text variant="caption" tone="muted">
-          Hint: {question.hint}
-        </Text>
+        <MathTextView
+          text={`Hint: ${question.hint}`}
+          size="caption"
+          variant="caption"
+          tone="muted"
+        />
       ) : null}
     </View>
   );

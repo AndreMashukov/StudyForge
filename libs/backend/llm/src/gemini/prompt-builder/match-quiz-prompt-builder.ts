@@ -4,6 +4,7 @@ import {
   buildQuizHintJsonRule,
   buildQuizHintExampleLine,
 } from './quiz-hint-prompt-builder';
+import { buildQuizMathInstruction } from './quiz-math-prompt-builder';
 
 /**
  * Prompt builder for match quizzes: the learner assigns option chips to prompt rows.
@@ -129,7 +130,8 @@ ${buildQuizHintFieldInstruction('Look for the pairing that only fits one descrip
 - \`prompts\` must be a non-empty array of 4–6 objects, each with a non-empty \`id\` and \`text\`.
 - \`options\` must contain one option per prompt id (its \`correctPromptId\`) plus 1–2 distractors with \`correctPromptId: null\`.
 - \`knowledge\` is required with \`subjectName\`, \`knowledgeDomainName\`, and \`topicTags\` (1-5 short strings).
-${buildQuizHintJsonRule()}`;
+${buildQuizHintJsonRule()}
+${buildQuizMathInstruction()}`;
   }
 
   private static getExampleStructure(): string {

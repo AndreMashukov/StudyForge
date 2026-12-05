@@ -19,6 +19,7 @@ export {
   buildQuizHintJsonRule,
   buildQuizHintExampleLine,
 } from './quiz-hint-prompt-builder';
+export { buildQuizMathInstruction } from './quiz-math-prompt-builder';
 export { SlideDeckPromptBuilder } from './slide-deck';
 export { DiagramQuizPromptBuilder } from './diagram-quiz-prompt-builder';
 export { SequenceQuizPromptBuilder } from './sequence-quiz-prompt-builder';

@@ -82,6 +82,11 @@ describe('agentReplyEmbedPayloadSchema', () => {
     expect(agentReplyEmbedPayloadSchema.parse({ markdown: 'x' })).toEqual({
       markdown: 'x',
       theme: 'dark',
+      format: 'markdown',
+      size: 'body',
     });
+    expect(
+      agentReplyEmbedPayloadSchema.parse({ markdown: '$x$', format: 'mathText', size: 'title' }),
+    ).toMatchObject({ format: 'mathText', size: 'title' });
   });
 });

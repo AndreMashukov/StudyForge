@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { repairMathText } from './math-text';
 
 /**
  * Rich Workspace agent replies: tables, Mermaid diagrams, LaTeX formulas and
@@ -19,11 +20,21 @@ export const AGENT_REPLY_EMBED_PATH = '/embed/agent-reply.html';
 export const AGENT_REPLY_EMBED_GLOBAL = '__SF_AGENT_REPLY__';
 
 export const agentReplyEmbedPayloadSchema = z.object({
+  /** Markdown for `markdown`; plain text that may hold formulas for `mathText`. */
   markdown: z.string().max(100_000),
   theme: z.enum(['light', 'dark']).default('dark'),
+  /**
+   * `markdown`: an agent reply (tables, diagrams, formulas, plots).
+   * `mathText`: one piece of quiz text with formulas drawn (ADR 021).
+   */
+  format: z.enum(['markdown', 'mathText']).default('markdown'),
+  /** Type size for `mathText`, matching the native text it replaces. */
+  size: z.enum(['body', 'title', 'caption']).default('body'),
 });
 
 export type AgentReplyEmbedPayload = z.output<typeof agentReplyEmbedPayloadSchema>;
+/** What a caller passes: `format` and `size` have defaults. */
+export type AgentReplyEmbedPayloadInput = z.input<typeof agentReplyEmbedPayloadSchema>;
 
 /** Messages the embed page posts to the app. */
 export const agentReplyEmbedMessageSchema = z.discriminatedUnion('type', [
@@ -88,37 +99,13 @@ function splitCode(markdown: string): ISegment[] {
   return segments;
 }
 
-/** Display-math lines that a lost `\n` turned into a line break. */
-const DISPLAY_NEWLINE_COMMANDS =
-  /\n(?=(?:abla|eq|ewline|ot|exists|leq|geq|mid|parallel|subseteq|supseteq)(?![a-zA-Z]))/g;
-
-function repairMath(prose: string): string {
-  return prose.replace(
-    /\$\$([\s\S]+?)\$\$|\$((?:\\.|[^$\\])+?)\$/g,
-    (whole, display: string | undefined, inline: string | undefined) => {
-      if (display !== undefined) {
-        return `$$${display
-          .replace(/\t/g, '\\t')
-          .replace(/\r/g, '\\r')
-          .replace(DISPLAY_NEWLINE_COMMANDS, '\\n')}$$`;
-      }
-      if (inline === undefined) return whole;
-      // Inline math never spans lines; a break inside it was a lost `\n`.
-      return `$${inline
-        .replace(/\t/g, '\\t')
-        .replace(/\r/g, '\\r')
-        .replace(/\n/g, '\\n')}$`;
-    },
-  );
-}
-
 function normalizeProse(prose: string): string {
-  // Form feed (from \frac, \forall) and backspace (from \beta) never belong in a reply.
-  const restored = prose.split('\f').join('\\f').split('\b').join('\\b');
-  const dollars = restored
+  // Restores commands JSON swallowed (\frac, \theta, \nabla…), then moves
+  // \( \) and \[ \] to the dollar delimiters remark-math reads.
+  const dollars = repairMathText(prose)
     .replace(/\\\[([\s\S]+?)\\\]/g, (_whole, body: string) => `$$${body}$$`)
     .replace(/\\\(([\s\S]+?)\\\)/g, (_whole, body: string) => `$${body}$`);
-  return repairMath(dollars).replace(
+  return dollars.replace(
     /^([ \t]*)\$\$([^\n]+?)\$\$[ \t]*$/gm,
     // remark-math only shows $$…$$ as a centred block when the delimiters
     // stand on their own lines; models usually write it on one line.

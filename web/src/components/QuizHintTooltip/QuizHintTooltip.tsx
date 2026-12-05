@@ -2,6 +2,7 @@ import React from 'react';
 import { Lightbulb } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../ui/Tooltip';
 import { cn } from '../../lib/utils';
+import { MathText } from '../MathText';
 import { IQuizHintTooltip } from './IQuizHintTooltip';
 
 export const QuizHintTooltip: React.FC<IQuizHintTooltip> = ({
@@ -102,7 +103,9 @@ export const QuizHintTooltip: React.FC<IQuizHintTooltip> = ({
           className="max-w-[calc(100vw-2rem)] break-words px-3 py-2 text-sm sm:max-w-xs"
         >
           <p className="mb-1 text-xs font-semibold text-primary">Hint</p>
-          <p className="leading-relaxed text-popover-foreground">{trimmedHint}</p>
+          <p className="leading-relaxed text-popover-foreground">
+            <MathText text={trimmedHint} />
+          </p>
         </TooltipContent>
       </Tooltip>
     </TooltipProvider>

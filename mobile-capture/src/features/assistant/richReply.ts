@@ -4,7 +4,7 @@ import {
   agentReplyEmbedMessageSchema,
   agentReplyNeedsRichView,
   type AgentReplyEmbedMessage,
-  type AgentReplyEmbedPayload,
+  type AgentReplyEmbedPayloadInput,
 } from '@shared-types';
 
 /**
@@ -29,7 +29,7 @@ export function richReplyEmbedUrl(webOrigin: string): string {
 }
 
 /** Script the WebView runs before the page loads: sets the reply payload. */
-export function richReplyInjection(payload: AgentReplyEmbedPayload): string {
+export function richReplyInjection(payload: AgentReplyEmbedPayloadInput): string {
   const json = JSON.stringify(payload)
     .split(String.fromCharCode(0x2028))
     .join('\\u2028')
