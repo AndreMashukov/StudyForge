@@ -51,11 +51,8 @@ export { LlmVisionRouteResolver } from './llm-vision-route-resolver';
 export { LlmSetupRepository } from './llm-setup-repository';
 export {
   applyLlmGenerationDefaults,
-  readLlmGenerationRuntimeSettings,
-  readLlmGenerationSettings,
-  resolveProfileRuntimeSettings,
   type IApplyLlmGenerationDefaultsOptions,
-} from './llm-generation-settings-repository';
+} from './llm-generation-defaults';
 export { resolveLlmGenerationProfile } from './llm-generation-profile-map';
 export {
   buildRoutedTextConfig,

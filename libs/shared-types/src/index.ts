@@ -2230,15 +2230,12 @@ export type {
 
 import {
   applyLlmGenerationFlowOverrides,
-  type ILlmGenerationFlows,
   type LlmGenerationFlowId,
 } from './llm-generation-flows';
 
 export type {
   ILlmGenerationFlowBaseSettings,
-  ILlmGenerationFlowMetadata,
   ILlmGenerationFlowOverrides,
-  ILlmGenerationFlows,
   LlmGenerationFlowId,
 } from './llm-generation-flows';
 export {
@@ -2246,7 +2243,6 @@ export {
   DEFAULT_LLM_GENERATION_FLOWS,
   isLlmGenerationFlowId,
   LLM_GENERATION_FLOW_IDS,
-  LLM_GENERATION_FLOW_METADATA,
 } from './llm-generation-flows';
 
 export interface ILlmModalityRoute {
@@ -2293,75 +2289,9 @@ export type LlmGenerationProfileId =
   | 'faithfulEdit'
   | 'deterministicUtility';
 
-export const LLM_GENERATION_PROFILE_IDS: LlmGenerationProfileId[] = [
-  'structuredArtifact',
-  'explanatoryChat',
-  'longformContent',
-  'faithfulEdit',
-  'deterministicUtility',
-];
-
 export type ILlmGenerationProfileOverrides = Partial<
   Omit<ILlmGenerationRuntimeSettings, 'requestTimeoutMs'>
 >;
-
-export type ILlmGenerationProfiles = Partial<
-  Record<LlmGenerationProfileId, ILlmGenerationProfileOverrides>
->;
-
-export interface ILlmGenerationProfileMetadata {
-  id: LlmGenerationProfileId;
-  label: string;
-  description: string;
-  flows: string[];
-}
-
-export const LLM_GENERATION_PROFILE_METADATA: ILlmGenerationProfileMetadata[] =
-  [
-    {
-      id: 'structuredArtifact',
-      label: 'Structured artifact',
-      description:
-        'JSON and structured outputs for quizzes, flashcards, and document generation.',
-      flows: [
-        'quiz',
-        'sequenceQuiz',
-        'diagramQuiz plan',
-        'flashcards',
-        'document agent/direct/repair',
-      ],
-    },
-    {
-      id: 'explanatoryChat',
-      label: 'Explanatory chat',
-      description: 'Document Q&A and scratch pad answers.',
-      flows: ['documentQuestion', 'scratchPadQuestion'],
-    },
-    {
-      id: 'longformContent',
-      label: 'Longform content',
-      description:
-        'One-shot documents, slide outlines, and vision screenshot generation.',
-      flows: ['documentFromPrompt', 'documentFromScreenshot', 'slideDeckText'],
-    },
-    {
-      id: 'faithfulEdit',
-      label: 'Faithful edit',
-      description: 'Document revisions and rule generation.',
-      flows: ['documentRevise', 'ruleGeneration'],
-    },
-    {
-      id: 'deterministicUtility',
-      label: 'Deterministic utility',
-      description:
-        'Extraction cleanup, critics, refinements, and diagram repair.',
-      flows: [
-        'sourceDocumentEnhancement',
-        'diagramQuizAgent',
-        'screenshot compliance/refine',
-      ],
-    },
-  ];
 
 export const DEFAULT_LLM_GENERATION_PROFILES: Record<
   LlmGenerationProfileId,
@@ -2392,20 +2322,6 @@ export const DEFAULT_LLM_GENERATION_PROFILES: Record<
   },
 };
 
-export interface ILlmGenerationSettings extends ILlmGenerationRuntimeSettings {
-  profiles?: ILlmGenerationProfiles;
-  flows?: ILlmGenerationFlows;
-  updatedAt?: string;
-  updatedBy?: string;
-}
-
-export interface IUpdateLlmGenerationSettingsRequest
-  extends Partial<Omit<ILlmGenerationRuntimeSettings, 'thinkingBudget'>> {
-  thinkingBudget?: number | null;
-  profiles?: ILlmGenerationProfiles;
-  flows?: ILlmGenerationFlows;
-}
-
 export const DEFAULT_LLM_GENERATION_SETTINGS: ILlmGenerationRuntimeSettings = {
   requestTimeoutMs: 120_000,
   maxOutputTokens: 16_384,
@@ -2415,36 +2331,26 @@ export const DEFAULT_LLM_GENERATION_SETTINGS: ILlmGenerationRuntimeSettings = {
   disableReasoning: false,
 };
 
+/** Merge a profile's code seed onto the global defaults (profile → global). */
 export function resolveLlmGenerationProfileSettings(
   globalSettings: ILlmGenerationRuntimeSettings,
   profileId: LlmGenerationProfileId,
-  storedProfiles?: ILlmGenerationProfiles,
 ): ILlmGenerationRuntimeSettings {
   const seedProfile = DEFAULT_LLM_GENERATION_PROFILES[profileId];
-  const storedProfile = storedProfiles?.[profileId];
 
   const merged: ILlmGenerationRuntimeSettings = {
     requestTimeoutMs: globalSettings.requestTimeoutMs,
     maxOutputTokens:
-      storedProfile?.maxOutputTokens ??
-      seedProfile.maxOutputTokens ??
-      globalSettings.maxOutputTokens,
-    temperature:
-      storedProfile?.temperature ??
-      seedProfile.temperature ??
-      globalSettings.temperature,
-    topK: storedProfile?.topK ?? seedProfile.topK ?? globalSettings.topK,
-    topP: storedProfile?.topP ?? seedProfile.topP ?? globalSettings.topP,
+      seedProfile.maxOutputTokens ?? globalSettings.maxOutputTokens,
+    temperature: seedProfile.temperature ?? globalSettings.temperature,
+    topK: seedProfile.topK ?? globalSettings.topK,
+    topP: seedProfile.topP ?? globalSettings.topP,
     disableReasoning:
-      storedProfile?.disableReasoning ??
-      seedProfile.disableReasoning ??
-      globalSettings.disableReasoning,
+      seedProfile.disableReasoning ?? globalSettings.disableReasoning,
   };
 
   const thinkingBudget =
-    storedProfile?.thinkingBudget ??
-    seedProfile.thinkingBudget ??
-    globalSettings.thinkingBudget;
+    seedProfile.thinkingBudget ?? globalSettings.thinkingBudget;
   if (thinkingBudget !== undefined) {
     merged.thinkingBudget = thinkingBudget;
   }
@@ -2452,44 +2358,30 @@ export function resolveLlmGenerationProfileSettings(
   return merged;
 }
 
+/**
+ * Resolve a generation step's settings from code: step seed → global, or, with
+ * only a profile, profile seed → global. A step wins over a profile.
+ */
 export function resolveLlmGenerationFlowRuntimeSettings(
   globalSettings: ILlmGenerationRuntimeSettings,
   options: {
-    /** @deprecated Profiles are code-only; ignored when flowId is set. */
     profileId?: LlmGenerationProfileId;
     flowId?: LlmGenerationFlowId;
-    /** @deprecated Profiles are no longer edited in admin. */
-    storedProfiles?: ILlmGenerationProfiles;
-    storedFlows?: ILlmGenerationFlows;
   },
 ): ILlmGenerationRuntimeSettings {
   if (options.flowId) {
-    return applyLlmGenerationFlowOverrides(
-      globalSettings,
-      options.flowId,
-      options.storedFlows,
-    );
+    return applyLlmGenerationFlowOverrides(globalSettings, options.flowId);
   }
 
   if (options.profileId) {
     return resolveLlmGenerationProfileSettings(
       globalSettings,
       options.profileId,
-      options.storedProfiles,
     );
   }
 
   return { ...globalSettings };
 }
-
-export const LLM_GENERATION_SETTINGS_LIMITS = {
-  requestTimeoutMs: { min: 5_000, max: 540_000 },
-  maxOutputTokens: { min: 1, max: 65_536 },
-  temperature: { min: 0, max: 2 },
-  topK: { min: 1, max: 100 },
-  topP: { min: 0, max: 1 },
-  thinkingBudget: { min: 0, max: 65_536 },
-} as const;
 
 /** Admin picker entry for LLM setup route configuration. */
 export interface IProviderConnectionCatalogEntry {

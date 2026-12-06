@@ -67,7 +67,7 @@ import {
   trackLlmProviderTextResult,
   trackLlmProviderVisionResult,
 } from './llm-provider-call-tracking';
-import { applyLlmGenerationDefaults } from './llm-generation-settings-repository';
+import { applyLlmGenerationDefaults } from './llm-generation-defaults';
 import { resolveLlmGenerationProfile } from './llm-generation-profile-map';
 import { normalizeScreenshotImage } from './screenshot-image-utils';
 import { parseSlideDeckOutlineJson } from './llm-slide-outline-parser';
@@ -104,13 +104,13 @@ function toGeminiContentOptions(config: LlmTextConfig): {
   };
 }
 
-async function buildGenerationConfig(
+function buildGenerationConfig(
   model: string,
   profile: LlmGenerationProfileId | undefined,
   overrides?: Partial<LlmTextConfig> & {
     flow?: LlmGenerationFlowId;
   },
-): Promise<LlmTextConfig> {
+): LlmTextConfig {
   const { flow, ...rest } = overrides ?? {};
   return applyLlmGenerationDefaults({ model, ...rest }, { profile, flow });
 }
@@ -300,10 +300,9 @@ export class LlmGenerationService {
     const logLabel = options?.logLabel ?? capability;
     const ctx = await resolveTextRoute(userId, capability, logLabel);
 
-    const profile =
-      options?.profile ?? resolveLlmGenerationProfile(capability);
+    const profile = options?.profile ?? resolveLlmGenerationProfile(capability);
 
-    const generationConfig = await applyLlmGenerationDefaults(
+    const generationConfig = applyLlmGenerationDefaults(
       {
         model: ctx.resolution.route.model,
         requestTimeoutMs: options?.requestTimeoutMs,
@@ -341,8 +340,9 @@ export class LlmGenerationService {
     capability: LlmCapability = 'quiz',
   ): Promise<GeminiQuizResponse> {
     const ctx = await resolveTextRoute(userId, capability, 'quiz');
-    const profile = resolveLlmGenerationProfile(capability) ?? 'structuredArtifact';
-    const runtimeConfig = await buildGenerationConfig(
+    const profile =
+      resolveLlmGenerationProfile(capability) ?? 'structuredArtifact';
+    const runtimeConfig = buildGenerationConfig(
       ctx.resolution.route.model,
       profile,
     );
@@ -394,8 +394,9 @@ export class LlmGenerationService {
     additionalPrompt?: string,
   ): Promise<GeminiSequenceQuizResponse> {
     const ctx = await resolveTextRoute(userId, 'sequenceQuiz', 'sequenceQuiz');
-    const profile = resolveLlmGenerationProfile('sequenceQuiz') ?? 'structuredArtifact';
-    const runtimeConfig = await buildGenerationConfig(
+    const profile =
+      resolveLlmGenerationProfile('sequenceQuiz') ?? 'structuredArtifact';
+    const runtimeConfig = buildGenerationConfig(
       ctx.resolution.route.model,
       profile,
       { flow: 'sequenceQuiz' },
@@ -429,8 +430,9 @@ export class LlmGenerationService {
     additionalPrompt?: string,
   ): Promise<GeminiMatchQuizResponse> {
     const ctx = await resolveTextRoute(userId, 'matchQuiz', 'matchQuiz');
-    const profile = resolveLlmGenerationProfile('matchQuiz') ?? 'structuredArtifact';
-    const runtimeConfig = await buildGenerationConfig(
+    const profile =
+      resolveLlmGenerationProfile('matchQuiz') ?? 'structuredArtifact';
+    const runtimeConfig = buildGenerationConfig(
       ctx.resolution.route.model,
       profile,
       { flow: 'matchQuiz' },
@@ -525,7 +527,7 @@ export class LlmGenerationService {
       ctx.resolution.route,
       ctx.resolution.providerApiKey,
     );
-    const classifyConfig = await buildGenerationConfig(
+    const classifyConfig = buildGenerationConfig(
       ctx.resolution.route.model,
       'structuredArtifact',
       { flow: 'flashcards.languageClassify' },
@@ -549,7 +551,10 @@ export class LlmGenerationService {
       },
     });
     if (result.providerType !== 'gemini') {
-      await trackLlmProviderTextResult(result, { startedAt, callRole: 'generation' });
+      await trackLlmProviderTextResult(result, {
+        startedAt,
+        callRole: 'generation',
+      });
     }
 
     functions.logger.info('Flashcard language classification completed', {
@@ -574,8 +579,9 @@ export class LlmGenerationService {
       capability,
       'documentFromPrompt',
     );
-    const profile = resolveLlmGenerationProfile(capability) ?? 'longformContent';
-    const runtimeConfig = await buildGenerationConfig(
+    const profile =
+      resolveLlmGenerationProfile(capability) ?? 'longformContent';
+    const runtimeConfig = buildGenerationConfig(
       ctx.resolution.route.model,
       profile,
     );
@@ -629,7 +635,7 @@ export class LlmGenerationService {
     const profile =
       resolveLlmGenerationProfile('documentFromScreenshot') ??
       'longformContent';
-    const config = await buildGenerationConfig(route.model, profile, {
+    const config = buildGenerationConfig(route.model, profile, {
       flow: 'documentFromScreenshot',
     });
 
@@ -661,7 +667,10 @@ export class LlmGenerationService {
       config,
       detail: 'auto',
     });
-    await trackLlmProviderVisionResult(result, { startedAt, callRole: 'generation' });
+    await trackLlmProviderVisionResult(result, {
+      startedAt,
+      callRole: 'generation',
+    });
 
     functions.logger.info(
       'Screenshot document generated via external provider vision',
@@ -690,7 +699,7 @@ export class LlmGenerationService {
     const profile =
       resolveLlmGenerationProfile('documentFromScreenshot') ??
       'longformContent';
-    const config = await buildGenerationConfig(route.model, profile, {
+    const config = buildGenerationConfig(route.model, profile, {
       flow: 'documentFromScreenshot',
     });
 
@@ -718,7 +727,10 @@ export class LlmGenerationService {
       config,
       detail: 'auto',
     });
-    await trackLlmProviderVisionResult(result, { startedAt, callRole: 'generation' });
+    await trackLlmProviderVisionResult(result, {
+      startedAt,
+      callRole: 'generation',
+    });
 
     functions.logger.info(
       'Vision HTML fragment generated via external provider',
@@ -742,7 +754,7 @@ export class LlmGenerationService {
     );
     const profile =
       resolveLlmGenerationProfile('documentQuestion') ?? 'explanatoryChat';
-    const runtimeConfig = await buildGenerationConfig(
+    const runtimeConfig = buildGenerationConfig(
       ctx.resolution.route.model,
       profile,
     );
@@ -776,7 +788,7 @@ export class LlmGenerationService {
     );
     const profile =
       resolveLlmGenerationProfile('documentRevise') ?? 'faithfulEdit';
-    const runtimeConfig = await buildGenerationConfig(
+    const runtimeConfig = buildGenerationConfig(
       ctx.resolution.route.model,
       profile,
     );
@@ -814,7 +826,7 @@ export class LlmGenerationService {
     );
     const profile =
       resolveLlmGenerationProfile('slideDeckText') ?? 'longformContent';
-    const runtimeConfig = await buildGenerationConfig(
+    const runtimeConfig = buildGenerationConfig(
       ctx.resolution.route.model,
       profile,
     );
@@ -864,7 +876,7 @@ export class LlmGenerationService {
 
     const profile =
       resolveLlmGenerationProfile('slideDeckText') ?? 'longformContent';
-    const briefConfig = await buildGenerationConfig(
+    const briefConfig = buildGenerationConfig(
       ctx.resolution.route.model,
       profile,
       { flow: 'slideDeck.imageBrief' },
@@ -970,7 +982,7 @@ export class LlmGenerationService {
     imageResolution: Awaited<ReturnType<typeof LlmImageRouteResolver.resolve>>,
   ): Promise<string | null> {
     const { route, providerApiKey, geminiImageModel } = imageResolution;
-    const config = await applyLlmGenerationDefaults({ model: route.model });
+    const config = applyLlmGenerationDefaults({ model: route.model });
 
     if (route.providerType !== 'gemini' && providerApiKey) {
       const imagePrompt =
@@ -995,7 +1007,10 @@ export class LlmGenerationService {
         config,
         imageConfig: { aspectRatio: '16:9' },
       });
-      await trackLlmProviderImageResult(result, { startedAt, callRole: 'image' });
+      await trackLlmProviderImageResult(result, {
+        startedAt,
+        callRole: 'image',
+      });
 
       functions.logger.info('Slide image generated via external provider', {
         model: result.model,
@@ -1030,7 +1045,7 @@ export class LlmGenerationService {
     const profile =
       resolveLlmGenerationProfile('sourceDocumentEnhancement') ??
       'deterministicUtility';
-    const runtimeConfig = await buildGenerationConfig(
+    const runtimeConfig = buildGenerationConfig(
       ctx.resolution.route.model,
       profile,
       { flow: 'sourceDocumentEnhancement' },
@@ -1094,7 +1109,7 @@ ${markdownContent}
     );
     const profile =
       resolveLlmGenerationProfile('ruleGeneration') ?? 'faithfulEdit';
-    const runtimeConfig = await buildGenerationConfig(
+    const runtimeConfig = buildGenerationConfig(
       ctx.resolution.route.model,
       profile,
       { flow: 'ruleGeneration' },
@@ -1142,7 +1157,7 @@ ${markdownContent}
     const profile =
       resolveLlmGenerationProfile('sourceDocumentEnhancement') ??
       'deterministicUtility';
-    const runtimeConfig = await buildGenerationConfig(
+    const runtimeConfig = buildGenerationConfig(
       ctx.resolution.route.model,
       profile,
       { temperature: 0.3 },
@@ -1174,7 +1189,10 @@ ${markdownContent}
       brokenDiagram: string;
       parseError: string;
       syntaxRules: string;
-      routeCapability?: Extract<LlmCapability, 'diagramQuizAgent' | 'escalation'>;
+      routeCapability?: Extract<
+        LlmCapability,
+        'diagramQuizAgent' | 'escalation'
+      >;
     },
   ): Promise<string> {
     const routeCapability = params.routeCapability ?? 'diagramQuizAgent';
@@ -1201,7 +1219,7 @@ Return ONLY the corrected Mermaid source with no markdown fences or commentary.`
 
     const profile =
       resolveLlmGenerationProfile(routeCapability) ?? 'deterministicUtility';
-    const repairConfig = await buildGenerationConfig(
+    const repairConfig = buildGenerationConfig(
       ctx.resolution.route.model,
       profile,
       {
@@ -1246,7 +1264,10 @@ Return ONLY the corrected Mermaid source with no markdown fences or commentary.`
       diagrams: [string, string, string, string];
       validationError: string;
       syntaxRules: string;
-      routeCapability?: Extract<LlmCapability, 'diagramQuizAgent' | 'escalation'>;
+      routeCapability?: Extract<
+        LlmCapability,
+        'diagramQuizAgent' | 'escalation'
+      >;
     },
   ): Promise<[string, string, string, string]> {
     const routeCapability = params.routeCapability ?? 'diagramQuizAgent';
@@ -1259,7 +1280,9 @@ Return ONLY the corrected Mermaid source with no markdown fences or commentary.`
     const currentOptions = params.diagrams
       .map((diagram, index) => {
         const marker =
-          index === params.correctAnswer ? ' (CORRECT ANSWER)' : ' (distractor)';
+          index === params.correctAnswer
+            ? ' (CORRECT ANSWER)'
+            : ' (distractor)';
         return `Option ${optionLabels[index]} index ${index}${marker}:\n${diagram}`;
       })
       .join('\n\n');
@@ -1296,7 +1319,7 @@ Return ONLY valid JSON:
 
     const profile =
       resolveLlmGenerationProfile(routeCapability) ?? 'deterministicUtility';
-    const repairConfig = await buildGenerationConfig(
+    const repairConfig = buildGenerationConfig(
       ctx.resolution.route.model,
       profile,
       {
@@ -1347,12 +1370,16 @@ Return ONLY valid JSON:
         : null;
 
     if (!Array.isArray(diagramsValue) || diagramsValue.length !== 4) {
-      throw new Error('Diagram quiz rebalance did not return exactly 4 diagrams');
+      throw new Error(
+        'Diagram quiz rebalance did not return exactly 4 diagrams',
+      );
     }
 
     const diagrams = diagramsValue.map((diagram, index) => {
       if (typeof diagram !== 'string' || !diagram.trim()) {
-        throw new Error(`Diagram quiz rebalance returned empty diagram at index ${index}`);
+        throw new Error(
+          `Diagram quiz rebalance returned empty diagram at index ${index}`,
+        );
       }
       return diagram.trim();
     });
@@ -1366,7 +1393,10 @@ Return ONLY valid JSON:
       sourceContent: ScrapedContent;
       draft: GeminiDiagramQuizResponse;
       styleRules?: string;
-      routeCapability?: Extract<LlmCapability, 'diagramQuizAgent' | 'escalation'>;
+      routeCapability?: Extract<
+        LlmCapability,
+        'diagramQuizAgent' | 'escalation'
+      >;
     },
   ): Promise<string> {
     const routeCapability = params.routeCapability ?? 'diagramQuizAgent';
@@ -1403,7 +1433,7 @@ Use "revise" for fixable pedagogical issues and "fail" only for severe factual e
 
     const profile =
       resolveLlmGenerationProfile(routeCapability) ?? 'deterministicUtility';
-    const criticConfig = await buildGenerationConfig(
+    const criticConfig = buildGenerationConfig(
       ctx.resolution.route.model,
       profile,
       {
@@ -1445,7 +1475,11 @@ Use "revise" for fixable pedagogical issues and "fail" only for severe factual e
     },
   ): Promise<GeminiDiagramQuizResponse> {
     const routeCapability = params.routeCapability ?? 'diagramQuiz';
-    const ctx = await resolveTextRoute(userId, routeCapability, routeCapability);
+    const ctx = await resolveTextRoute(
+      userId,
+      routeCapability,
+      routeCapability,
+    );
     const failingQuestions = params.failingQuestionIndexes.map((index) => ({
       index,
       ...params.draft.questions[index],
@@ -1481,7 +1515,7 @@ Return ONLY valid JSON with this shape:
 Include ONLY the listed indexes. Each diagram must be valid Mermaid source.`;
 
     const profile = 'deterministicUtility';
-    const runtimeConfig = await buildGenerationConfig(
+    const runtimeConfig = buildGenerationConfig(
       ctx.resolution.route.model,
       profile,
       {
@@ -1553,7 +1587,7 @@ Respond with JSON only (no full document rewrite):
 {"passed": true|false, "summary": "short note about rule adherence"}`;
 
     const profile = 'deterministicUtility';
-    const runtimeConfig = await buildGenerationConfig(
+    const runtimeConfig = buildGenerationConfig(
       ctx.resolution.route.model,
       profile,
       { flow: 'screenshot.compliance' },
@@ -1609,7 +1643,7 @@ Requirements:
 - Do NOT include Mermaid, Plotly, or LaTeX unless Domain Rules ask for them.`;
 
     const profile = 'deterministicUtility';
-    const runtimeConfig = await buildGenerationConfig(
+    const runtimeConfig = buildGenerationConfig(
       ctx.resolution.route.model,
       profile,
       { flow: 'screenshot.refine' },

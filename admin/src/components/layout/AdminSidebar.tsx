@@ -13,7 +13,6 @@ import {
   LogOut,
   Receipt,
   ScrollText,
-  SlidersHorizontal,
   Users,
   UsersRound,
 } from 'lucide-react';
@@ -40,11 +39,6 @@ const platformNavItems = [
 
 const aiNavItems = [
   { href: '/llm-setups', label: 'LLM setups', icon: Brain },
-  {
-    href: '/generation-settings',
-    label: 'Generation settings',
-    icon: SlidersHorizontal,
-  },
   { href: '/agent-knowledge', label: 'Agent knowledge', icon: BookOpen },
   { href: '/rule-blueprints', label: 'Rule blueprints', icon: ScrollText },
   { href: '/usage-limits-setups', label: 'Usage limits', icon: Gauge },

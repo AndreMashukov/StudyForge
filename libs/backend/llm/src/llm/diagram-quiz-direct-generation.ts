@@ -1,7 +1,7 @@
 import type { ScrapedContent } from '@shared-types';
 import { GeminiService } from '../gemini/gemini';
 import type { DiagramQuizGenerationResponse } from './generation-response-types';
-import { applyLlmGenerationDefaults } from './llm-generation-settings-repository';
+import { applyLlmGenerationDefaults } from './llm-generation-defaults';
 import { resolveLlmGenerationProfile } from './llm-generation-profile-map';
 
 /**
@@ -15,7 +15,7 @@ export async function generateDiagramQuizDirect(
 ): Promise<DiagramQuizGenerationResponse> {
   const profile =
     resolveLlmGenerationProfile('diagramQuiz') ?? 'structuredArtifact';
-  const runtimeConfig = await applyLlmGenerationDefaults(
+  const runtimeConfig = applyLlmGenerationDefaults(
     { model: model ?? 'gemini-pro-latest' },
     { profile },
   );
