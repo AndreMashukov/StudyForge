@@ -7,7 +7,7 @@ argument-hint: [path | branch | PR number]
 
 # Review Comments
 
-Review code changes for real defects and report them as inline review comments, one per finding. This skill only reports. Do not edit files unless the user asks for fixes afterwards.
+Review code and infrastructure changes (application code, Python, Terraform and deploy scripts) for real defects and report them as inline review comments, one per finding. This skill only reports. Do not edit files unless the user asks for fixes afterwards.
 
 ## 1. Pick the target
 
@@ -40,7 +40,14 @@ Look for correctness and regressions first, then rules, then cleanups:
 - Heuristics such as regexes or keyword checks: false positives (numbers, possessives, negations like "don't …") and false negatives (plurals, synonyms).
 - Contract mismatches: provider or API requirements (for example tool messages without tool declarations), schemas, or `@shared-types` envelopes.
 - Progress and UX: missing status events or heartbeats around slow calls, copy aimed at the wrong reader.
-- Repo rules: MUI, `httpsCallable` in components, state in providers, `as any` or `@ts-ignore`, and similar.
+- Infrastructure as code (Terraform, Pulumi, deploy scripts):
+  - Name collisions: a new resource whose name or ID another root, a legacy module or a live object already uses. Check whether the first apply would return `ALREADY_EXISTS` and whether that resource is imported.
+  - Ownership moves: `removed`, `moved` and `import` blocks. Confirm that every resource leaving one state is adopted by the other, not created again.
+  - Immutable fields (filters, names, regions) that differ from the live object and force a replacement, and whether `prevent_destroy` blocks it.
+  - Partial applies: the first apply fails halfway and nothing is rolled back.
+  - Defaults that undo live state: a variable that defaults to the "off" value while production runs with it on.
+  - Plan guards that check action types but not the attributes that matter.
+- Repo rules: those of the repo being reviewed. For `study-forge`, that means MUI, `httpsCallable` in components, state in providers, `as any` or `@ts-ignore`, and similar. For `sf-support`, read its own `CLAUDE.md` and `.claude/rules/`.
 - Tests: new branches with no spec, or specs that only cover the happy path.
 
 Do not report style preferences, formatting that Prettier handles, or speculative issues without a concrete trigger.
@@ -60,7 +67,7 @@ Drop any candidate that fails a check. If you are unsure, say so in the problem 
 | Label | Use for |
 |-------|---------|
 | `Potential Issue \| Critical` | Data loss, security, auth bypass, charging users wrongly at scale |
-| `Potential Issue \| Major` | A regression or bug that users will hit on a normal path |
+| `Potential Issue \| Major` | A regression or bug that users will hit on a normal path, or a change that breaks a deploy, migration or rollback on its first run |
 | `Potential Issue \| Minor` | An edge case, degraded UX, or a misleading message |
 | `Refactor Suggestion` | The design will cause bugs later (wrong layer, hard-coded caller-specific behavior) |
 | `Nitpick` | Small and safe to ignore |
