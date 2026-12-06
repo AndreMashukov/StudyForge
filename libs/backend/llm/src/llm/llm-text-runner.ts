@@ -8,7 +8,7 @@ import { LlmProviderClientFactory } from './llm-provider-client-factory';
 import {
   applyLlmGenerationDefaults,
   type IApplyLlmGenerationDefaultsOptions,
-} from './llm-generation-settings-repository';
+} from './llm-generation-defaults';
 import {
   trackLlmProviderError,
   trackLlmProviderTextResult,
@@ -48,10 +48,10 @@ export async function resolveTextRoute(
 
 export type IExternalProviderTextOptions = IApplyLlmGenerationDefaultsOptions;
 
-export async function buildRoutedTextConfig(
+export function buildRoutedTextConfig(
   model: string,
   options?: IApplyLlmGenerationDefaultsOptions & Partial<LlmTextConfig>,
-): Promise<LlmTextConfig> {
+): LlmTextConfig {
   const { profile, flow, ...overrides } = options ?? {};
   return applyLlmGenerationDefaults({ model, ...overrides }, { profile, flow });
 }
@@ -68,7 +68,7 @@ async function generateExternalProviderTextImpl(
   successLogMessage: string,
   options?: IExternalProviderTextOptions,
 ): Promise<string> {
-  const configWithDefaults = await applyLlmGenerationDefaults(config, options);
+  const configWithDefaults = applyLlmGenerationDefaults(config, options);
   const client = LlmProviderClientFactory.create(
     ctx.resolution.route,
     ctx.resolution.providerApiKey,

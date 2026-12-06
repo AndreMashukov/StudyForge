@@ -144,6 +144,10 @@ _Avoid_: model setting, active provider, preset
 Admin-configurable category of routed LLM work — production (quiz, screenshot document), interactive (workspace agent, directory-scoped agent, document question), and sub-steps (slide deck images). Maps to provider, model, and workflow. Keys align with `LlmCapabilityKey` except internal-only aliases (e.g. `diagramQuizAgent` inherits `diagramQuiz`). Operation-centric, not output-centric.
 _Avoid_: capability (when meaning admin routing), artifact type (when meaning routing), LLM modality (when meaning routing key), GenerationModelMappingKey (deprecated separate enum)
 
+**Generation step**:
+A named LLM call inside a generation (for example `sequenceQuiz`, `diagramQuiz.plan`, `flashcards.batch`, `screenshot.compliance`). Its token budget, temperature and reasoning switch are set in code (`DEFAULT_LLM_GENERATION_FLOWS`), falling back to a **generation profile** (a shared seed such as `structuredArtifact`) and then the global defaults. Changed in a commit and deployed with its prompt, not in admin. Which model runs a step is a separate matter: the **LLM setup**.
+_Avoid_: flow (in user-facing text), generation settings screen (removed, ADR 022)
+
 **Retired generation kind**:
 A **generation kind** that no longer exists but still appears on past usage and cost records (for example directory chat and quiz follow-up). Shown as "Retired feature"; its credits and costs still count in totals. Never routable or configurable.
 _Avoid_: legacy kind, deprecated kind, unknown kind

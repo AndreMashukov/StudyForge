@@ -3,6 +3,7 @@ import {
   stripRedactedThinking,
 } from './llm-response-text-utils';
 import type { ILlmGenerationRuntimeSettings } from '@shared-types';
+import { DEFAULT_LLM_GENERATION_SETTINGS } from '@shared-types';
 import {
   normalizeGeminiUsageMetadata,
   normalizeOpenAiCompatibleUsage,
@@ -10,7 +11,6 @@ import {
 } from '@study-forge/backend-core/services/provider-cost';
 import { withLangSmithTrace } from '@study-forge/backend-core/services/langsmith-tracing';
 import type { ResolvedRoute } from './types';
-import { readLlmGenerationRuntimeSettings } from './llm-generation-settings-repository';
 import { togetherReasoningBodyExtras } from './together-reasoning-body';
 
 const GEMINI_OPENAI_COMPAT_BASE_URL =
@@ -718,7 +718,7 @@ async function callToolChatCompletionsImpl(input: {
   signal?: AbortSignal;
 }): Promise<ILlmToolChatMessage> {
   const preferStream = shouldStreamToolChat(input.stream ?? true);
-  const baseSettings = await readLlmGenerationRuntimeSettings();
+  const baseSettings = DEFAULT_LLM_GENERATION_SETTINGS;
   const settings =
     input.disableReasoning === undefined
       ? baseSettings
