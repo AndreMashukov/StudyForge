@@ -36,4 +36,4 @@ Model choice per feature is a different thing. It lives in **LLM setups** and is
 - A saved value can no longer hide a code change.
 - LLM calls no longer wait on a settings read.
 - Tuning without a deploy is no longer possible. The lever for an incident is the model in the LLM setup.
-- Values saved through the old screen are lost unless the report is run and the ones worth keeping are copied into the seeds before the release.
+- Values saved through the old screen were lost with the document. The release report showed one that differed from the code: the provider request timeout, saved at 540 s against a 120 s default. It is now the code default, so production behaviour is unchanged. Every step and profile value already matched the code.
