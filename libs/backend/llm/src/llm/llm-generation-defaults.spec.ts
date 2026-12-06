@@ -54,6 +54,12 @@ describe('applyLlmGenerationDefaults', () => {
     expect(config.maxOutputTokens).toBe(1024);
   });
 
+  it('keeps the 540 s provider deadline production ran with', () => {
+    expect(applyLlmGenerationDefaults({ model: 'm' }).requestTimeoutMs).toBe(
+      540_000,
+    );
+  });
+
   it('uses the global defaults with neither', () => {
     const config = applyLlmGenerationDefaults({ model: 'm' });
     expect(config.requestTimeoutMs).toBe(

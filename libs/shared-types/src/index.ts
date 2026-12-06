@@ -2323,7 +2323,10 @@ export const DEFAULT_LLM_GENERATION_PROFILES: Record<
 };
 
 export const DEFAULT_LLM_GENERATION_SETTINGS: ILlmGenerationRuntimeSettings = {
-  requestTimeoutMs: 120_000,
+  // Provider request deadline. Production ran at 540 s (the Firebase function
+  // deadline) before the settings screen was removed, so long generations keep
+  // that room.
+  requestTimeoutMs: 540_000,
   maxOutputTokens: 16_384,
   temperature: 0.4,
   topK: 40,
