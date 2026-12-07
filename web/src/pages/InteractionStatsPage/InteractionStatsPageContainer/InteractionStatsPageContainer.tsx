@@ -16,7 +16,6 @@ import {
   toBarChartData,
   toStackedBarData,
   toDailyTrendData,
-  toPieChartData,
 } from '../utils/interactionStatsUtils';
 import { ArrowLeft, Clock, BarChart3, TrendingUp, PieChart as PieIcon, Layers } from 'lucide-react';
 import { TimePerDirectoryChart } from './TimePerDirectoryChart';
@@ -83,7 +82,6 @@ export const InteractionStatsPageContainer: React.FC = () => {
     () => (statsResponse?.stats ? toDailyTrendData(statsResponse.stats, startDate, endDate) : []),
     [statsResponse, startDate, endDate]
   );
-  const pieData = useMemo(() => toPieChartData(rows), [rows]);
 
   const hasData = !statsLoading && !statsError && rows.length > 0;
 
@@ -177,7 +175,10 @@ export const InteractionStatsPageContainer: React.FC = () => {
                 </CardTitle>
               </CardHeader>
               <CardContent>
-                <DirectoryShareChart data={pieData} />
+                <DirectoryShareChart
+                  stats={statsResponse?.stats ?? []}
+                  tree={treeResponse?.tree ?? []}
+                />
               </CardContent>
             </Card>
 

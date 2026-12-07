@@ -299,6 +299,14 @@ _Avoid_: deleted failure, dismissed miss
 A durable record of one visit to a flashcard set. Written when the learner leaves or finishes a turn after marking at least one card. Failed cards in that session appear in Statistics; unmarked cards are omitted.
 _Avoid_: flashcard attempt, deck session
 
+**Directory Share**:
+The share of recorded study time by folder, on the Dashboard and Interaction Stats. It starts at the top-level folders; opening a folder shows its subfolders plus a **"Directly in" slice** for materials stored in that folder itself, so the slices add up to the folder's total.
+_Avoid_: directory breakdown, folder pie
+
+**Previous period**:
+The range of the same length ending the day before the Dashboard date filter starts (30 days vs the 30 before, 7 vs the 7 before, today vs yesterday). "Artifacts generated" is compared with it; it is not the calendar month.
+_Avoid_: last month (unless it means the calendar month)
+
 ## Plans and billing
 
 **Usage limits setup**:

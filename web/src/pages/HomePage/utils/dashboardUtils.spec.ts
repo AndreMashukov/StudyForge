@@ -7,13 +7,16 @@ import type {
 } from '@shared-types';
 import {
   buildActivityDays,
+  countGeneratedInRange,
   dashboardDateRange,
   dashboardFilteredRange,
   directoryShareData,
   generationBuckets,
+  generationComparison,
   HEATMAP_DAY_COUNT,
   heatmapActivityDescription,
   heatmapActivityLevel,
+  previousDashboardRange,
   shiftReportingDay,
 } from './dashboardUtils';
 
@@ -356,5 +359,68 @@ describe('completed artifact counts', () => {
     expect(
       buckets.flatMap((bucket) => bucket.artifacts).map((row) => row.id),
     ).toEqual(['sunday', 'monday']);
+  });
+});
+
+describe('previous-period comparison', () => {
+  it('ends the day before the range and has the same length', () => {
+    expect(previousDashboardRange(dashboardDateRange('2026-11-14', 1))).toEqual(
+      {
+        startDate: '2026-11-13',
+        endDate: '2026-11-13',
+        dayCount: 1,
+      },
+    );
+    expect(previousDashboardRange(dashboardDateRange('2026-11-14', 7))).toEqual(
+      {
+        startDate: '2026-11-01',
+        endDate: '2026-11-07',
+        dayCount: 7,
+      },
+    );
+  });
+  it('crosses a month boundary for the 30-day range', () => {
+    expect(
+      previousDashboardRange(dashboardDateRange('2026-11-14', 30)),
+    ).toEqual({ startDate: '2026-09-16', endDate: '2026-10-15', dayCount: 30 });
+  });
+  it('counts each artifact once and only inside the range', () => {
+    const range = dashboardDateRange('2026-11-14', 1);
+    expect(
+      countGeneratedInRange(
+        [
+          artifact(),
+          artifact(),
+          artifact({ id: 'yesterday', completedAt: '2026-11-13T23:59:59Z' }),
+        ],
+        range,
+      ),
+    ).toBe(1);
+  });
+  it('reports up, down, same with the previous number', () => {
+    expect(generationComparison(12, 8, 30)).toMatchObject({
+      direction: 'up',
+      delta: 4,
+      label: 'vs 8 in previous 30 days',
+      summary: 'Up 4 vs 8 in previous 30 days',
+    });
+    expect(generationComparison(5, 7, 7)).toMatchObject({
+      direction: 'down',
+      delta: 2,
+      label: 'vs 7 in previous 7 days',
+    });
+    expect(generationComparison(3, 3, 1)).toMatchObject({
+      direction: 'same',
+      delta: 0,
+      label: 'vs 3 yesterday',
+      summary: 'No change vs 3 yesterday',
+    });
+  });
+  it('says "none" when the previous period had nothing', () => {
+    expect(generationComparison(4, 0, 7)).toMatchObject({
+      direction: 'up',
+      delta: 4,
+      label: 'vs none in previous 7 days',
+    });
   });
 });

@@ -12,6 +12,7 @@ import type {
   IActivityHeatmapDay,
   IDashboardDateRange,
   IGenerationBucket,
+  IGenerationComparison,
 } from '../types/IDashboard';
 import {
   formatDateWithOptions,
@@ -78,6 +79,15 @@ export function dashboardFilteredRange(
   return dashboardDateRange(
     endDate,
     timeframe === 'day' ? 1 : timeframe === 'week' ? 7 : 30,
+  );
+}
+
+export function previousDashboardRange(
+  range: IDashboardDateRange,
+): IDashboardDateRange {
+  return dashboardDateRange(
+    shiftReportingDay(range.startDate, -1),
+    range.dayCount,
   );
 }
 
@@ -169,18 +179,56 @@ export function directoryShareData(
     .sort((a, b) => b.value - a.value);
 }
 
-export function generationBuckets(
+function uniqueArtifactsInRange(
   artifacts: ICompletedDashboardArtifact[],
   range: IDashboardDateRange,
-  grouping: 'date' | 'type',
-): IGenerationBucket[] {
+): ICompletedDashboardArtifact[] {
   const unique = new Map<string, ICompletedDashboardArtifact>();
   for (const artifact of artifacts) {
     const day = formatUtcIsoDate(artifact.completedAt);
     if (day >= range.startDate && day <= range.endDate)
       unique.set(`${artifact.artifactType}:${artifact.id}`, artifact);
   }
-  const rows = [...unique.values()];
+  return [...unique.values()];
+}
+
+export function countGeneratedInRange(
+  artifacts: ICompletedDashboardArtifact[],
+  range: IDashboardDateRange,
+): number {
+  return uniqueArtifactsInRange(artifacts, range).length;
+}
+
+export function generationComparison(
+  current: number,
+  previous: number,
+  dayCount: number,
+): IGenerationComparison {
+  const delta = Math.abs(current - previous);
+  const direction =
+    current > previous ? 'up' : current < previous ? 'down' : 'same';
+  const before = previous === 0 ? 'none' : String(previous);
+  const label =
+    dayCount === 1
+      ? `vs ${before} yesterday`
+      : `vs ${before} in previous ${dayCount} days`;
+  return {
+    direction,
+    delta,
+    label,
+    summary:
+      direction === 'same'
+        ? `No change ${label}`
+        : `${direction === 'up' ? 'Up' : 'Down'} ${delta} ${label}`,
+  };
+}
+
+export function generationBuckets(
+  artifacts: ICompletedDashboardArtifact[],
+  range: IDashboardDateRange,
+  grouping: 'date' | 'type',
+): IGenerationBucket[] {
+  const rows = uniqueArtifactsInRange(artifacts, range);
   if (grouping === 'type')
     return GENERATED_ARTIFACT_TYPES.map((type) => ({
       id: type,
