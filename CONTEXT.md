@@ -299,12 +299,20 @@ _Avoid_: deleted failure, dismissed miss
 A durable record of one visit to a flashcard set. Written when the learner leaves or finishes a turn after marking at least one card. Failed cards in that session appear in Statistics; unmarked cards are omitted.
 _Avoid_: flashcard attempt, deck session
 
+**Study session**:
+One sitting of study: wall-clock time from the learner's first action to their last, across the study screens. A pause of up to 10 minutes stays inside the session; a longer pause ends it. Counts the seven players, the document reader, Progress review, agent and document chat, and narration listening. Library browsing, settings and waiting for generation do not count. Recorded on web and mobile.
+_Avoid_: visit, interaction session (the older per-material 30-second estimate)
+
+**Study time**:
+The total length of a learner's study sessions. Each day is the union of its time ranges, so two devices studying at once count the clock once. Days follow the learner's own time zone, and a session that crosses midnight is split between the two days. Days before study sessions existed show the older recorded minutes, with no session count. Stored as `users/{uid}/studyDays/{localDate}`.
+_Avoid_: active time, time on screen
+
 **Directory Share**:
-The share of recorded study time by folder, on the Dashboard and Interaction Stats. It starts at the top-level folders; opening a folder shows its subfolders plus a **"Directly in" slice** for materials stored in that folder itself, so the slices add up to the folder's total.
+The share of time spent in each folder, on the Dashboard, with minutes beside each percentage. Unlike **Study time**, each material is credited separately, so two things open at once add to both. It starts at the top-level folders; opening a folder shows its subfolders plus a **"Directly in" slice** for materials stored in that folder itself, so the slices add up to the folder's total.
 _Avoid_: directory breakdown, folder pie
 
 **Previous period**:
-The range of the same length ending the day before the Dashboard date filter starts (30 days vs the 30 before, 7 vs the 7 before, today vs yesterday). "Artifacts generated" is compared with it; it is not the calendar month.
+The range of the same length ending the day before the Dashboard date filter starts (30 days vs the 30 before, 7 vs the 7 before, today vs yesterday), in the learner's local days. "Study time" and "Artifacts generated" are compared with it; it is not the calendar month.
 _Avoid_: last month (unless it means the calendar month)
 
 ## Plans and billing

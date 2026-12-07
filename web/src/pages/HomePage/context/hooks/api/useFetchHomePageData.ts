@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { useAppSelector } from '../../../../../hooks/redux';
 import { useAuth } from '../../../../../contexts/AuthContext';
 import { useGetInteractionStatsQuery } from '../../../../../store/api/InteractionTracking/interactionTrackingApi';
+import { useGetStudyDaysQuery } from '../../../../../store/api/StudyTime/studyTimeApi';
 import { useGetDirectoryTreeQuery } from '../../../../../store/api/Directory/DirectoryApi';
 import { useGetCompletedDashboardArtifactsQuery } from '../../../../../store/api/Dashboard/DashboardApi';
 import {
@@ -39,6 +40,12 @@ export const useFetchHomePageData = () => {
     { startDate: historyRange.startDate, endDate: historyRange.endDate },
     options,
   );
+  // Session data for the whole heatmap window; the previous period of a
+  // 30-day range sits inside it, so one query serves every card.
+  const studyDays = useGetStudyDaysQuery(
+    { startDate: historyRange.startDate, endDate: historyRange.endDate },
+    options,
+  );
   const directories = useGetDirectoryTreeQuery(undefined, { skip: !user });
   // One query covers the previous period and the current range, so the
   // comparison needs no extra request.
@@ -52,6 +59,7 @@ export const useFetchHomePageData = () => {
     historyRange,
     activity,
     history,
+    studyDays,
     directories,
     generations,
   };

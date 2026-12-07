@@ -7,6 +7,7 @@ import {
   Info,
   Layers,
   PieChart,
+  Timer,
 } from 'lucide-react';
 import {
   Card,
@@ -15,14 +16,20 @@ import {
   CardTitle,
 } from '../../../components/ui/Card';
 import { Button } from '../../../components/ui/Button';
-import { DirectoryShareChart } from '../../InteractionStatsPage/InteractionStatsPageContainer/DirectoryShareChart';
+import { DirectoryShareChart } from './DirectoryShareChart';
 import { useHomePageContext } from '../context/HomePageContext';
 import {
   buildActivityDays,
   countGeneratedInRange,
   directoryShareData,
+  formatStudyMinutes,
   generationComparison,
+  STUDY_SESSIONS_START_DATE,
+  studyTimeByDay,
+  studyTimeComparison,
+  totalStudyTime,
 } from '../utils/dashboardUtils';
+import { formatDateWithOptions } from '../../../utils/dateUtils';
 import { useAppSelector } from '../../../hooks/redux';
 import { ActivityHeatmap } from './ActivityHeatmap';
 import { GeneratedArtifactsChart } from './GeneratedArtifactsChart';
@@ -30,14 +37,51 @@ import { DashboardPanelState } from './DashboardPanelState';
 
 export const HomePageContainer = () => {
   const {
-    api: { activity, directories, generations, range, previousRange },
+    api: {
+      activity,
+      history,
+      studyDays,
+      directories,
+      generations,
+      range,
+      previousRange,
+      historyRange,
+    },
     handlers,
   } = useHomePageContext();
   const timeframe = useAppSelector((state) => state.homePage.timeframe);
   const days = useMemo(
-    () => buildActivityDays(activity.currentData?.stats ?? [], range),
-    [activity.currentData, range],
+    () =>
+      buildActivityDays(
+        activity.currentData?.stats ?? [],
+        range,
+        studyDays.currentData?.days ?? [],
+      ),
+    [activity.currentData, studyDays.currentData, range],
   );
+  // The heatmap window covers the previous period too, so both come from it.
+  const study = useMemo(() => {
+    const sessions = studyDays.currentData?.days ?? [];
+    const stats = history.currentData?.stats ?? [];
+    const current = totalStudyTime(studyTimeByDay(sessions, stats, range));
+    const previous = totalStudyTime(
+      studyTimeByDay(sessions, stats, previousRange),
+    );
+    return {
+      current,
+      comparison: studyTimeComparison(
+        current.seconds,
+        previous.seconds,
+        range.dayCount,
+      ),
+    };
+  }, [studyDays.currentData, history.currentData, range, previousRange]);
+  const studyAvailable =
+    Boolean(studyDays.currentData) &&
+    !studyDays.error &&
+    Boolean(history.currentData) &&
+    !history.error;
+  const hasEarlierDays = historyRange.startDate < STUDY_SESSIONS_START_DATE;
   const shares = useMemo(
     () =>
       directoryShareData(
@@ -70,6 +114,19 @@ export const HomePageContainer = () => {
     Boolean(generations.currentData) && !generations.error;
   const summary = [
     {
+      title: 'Study time',
+      value: studyAvailable ? formatStudyMinutes(study.current.seconds) : '—',
+      detail:
+        studyAvailable && study.current.sessions !== null
+          ? `${study.current.sessions} ${study.current.sessions === 1 ? 'session' : 'sessions'}`
+          : undefined,
+      description:
+        'from your first to your last action; pauses up to 10 minutes count',
+      icon: Timer,
+      comparison: studyAvailable ? study.comparison : undefined,
+      comparisonTestId: 'study-time-comparison',
+    },
+    {
       title: 'Days with activity',
       value: activityAvailable
         ? `${days.filter((day) => day.hasActivity).length} / ${range.dayCount}`
@@ -89,6 +146,7 @@ export const HomePageContainer = () => {
       description: 'completed artifacts, compared with the previous period',
       icon: Layers,
       comparison: generationAvailable ? comparison : undefined,
+      comparisonTestId: 'generated-comparison',
     },
   ];
 
@@ -127,7 +185,7 @@ export const HomePageContainer = () => {
         </div>
       </header>
       <section
-        className="grid gap-3 sm:grid-cols-3"
+        className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
         aria-label="Activity summary"
       >
         {summary.map((item) => (
@@ -139,11 +197,16 @@ export const HomePageContainer = () => {
               </p>
               <p className="mt-2 flex flex-wrap items-baseline gap-x-3 text-2xl font-semibold tracking-tight">
                 {item.value}
+                {item.detail && (
+                  <span className="text-xs font-normal text-muted-foreground">
+                    {item.detail}
+                  </span>
+                )}
                 {item.comparison && (
                   <span
                     className="flex items-center gap-1 text-xs font-normal text-muted-foreground"
                     aria-label={item.comparison.summary}
-                    data-testid="generated-comparison"
+                    data-testid={item.comparisonTestId}
                   >
                     {item.comparison.direction === 'up' && (
                       <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
@@ -153,7 +216,7 @@ export const HomePageContainer = () => {
                     )}
                     {item.comparison.direction === 'same'
                       ? 'No change'
-                      : item.comparison.delta}
+                      : item.comparison.deltaLabel}
                   </span>
                 )}
               </p>
@@ -184,8 +247,8 @@ export const HomePageContainer = () => {
               Directory Share
             </CardTitle>
             <p className="text-xs text-muted-foreground">
-              Relative share of recorded activity · select a directory to open
-              its subfolders.
+              Share of the time spent in each material · select a directory to
+              open its subfolders.
             </p>
           </CardHeader>
           <CardContent>
@@ -217,8 +280,10 @@ export const HomePageContainer = () => {
       <p className="flex items-start gap-2 text-xs leading-relaxed text-muted-foreground">
         <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         <span>
-          Generation and study activity are separate. Dates use UTC. Saved
-          activity may appear after you leave a material.
+          Generation and study activity are separate. Dates use your time zone.
+          Study time is saved every couple of minutes.
+          {hasEarlierDays &&
+            ` Sessions are recorded from ${formatDateWithOptions(STUDY_SESSIONS_START_DATE, 'MMM d, yyyy')}; earlier days show recorded minutes.`}
         </span>
       </p>
     </div>

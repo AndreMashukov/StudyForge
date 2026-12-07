@@ -26,6 +26,7 @@ import {
 } from '../lib/api/queryPersistence';
 import { wireOnlineManager } from '../lib/network/online';
 import { hydrateRecentlyOpened } from '../lib/storage/recentlyOpened';
+import { startStudyTime } from '../features/study/studyTime';
 import { startTelemetryOutbox } from '../features/study/telemetry';
 import { usePreferencesStore } from '../features/preferences/store/preferencesStore';
 import { useCaptureStore } from '../features/capture/store/captureStore';
@@ -107,6 +108,7 @@ export default function RootLayout() {
       .catch(() => undefined)
       .finally(() => setStorageReady(true));
     void startTelemetryOutbox();
+    startStudyTime();
   }, []);
 
   useEffect(() => {

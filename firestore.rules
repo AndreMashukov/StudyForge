@@ -203,6 +203,31 @@ service cloud.firestore {
         allow delete: if false;
       }
 
+      // One document per local day: the study time on that day (ADR 024).
+      // `intervals` is a flat [start, end, start, end, ...] list of epoch ms.
+      function validStudyDay(date) {
+        let data = request.resource.data;
+        return date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          && data.keys().hasOnly(['intervals', 'pieceIds', 'totalSeconds', 'sessionCount', 'updatedAt'])
+          && data.intervals is list
+          && data.intervals.size() <= 500
+          && data.intervals.size() % 2 == 0
+          && data.pieceIds is map
+          && data.pieceIds.size() <= 2000
+          && data.totalSeconds is number
+          && data.totalSeconds >= 0
+          && data.totalSeconds <= 90000
+          && data.sessionCount is number
+          && data.sessionCount >= 0
+          && data.sessionCount <= 500;
+      }
+
+      match /studyDays/{date} {
+        allow read: if canAccessWorkspace(userId);
+        allow create, update: if canAccessWorkspace(userId) && validStudyDay(date);
+        allow delete: if false;
+      }
+
       match /learningEvents/{eventId} {
         allow read: if canAccessWorkspace(userId);
         allow create: if canAccessWorkspace(userId);

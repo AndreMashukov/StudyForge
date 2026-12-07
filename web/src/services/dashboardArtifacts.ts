@@ -16,6 +16,7 @@ import type {
   ICompletedDashboardArtifact,
 } from '@shared-types';
 import { db } from '../config/firebase';
+import { localDayEnd, localDayStart } from '../utils/dateUtils';
 
 interface IArtifactCollection {
   collectionName: string;
@@ -66,9 +67,9 @@ export async function fetchCompletedDashboardArtifacts(
   userId: string,
   range: Pick<GetInteractionStatsRequest, 'startDate' | 'endDate'>,
 ): Promise<ICompletedDashboardArtifact[]> {
-  const start = new Date(`${range.startDate}T00:00:00.000Z`);
-  const end = new Date(`${range.endDate}T00:00:00.000Z`);
-  end.setUTCDate(end.getUTCDate() + 1);
+  // Days are the learner's local days (ADR 024).
+  const start = localDayStart(range.startDate);
+  const end = localDayEnd(range.endDate);
   if (
     !Number.isFinite(start.getTime()) ||
     !Number.isFinite(end.getTime()) ||

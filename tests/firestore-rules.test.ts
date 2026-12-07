@@ -414,6 +414,86 @@ describe('firestore.rules client write hardening', () => {
     });
   });
 
+  describe('study days', () => {
+    const day = {
+      intervals: [1_700_000_000_000, 1_700_000_600_000],
+      pieceIds: { 'abc:1700000000000': true },
+      totalSeconds: 600,
+      sessionCount: 1,
+      updatedAt: new Date(),
+    };
+    const path = (uid: string, date: string) =>
+      `users/${uid}/studyDays/${date}`;
+
+    it('lets a verified owner write, read and list their own days', async () => {
+      const owner = testEnv.authenticatedContext(OWNER_UID, {
+        email_verified: true,
+      });
+      await assertSucceeds(
+        setDoc(doc(owner.firestore(), path(OWNER_UID, '2026-12-09')), day),
+      );
+      await assertSucceeds(
+        getDoc(doc(owner.firestore(), path(OWNER_UID, '2026-12-09'))),
+      );
+      await assertSucceeds(
+        getDocs(
+          query(
+            collection(owner.firestore(), `users/${OWNER_UID}/studyDays`),
+            limit(10),
+          ),
+        ),
+      );
+    });
+
+    it('keeps other users and unverified owners out', async () => {
+      const other = testEnv.authenticatedContext(OTHER_UID, {
+        email_verified: true,
+      });
+      await assertFails(
+        setDoc(doc(other.firestore(), path(OWNER_UID, '2026-12-09')), day),
+      );
+      await assertFails(
+        getDoc(doc(other.firestore(), path(OWNER_UID, '2026-12-09'))),
+      );
+      const unverified = testEnv.authenticatedContext(OWNER_UID);
+      await assertFails(
+        setDoc(doc(unverified.firestore(), path(OWNER_UID, '2026-12-09')), day),
+      );
+    });
+
+    it('rejects malformed days', async () => {
+      const owner = testEnv.authenticatedContext(OWNER_UID, {
+        email_verified: true,
+      });
+      const write = (date: string, data: Record<string, unknown>) =>
+        setDoc(doc(owner.firestore(), path(OWNER_UID, date)), data);
+      await assertFails(write('yesterday', day));
+      await assertFails(write('2026-12-09', { ...day, extra: 1 }));
+      await assertFails(write('2026-12-09', { ...day, intervals: [1, 2, 3] }));
+      await assertFails(write('2026-12-09', { ...day, totalSeconds: 90_001 }));
+      await assertFails(write('2026-12-09', { ...day, totalSeconds: -1 }));
+      await assertFails(write('2026-12-09', { ...day, pieceIds: [] }));
+      await assertFails(
+        write('2026-12-09', {
+          ...day,
+          intervals: Array.from({ length: 502 }, (_, i) => i),
+        }),
+      );
+    });
+
+    it('never lets a day be deleted', async () => {
+      const owner = testEnv.authenticatedContext(OWNER_UID, {
+        email_verified: true,
+      });
+      await assertSucceeds(
+        setDoc(doc(owner.firestore(), path(OWNER_UID, '2026-12-09')), day),
+      );
+      await assertFails(
+        deleteDoc(doc(owner.firestore(), path(OWNER_UID, '2026-12-09'))),
+      );
+    });
+  });
+
   describe('document narrations', () => {
     const narrationPath = `users/${OWNER_UID}/narrations/doc-1`;
 

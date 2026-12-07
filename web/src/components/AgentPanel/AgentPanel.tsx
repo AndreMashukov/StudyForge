@@ -27,6 +27,8 @@ import { useAgentPromptSlashMenu } from './hooks/useAgentPromptSlashMenu';
 import { useAgentComposerDraft } from './hooks/useAgentComposerDraft';
 import { useAgentKeyboardInset } from './hooks/useAgentKeyboardInset';
 import { useAgentLocationContext } from './useAgentLocationContext';
+import { agentStudyContext } from './agentStudyContext';
+import { useStudyActivity } from '../../hooks/useStudyActivity';
 import { AgentComposer } from './AgentComposer';
 import './AgentPanel.css';
 
@@ -109,6 +111,12 @@ export const AgentPanel: React.FC<IAgentPanel> = ({
   const activePromptContext = contextDismissed
     ? undefined
     : locationContext?.promptContext;
+  const rootRef = useRef<HTMLElement | null>(null);
+  // Chat counts as study time: input inside the panel, and while a reply streams.
+  useStudyActivity(agentStudyContext(activePromptContext), {
+    target: rootRef,
+    holdWhile: isWorking,
+  });
   const clearPendingTurn = useCallback(
     (turnId: string) =>
       setPendingTurn((current) =>
@@ -235,6 +243,7 @@ export const AgentPanel: React.FC<IAgentPanel> = ({
 
   return (
     <section
+      ref={rootRef}
       className={cn(
         'agent-panel flex min-h-0 flex-col overflow-hidden border border-border bg-background text-foreground',
         isOverlay

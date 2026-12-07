@@ -6,7 +6,10 @@ import { useSlideDeckFullscreenHandlers } from './hooks/useSlideDeckFullscreenHa
 import { useSlideDeckDownloadHandlers } from './hooks/useSlideDeckDownloadHandlers';
 import { useSlideDeckPageEffects } from './hooks/useSlideDeckPageEffects';
 import { ISlideDeckPageContext } from '../types/ISlideDeckPageContext';
-import { useInteractionTracker } from '../../../hooks/useInteractionTracker';
+import {
+  artifactStudyContext,
+  useStudyActivity,
+} from '../../../hooks/useStudyActivity';
 
 interface ISlideDeckPageProvider {
   children: ReactNode;
@@ -28,11 +31,9 @@ export const SlideDeckPageProvider: React.FC<ISlideDeckPageProvider> = ({ childr
 
   useSlideDeckPageEffects({ slidesLength, handlers, fullscreen });
 
-  useInteractionTracker({
-    artifactId: slideDeckApi.slideDeck?.id,
-    artifactType: 'slideDeck',
-    directoryId: slideDeckApi.slideDeck?.directoryId,
-  });
+  useStudyActivity(
+    artifactStudyContext('player', 'slideDeck', slideDeckApi.slideDeck?.id, slideDeckApi.slideDeck?.directoryId),
+  );
 
   const contextValue: ISlideDeckPageContext = { slideDeckApi, handlers, fullscreen, download };
 

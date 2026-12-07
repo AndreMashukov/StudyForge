@@ -3,7 +3,10 @@ import { FlashcardSetPageContext } from './FlashcardSetPageContext';
 import { IFlashcardSetPageContext } from '../types/IFlashcardSetPageContext';
 import { useFetchFlashcardSetData } from './hooks/api/useFetchFlashcardSetData';
 import { useFlashcardSetPageHandlers } from './hooks/useFlashcardSetPageHandlers';
-import { useInteractionTracker } from '../../../hooks/useInteractionTracker';
+import {
+  artifactStudyContext,
+  useStudyActivity,
+} from '../../../hooks/useStudyActivity';
 import { useFlashcardSetPageEffects } from './hooks/useFlashcardSetPageEffects';
 
 interface FlashcardSetPageProviderProps {
@@ -14,11 +17,9 @@ export const FlashcardSetPageProvider: React.FC<FlashcardSetPageProviderProps> =
   const api = useFetchFlashcardSetData();
   const handlers = useFlashcardSetPageHandlers(api.flashcardSet);
 
-  useInteractionTracker({
-    artifactId: api.flashcardSet?.id,
-    artifactType: 'flashcardSet',
-    directoryId: api.flashcardSet?.directoryId,
-  });
+  useStudyActivity(
+    artifactStudyContext('player', 'flashcardSet', api.flashcardSet?.id, api.flashcardSet?.directoryId),
+  );
 
   useFlashcardSetPageEffects(api.flashcardSet);
 

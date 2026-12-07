@@ -1,1 +1,0 @@
-export { ArtifactTypeBreakdownChart } from './ArtifactTypeBreakdownChart';

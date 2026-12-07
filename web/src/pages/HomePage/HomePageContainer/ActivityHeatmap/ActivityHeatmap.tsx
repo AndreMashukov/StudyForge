@@ -34,7 +34,7 @@ import { heatmapStyles } from './ActivityHeatmap.styles';
 
 export const ActivityHeatmap = () => {
   const {
-    api: { history, historyRange },
+    api: { history, studyDays, historyRange },
   } = useHomePageContext();
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const date =
@@ -46,8 +46,13 @@ export const ActivityHeatmap = () => {
   const scrollRef = useRef<HTMLDivElement>(null);
   const buttonsRef = useRef(new Map<string, HTMLButtonElement>());
   const days = useMemo(
-    () => buildActivityDays(history.currentData?.stats ?? [], historyRange),
-    [history.currentData, historyRange],
+    () =>
+      buildActivityDays(
+        history.currentData?.stats ?? [],
+        historyRange,
+        studyDays.currentData?.days ?? [],
+      ),
+    [history.currentData, studyDays.currentData, historyRange],
   );
   const padding =
     (new Date(`${historyRange.startDate}T12:00:00Z`).getUTCDay() + 6) % 7;
@@ -58,7 +63,9 @@ export const ActivityHeatmap = () => {
       : [],
   );
   const selected = days.find((day) => day.date === date);
-  const loading = !history.currentData && !history.error;
+  const loading =
+    (!history.currentData && !history.error) ||
+    (!studyDays.currentData && !studyDays.error);
 
   useEffect(() => {
     if (!loading && scrollRef.current)

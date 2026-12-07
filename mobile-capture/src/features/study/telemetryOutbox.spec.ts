@@ -20,6 +20,7 @@ function senders(overrides: Partial<IOutboxSenders> = {}): IOutboxSenders {
     quizAttempt: vi.fn().mockResolvedValue('attempt-1'),
     flashcardSession: vi.fn().mockResolvedValue('session-1'),
     learnedVocabulary: vi.fn().mockResolvedValue({ id: 'v', created: true }),
+    studyTime: vi.fn().mockResolvedValue(undefined),
     ...overrides,
   };
 }
@@ -35,7 +36,41 @@ const session = {
   },
 };
 
+const studyTime = {
+  kind: 'studyTime' as const,
+  userId: 'user-1',
+  request: {
+    pieces: [
+      {
+        id: 'inst:1000',
+        startMs: 1_000,
+        endMs: 61_000,
+        localDate: '2026-11-16',
+        tzOffsetMin: 480,
+        surface: 'player' as const,
+        artifactId: 'quiz-1',
+        artifactType: 'quiz' as const,
+        directoryId: 'dir-1',
+      },
+    ],
+  },
+};
+
 describe('telemetry outbox', () => {
+  it('sends study time pieces through the studyTime sender', async () => {
+    const send = senders();
+    const outbox = createTelemetryOutbox({
+      storage: memoryStorage(),
+      senders: send,
+      isOnline: () => true,
+    });
+
+    await outbox.enqueue(studyTime);
+
+    expect(send.studyTime).toHaveBeenCalledWith('user-1', studyTime.request);
+    expect(outbox.pending()).toEqual([]);
+  });
+
   it('sends immediately when online and empties the queue', async () => {
     const send = senders();
     const outbox = createTelemetryOutbox({

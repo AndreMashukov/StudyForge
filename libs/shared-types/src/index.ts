@@ -1458,18 +1458,6 @@ export interface InteractionStat {
   sessionCount: number;
 }
 
-export interface FlushInteractionSessionRequest {
-  artifactId: string;
-  artifactType: ArtifactType;
-  directoryId: string;
-  activeSeconds: number;
-  startedAt: string; // ISO string
-}
-
-export interface FlushInteractionSessionResponse {
-  sessionId: string;
-}
-
 export interface GetInteractionStatsRequest {
   directoryId?: string; // omit for all directories
   startDate: string; // "YYYY-MM-DD"
