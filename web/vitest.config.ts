@@ -39,6 +39,7 @@ export default defineConfig({
       'src/utils/slideDeckImageExport.spec.ts',
       'src/utils/ruleApplicabilityUtils.spec.ts',
       'src/components/MathText/*.spec.tsx',
+      'src/pages/SupportPage/*.spec.ts',
     ],
   },
 });

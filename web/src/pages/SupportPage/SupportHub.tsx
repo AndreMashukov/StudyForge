@@ -14,21 +14,47 @@ import {
 import { Textarea } from '../../components/ui/Textarea';
 import { useAuth } from '../../contexts/AuthContext';
 import { Badge } from '../../components/ui/Badge';
+import {
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from '../../components/ui/Tabs';
+import { useSupportUnread } from '../../hooks/useSupportUnread';
 import { cn } from '../../lib/utils';
 import {
   formatSupportCategory,
   formatSupportWhen,
   ticketSortTimestamp,
 } from './supportFormat';
+import { formatUnreadBadge } from './supportUnread';
 import {
-  listenMyAskHistory,
-  listenMyTickets,
   submitCreateTicket,
   submitSupportCommand,
-  type SupportAskHistoryItem,
   type SupportCategory,
-  type SupportTicket,
 } from './supportFirestore';
+
+type SupportListTab = 'tickets' | 'help';
+
+const UnreadBadge: React.FC<{
+  count: number;
+  label: string;
+  className?: string;
+}> = ({ count, label, className }) => {
+  const text = formatUnreadBadge(count);
+  if (!text) {
+    return null;
+  }
+  return (
+    <Badge
+      className={cn('h-5 min-w-5 justify-center px-1.5 text-xs', className)}
+      aria-label={`${count} unread ${label}`}
+      data-testid="support-unread-badge"
+    >
+      {text}
+    </Badge>
+  );
+};
 
 type SupportHubProps = {
   children?: React.ReactNode;
@@ -48,22 +74,25 @@ export const SupportHub: React.FC<SupportHubProps> = ({
   const [url, setUrl] = useState('');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [tickets, setTickets] = useState<SupportTicket[]>([]);
-  const [askHistory, setAskHistory] = useState<SupportAskHistoryItem[]>([]);
+  const {
+    tickets,
+    askHistory,
+    ticketUnread,
+    askUnread,
+    ticketUnreadTotal,
+    askUnreadTotal,
+  } = useSupportUnread();
+  const [tab, setTab] = useState<SupportListTab>(
+    selectedAskId ? 'help' : 'tickets',
+  );
 
   useEffect(() => {
-    if (!user?.uid) {
-      return;
+    if (selectedAskId) {
+      setTab('help');
+    } else if (selectedTicketId) {
+      setTab('tickets');
     }
-    return listenMyTickets(user.uid, setTickets);
-  }, [user?.uid]);
-
-  useEffect(() => {
-    if (!user?.uid) {
-      return;
-    }
-    return listenMyAskHistory(user.uid, setAskHistory);
-  }, [user?.uid]);
+  }, [selectedAskId, selectedTicketId]);
 
   const onSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -163,7 +192,11 @@ export const SupportHub: React.FC<SupportHubProps> = ({
               </div>
             ) : null}
             {error ? <p className="text-sm text-destructive">{error}</p> : null}
-            <Button type="submit" disabled={pending} data-testid="support-submit">
+            <Button
+              type="submit"
+              disabled={pending}
+              data-testid="support-submit"
+            >
               {category === 'how_it_works' ? 'Ask' : 'Create ticket'}
             </Button>
           </form>
@@ -171,110 +204,157 @@ export const SupportHub: React.FC<SupportHubProps> = ({
           {children}
         </div>
 
-        <aside className="min-w-0 space-y-8">
-          <section className="space-y-3">
-            <h2 className="font-heading text-lg font-semibold">Recent help</h2>
-            <p className="text-sm text-muted-foreground">
-              Past how-it-works answers from help articles.
-            </p>
-            {askHistory.length === 0 ? (
-              <p className="text-muted-foreground">No help questions yet.</p>
-            ) : (
-              <ul className="space-y-3" data-testid="support-ask-history">
-                {askHistory.map((item) => {
-                  const selected = item.id === selectedAskId;
-                  return (
-                    <li key={item.id}>
-                      <Link
-                        className={cn(
-                          'block rounded-lg border p-4 transition-colors hover:bg-muted/40',
-                          selected
-                            ? 'border-primary bg-muted/40'
-                            : 'border-border',
-                        )}
-                        to={`/support/question/${item.id}`}
-                        aria-current={selected ? 'page' : undefined}
-                      >
-                        <div className="flex flex-wrap items-center gap-2">
-                          <Badge variant="outline">How it works</Badge>
-                          {item.resolution === 'confirmed_helped' ? (
-                            <Badge variant="secondary">That helped</Badge>
-                          ) : null}
-                          {item.createdAt ? (
-                            <span className="text-xs text-muted-foreground">
-                              {formatSupportWhen(item.createdAt)}
-                            </span>
-                          ) : null}
-                        </div>
-                        <p className="mt-2 font-medium text-foreground">
-                          {item.query}
-                        </p>
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </section>
+        <aside className="min-w-0">
+          <Tabs
+            value={tab}
+            onValueChange={(value) =>
+              setTab(value === 'help' ? 'help' : 'tickets')
+            }
+            className="space-y-4"
+          >
+            <TabsList className="w-full">
+              <TabsTrigger value="tickets" className="flex-1">
+                My tickets
+                <UnreadBadge
+                  count={ticketUnreadTotal}
+                  label="ticket messages"
+                  className="ml-2"
+                />
+              </TabsTrigger>
+              <TabsTrigger value="help" className="flex-1">
+                Recent help
+                <UnreadBadge
+                  count={askUnreadTotal}
+                  label="help replies"
+                  className="ml-2"
+                />
+              </TabsTrigger>
+            </TabsList>
 
-          <section className="space-y-3">
-            <h2 className="font-heading text-lg font-semibold">My tickets</h2>
-            <p className="text-sm text-muted-foreground">
-              Sorted by latest activity. Open a ticket to see the full thread.
-            </p>
-            {tickets.length === 0 ? (
-              <p className="text-muted-foreground">No tickets yet.</p>
-            ) : (
-              <ul className="space-y-3" data-testid="support-ticket-list">
-                {tickets.map((ticket) => {
-                  const activityAt = ticketSortTimestamp(
-                    ticket.updatedAt,
-                    ticket.createdAt,
-                  );
-                  const preview =
-                    ticket.lastMessagePreview?.trim() ||
-                    ticket.title?.trim() ||
-                    'No messages yet';
-                  const isOpen = ticket.status === 'open';
-                  const selected = ticket.id === selectedTicketId;
-                  return (
-                    <li key={ticket.id}>
-                      <Link
-                        className={cn(
-                          'block rounded-lg border p-4 transition-colors hover:bg-muted/40',
-                          selected
-                            ? 'border-primary bg-muted/40'
-                            : 'border-border',
-                        )}
-                        to={`/support/${ticket.id}`}
-                        aria-current={selected ? 'page' : undefined}
-                      >
-                        <div className="flex flex-wrap items-center gap-2">
-                          <Badge variant={isOpen ? 'default' : 'secondary'}>
-                            {ticket.status}
-                          </Badge>
-                          <Badge variant="outline">
-                            {formatSupportCategory(ticket.category)}
-                          </Badge>
-                          {activityAt ? (
-                            <span className="text-xs text-muted-foreground">
-                              {formatSupportWhen(activityAt)}
-                            </span>
-                          ) : null}
-                        </div>
-                        <p className="mt-2 font-medium text-foreground">
-                          {ticket.title}
-                        </p>
-                        <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">
-                          {preview}
-                        </p>
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </section>
+            <TabsContent value="tickets" className="space-y-3">
+              <p className="text-sm text-muted-foreground">
+                Sorted by latest activity. Open a ticket to see the full thread.
+              </p>
+              {tickets.length === 0 ? (
+                <p className="text-muted-foreground">No tickets yet.</p>
+              ) : (
+                <ul className="space-y-3" data-testid="support-ticket-list">
+                  {tickets.map((ticket) => {
+                    const activityAt = ticketSortTimestamp(
+                      ticket.updatedAt,
+                      ticket.createdAt,
+                    );
+                    const preview =
+                      ticket.lastMessagePreview?.trim() ||
+                      ticket.title?.trim() ||
+                      'No messages yet';
+                    const isOpen = ticket.status === 'open';
+                    const selected = ticket.id === selectedTicketId;
+                    const unread = ticketUnread[ticket.id] ?? 0;
+                    return (
+                      <li key={ticket.id}>
+                        <Link
+                          className={cn(
+                            'block rounded-lg border p-4 transition-colors hover:bg-muted/40',
+                            selected
+                              ? 'border-primary bg-muted/40'
+                              : 'border-border',
+                          )}
+                          to={`/support/${ticket.id}`}
+                          aria-current={selected ? 'page' : undefined}
+                        >
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Badge variant={isOpen ? 'default' : 'secondary'}>
+                              {ticket.status}
+                            </Badge>
+                            <Badge variant="outline">
+                              {formatSupportCategory(ticket.category)}
+                            </Badge>
+                            {activityAt ? (
+                              <span className="text-xs text-muted-foreground">
+                                {formatSupportWhen(activityAt)}
+                              </span>
+                            ) : null}
+                            <UnreadBadge
+                              count={unread}
+                              label="messages"
+                              className="ml-auto"
+                            />
+                          </div>
+                          <p
+                            className={cn(
+                              'mt-2 text-foreground',
+                              unread > 0 ? 'font-semibold' : 'font-medium',
+                            )}
+                          >
+                            {ticket.title}
+                          </p>
+                          <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">
+                            {preview}
+                          </p>
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </TabsContent>
+
+            <TabsContent value="help" className="space-y-3">
+              <p className="text-sm text-muted-foreground">
+                Past how-it-works answers from help articles.
+              </p>
+              {askHistory.length === 0 ? (
+                <p className="text-muted-foreground">No help questions yet.</p>
+              ) : (
+                <ul className="space-y-3" data-testid="support-ask-history">
+                  {askHistory.map((item) => {
+                    const selected = item.id === selectedAskId;
+                    const unread = askUnread[item.id] ?? 0;
+                    return (
+                      <li key={item.id}>
+                        <Link
+                          className={cn(
+                            'block rounded-lg border p-4 transition-colors hover:bg-muted/40',
+                            selected
+                              ? 'border-primary bg-muted/40'
+                              : 'border-border',
+                          )}
+                          to={`/support/question/${item.id}`}
+                          aria-current={selected ? 'page' : undefined}
+                        >
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Badge variant="outline">How it works</Badge>
+                            {item.resolution === 'confirmed_helped' ? (
+                              <Badge variant="secondary">That helped</Badge>
+                            ) : null}
+                            {item.createdAt ? (
+                              <span className="text-xs text-muted-foreground">
+                                {formatSupportWhen(item.createdAt)}
+                              </span>
+                            ) : null}
+                            <UnreadBadge
+                              count={unread}
+                              label="replies"
+                              className="ml-auto"
+                            />
+                          </div>
+                          <p
+                            className={cn(
+                              'mt-2 text-foreground',
+                              unread > 0 ? 'font-semibold' : 'font-medium',
+                            )}
+                          >
+                            {item.query}
+                          </p>
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </TabsContent>
+          </Tabs>
         </aside>
       </div>
     </Page>

@@ -33,6 +33,8 @@ import { CHROME_BELOW_MODAL_CLASS, useHasOpenModal } from '../ModalVisibility';
 import { useGetUsageSummaryQuery } from '../../store/api/Usage/usageApi';
 import { formatUsagePlanLabel } from '../../utils/usagePlanLabel';
 import { useSupportAppEntryUrl } from '../../hooks/useSupportAppEntryUrl';
+import { useSupportUnread } from '../../hooks/useSupportUnread';
+import { formatUnreadBadge } from '../../pages/SupportPage/supportUnread';
 import { prefetchStatisticsOverview } from '../../pages/StatisticsPage/utils/prefetchStatistics';
 import { Button } from '../ui/Button';
 import {
@@ -64,6 +66,9 @@ export const Sidebar = ({ className }: ISidebar) => {
   const { user } = useAuth();
   const { signOut } = useSecureSignOut();
   const supportAppUrl = useSupportAppEntryUrl();
+  const { unreadTotal: supportUnreadTotal } = useSupportUnread(
+    Boolean(supportAppUrl),
+  );
   const isOpen = useSelector(selectSidebarIsOpen);
   const isMobile = useIsMobile();
   const hasOpenModal = useHasOpenModal();
@@ -81,6 +86,7 @@ export const Sidebar = ({ className }: ISidebar) => {
       title: 'Help & support',
       path: supportAppUrl,
       icon: CircleHelp,
+      badgeCount: supportUnreadTotal,
     });
   }
   utilityItems.push(settingsNavigationItem);
@@ -123,6 +129,7 @@ export const Sidebar = ({ className }: ISidebar) => {
   ) => {
     const ItemIcon = item.icon;
     const isActive = isSidebarItemActive(item, location.pathname);
+    const badgeText = formatUnreadBadge(item.badgeCount ?? 0);
 
     return (
       <Tooltip key={item.id}>
@@ -142,18 +149,39 @@ export const Sidebar = ({ className }: ISidebar) => {
               onClick={handleNavigate}
               onMouseEnter={() => handleNavItemIntent(item)}
               onFocus={() => handleNavItemIntent(item)}
-              aria-label={item.title}
+              aria-label={
+                badgeText
+                  ? `${item.title}, ${item.badgeCount} unread`
+                  : item.title
+              }
               aria-current={isActive ? 'page' : undefined}
             >
-              <ItemIcon
-                className={sidebarClassNames.navItemIcon}
-                aria-hidden="true"
-              />
+              <span className="relative inline-flex">
+                <ItemIcon
+                  className={sidebarClassNames.navItemIcon}
+                  aria-hidden="true"
+                />
+                {badgeText && !isOpen ? (
+                  <span
+                    className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-primary ring-2 ring-background"
+                    aria-hidden="true"
+                  />
+                ) : null}
+              </span>
               <span
                 className={isOpen ? sidebarClassNames.navItemText : 'sr-only'}
               >
                 {item.title}
               </span>
+              {badgeText && isOpen ? (
+                <span
+                  className="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-xs font-medium text-primary-foreground"
+                  data-testid="sidebar-support-unread"
+                  aria-hidden="true"
+                >
+                  {badgeText}
+                </span>
+              ) : null}
             </Link>
           </TooltipTrigger>
         </SidebarNavItem>
@@ -259,10 +287,8 @@ export const Sidebar = ({ className }: ISidebar) => {
         sidebarStyles.container,
         isMobile && sidebarStyles.mobileSidebar,
         // The mobile drawer is itself a modal, so only the desktop sidebar drops.
-        !isMobile && hasOpenModal && [
-          CHROME_BELOW_MODAL_CLASS,
-          sidebarStyles.belowModal,
-        ],
+        !isMobile &&
+          hasOpenModal && [CHROME_BELOW_MODAL_CLASS, sidebarStyles.belowModal],
         className,
       )}
       header={

@@ -11,6 +11,11 @@ import {
 } from 'firebase/firestore';
 import { db } from '../../config/firebase';
 import { ticketSortTimestamp } from './supportFormat';
+import {
+  EMPTY_SUPPORT_READS,
+  type SupportReadKind,
+  type SupportReads,
+} from './supportUnread';
 
 export type SupportCategory = 'how_it_works' | 'bug' | 'billing';
 
@@ -359,4 +364,76 @@ export function listenTicketMessages(
       })),
     );
   });
+}
+
+function stringMap(value: unknown): Record<string, string> {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    return {};
+  }
+  const result: Record<string, string> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    if (typeof entry === 'string') {
+      result[key] = entry;
+    }
+  }
+  return result;
+}
+
+/** The user's read marks. `exists` is false until they first open Support. */
+export function listenSupportReads(
+  userId: string,
+  onNext: (reads: SupportReads, exists: boolean) => void,
+): Unsubscribe {
+  return onSnapshot(
+    doc(db, 'supportReads', userId),
+    (snap) => {
+      if (!snap.exists()) {
+        onNext(EMPTY_SUPPORT_READS, false);
+        return;
+      }
+      const data = snap.data();
+      onNext(
+        {
+          baselineAt:
+            typeof data.baselineAt === 'string' ? data.baselineAt : null,
+          tickets: stringMap(data.tickets),
+          asks: stringMap(data.asks),
+        },
+        true,
+      );
+    },
+    (err) => {
+      console.error('supportReads listener failed', err);
+    },
+  );
+}
+
+/** First time: everything already there counts as seen (ADR 023). */
+export async function writeSupportReadsBaseline(userId: string): Promise<void> {
+  try {
+    await setDoc(
+      doc(db, 'supportReads', userId),
+      { baselineAt: new Date().toISOString() },
+      { merge: true },
+    );
+  } catch (err) {
+    console.error('supportReads baseline write failed', err);
+  }
+}
+
+export async function writeSupportRead(
+  userId: string,
+  kind: SupportReadKind,
+  id: string,
+  seenAt: string,
+): Promise<void> {
+  try {
+    await setDoc(
+      doc(db, 'supportReads', userId),
+      { [kind]: { [id]: seenAt } },
+      { merge: true },
+    );
+  } catch (err) {
+    console.error('supportReads write failed', err);
+  }
 }

@@ -992,6 +992,52 @@ describe('firestore.rules client write hardening', () => {
       );
     });
 
+    it('lets an owner read and write only their own supportReads document', async () => {
+      const owner = testEnv.authenticatedContext(OWNER_UID);
+      const other = testEnv.authenticatedContext(OTHER_UID);
+      await assertSucceeds(
+        setDoc(doc(owner.firestore(), `supportReads/${OWNER_UID}`), {
+          baselineAt: '2026-12-07T10:00:00.000Z',
+          tickets: { t1: '2026-12-07T10:05:00.000Z' },
+          asks: {},
+        }),
+      );
+      await assertSucceeds(
+        getDoc(doc(owner.firestore(), `supportReads/${OWNER_UID}`)),
+      );
+      await assertFails(
+        getDoc(doc(other.firestore(), `supportReads/${OWNER_UID}`)),
+      );
+      await assertFails(
+        setDoc(doc(other.firestore(), `supportReads/${OWNER_UID}`), {
+          tickets: {},
+        }),
+      );
+    });
+
+    it('rejects supportReads documents with unknown fields or wrong shapes', async () => {
+      const owner = testEnv.authenticatedContext(OWNER_UID);
+      const ref = doc(owner.firestore(), `supportReads/${OWNER_UID}`);
+      await assertFails(setDoc(ref, { tickets: {}, extra: true }));
+      await assertFails(setDoc(ref, { tickets: 'nope' }));
+      await assertFails(setDoc(ref, { baselineAt: 5 }));
+    });
+
+    it('denies deleting or listing supportReads', async () => {
+      await testEnv.withSecurityRulesDisabled(async (context) => {
+        await setDoc(doc(context.firestore(), `supportReads/${OWNER_UID}`), {
+          tickets: {},
+        });
+      });
+      const owner = testEnv.authenticatedContext(OWNER_UID);
+      await assertFails(
+        deleteDoc(doc(owner.firestore(), `supportReads/${OWNER_UID}`)),
+      );
+      await assertFails(
+        getDocs(query(collection(owner.firestore(), 'supportReads'), limit(5))),
+      );
+    });
+
     it('allows owner read of lean ticket', async () => {
       await testEnv.withSecurityRulesDisabled(async (context) => {
         await setDoc(doc(context.firestore(), 'supportTickets/t1'), {

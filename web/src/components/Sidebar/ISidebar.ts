@@ -10,6 +10,8 @@ export interface ISidebarNavigationItem {
   path: string;
   icon: LucideIcon;
   activePaths?: string[];
+  /** Unread count shown as a badge; hidden when 0 or missing. */
+  badgeCount?: number;
 }
 
 export interface SidebarSection {

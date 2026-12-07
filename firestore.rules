@@ -425,6 +425,22 @@ service cloud.firestore {
       }
     }
 
+    // Which support replies a user has seen. Written by the owner from the
+    // Support page; sf-support never touches it.
+    function validSupportReads() {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['baselineAt', 'tickets', 'asks'])
+        && (!('baselineAt' in data) || data.baselineAt is string)
+        && (!('tickets' in data) || (data.tickets is map && data.tickets.size() <= 500))
+        && (!('asks' in data) || (data.asks is map && data.asks.size() <= 500));
+    }
+
+    match /supportReads/{userId} {
+      allow get: if isOwner(userId);
+      allow create, update: if isOwner(userId) && validSupportReads();
+      allow list, delete: if false;
+    }
+
     match /supportAskSot/{docId} {
       allow read, write: if false;
     }

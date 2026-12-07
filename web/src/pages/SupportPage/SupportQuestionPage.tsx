@@ -7,6 +7,7 @@ import { Button } from '../../components/ui/Button';
 import { Spinner } from '../../components/ui/Spinner';
 import { Textarea } from '../../components/ui/Textarea';
 import { useAuth } from '../../contexts/AuthContext';
+import { useSupportUnread } from '../../hooks/useSupportUnread';
 import { cn } from '../../lib/utils';
 import { formatSupportCategory } from './supportFormat';
 import {
@@ -81,6 +82,7 @@ export const SupportQuestionPage: React.FC = () => {
   const { commandId } = useParams<{ commandId: string }>();
   const navigate = useNavigate();
   const { user } = useAuth();
+  const { markRead } = useSupportUnread();
   const [askResult, setAskResult] = useState<SupportAskResult | null>(null);
   const [messages, setMessages] = useState<SupportThreadMessage[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -102,6 +104,13 @@ export const SupportQuestionPage: React.FC = () => {
     }
     return listenAskMessages(commandId, setMessages);
   }, [commandId, askReady]);
+
+  // Viewing a question marks its replies as seen, including ones that arrive now.
+  useEffect(() => {
+    if (commandId) {
+      markRead('asks', commandId, messages);
+    }
+  }, [commandId, messages, markRead]);
 
   useEffect(() => {
     if (!pendingFollowUp) {
@@ -146,7 +155,9 @@ export const SupportQuestionPage: React.FC = () => {
         !message.pending &&
         message.authorType === 'user' &&
         message.body.trim() === pendingFollowUp?.trim() &&
-        messages.slice(index + 1).some((later) => isAssistantMessage(later.authorType)),
+        messages
+          .slice(index + 1)
+          .some((later) => isAssistantMessage(later.authorType)),
     );
   const awaitingAssistant =
     followUpWaitingOnServer ||
@@ -173,7 +184,9 @@ export const SupportQuestionPage: React.FC = () => {
       });
       navigate('/support');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save your choice');
+      setError(
+        err instanceof Error ? err.message : 'Could not save your choice',
+      );
     } finally {
       setPending(false);
     }
@@ -212,21 +225,22 @@ export const SupportQuestionPage: React.FC = () => {
             <Badge variant="outline">
               {formatSupportCategory('how_it_works')}
             </Badge>
-            {isResolved ? (
-              <Badge variant="secondary">That helped</Badge>
-            ) : null}
-            {isEscalated ? (
-              <Badge variant="secondary">Escalated</Badge>
-            ) : null}
+            {isResolved ? <Badge variant="secondary">That helped</Badge> : null}
+            {isEscalated ? <Badge variant="secondary">Escalated</Badge> : null}
           </div>
           <h1 className="font-heading text-2xl font-bold text-foreground">
             {title}
           </h1>
         </header>
 
-        {error ? <p className="mb-4 text-sm text-destructive">{error}</p> : null}
+        {error ? (
+          <p className="mb-4 text-sm text-destructive">{error}</p>
+        ) : null}
 
-        <div className="min-h-0 flex-1 space-y-4" data-testid="support-question-thread">
+        <div
+          className="min-h-0 flex-1 space-y-4"
+          data-testid="support-question-thread"
+        >
           {displayMessages.map((message) => {
             const isUser = message.authorType === 'user';
             return (
