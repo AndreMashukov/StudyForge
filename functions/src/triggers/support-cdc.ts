@@ -4,6 +4,7 @@ import { getFirestore } from 'firebase-admin/firestore';
 import { logger } from 'firebase-functions';
 import { onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { onMessagePublished } from 'firebase-functions/v2/pubsub';
+import { readAccountSnapshot, stringField } from './account-snapshot';
 
 const SUPPORT_EVENTS_TOPIC = 'support-events';
 
@@ -88,20 +89,6 @@ export function spentCreditsChanged(
   return (before?.spentCredits ?? null) !== (after?.spentCredits ?? null);
 }
 
-function asInt(value: unknown): number {
-  return typeof value === 'number' && Number.isFinite(value)
-    ? Math.trunc(value)
-    : 0;
-}
-
-function stringField(
-  data: FirebaseFirestore.DocumentData | undefined,
-  key: string,
-): string {
-  const value = data?.[key];
-  return typeof value === 'string' ? value : '';
-}
-
 export function userGroupChanged(
   before: FirebaseFirestore.DocumentData | undefined,
   after: FirebaseFirestore.DocumentData | undefined,
@@ -114,51 +101,14 @@ export function userGroupChanged(
 export async function accountSnapshotPayload(
   userId: string,
 ): Promise<JsonMap | null> {
-  const db = getFirestore();
-  const userRef = db.collection('users').doc(userId);
-  const userSnap = await userRef.get();
-  if (!userSnap.exists) {
-    return null;
-  }
-  const user = userSnap.data() ?? {};
-  const billingSnap = await userRef.collection('billing').doc('current').get();
-  const billing = billingSnap.data() ?? {};
-  const groupId = stringField(user, 'userGroupId');
-  let setupId = stringField(billing, 'subscriptionUsageLimitsSetupId');
-  if (!setupId && groupId) {
-    const groupSnap = await db.collection('userGroups').doc(groupId).get();
-    setupId = stringField(groupSnap.data(), 'usageLimitsSetupId');
-  }
-  let includedCredits = 0;
-  if (setupId) {
-    const setupSnap = await db
-      .collection('usageLimitsSetups')
-      .doc(setupId)
-      .get();
-    includedCredits = asInt(setupSnap.data()?.monthlyCreditAllowance);
-  }
   const now = new Date();
-  const periodKey = buildUsagePeriodKey(now);
-  const periodSnap = await userRef
-    .collection('usagePeriods')
-    .doc(periodKey)
-    .get();
-  const periodEnd = stringField(billing, 'subscriptionCurrentPeriodEnd');
-  return {
-    v: 1,
-    event_type: 'account.snapshot.updated',
-    user_id: userId,
-    updated_at: now.toISOString(),
-    period_key: periodKey,
-    subscription_status: stringField(billing, 'subscriptionStatus'),
-    billing_status: stringField(billing, 'billingStatus'),
-    usage_limits_setup_id: setupId,
-    current_period_end: periodEnd || null,
-    cancel_at_period_end: billing.cancelAtPeriodEnd === true,
-    pay_as_you_go_enabled: billing.payAsYouGoEnabled === true,
-    included_credits: includedCredits,
-    spent_credits: asInt(periodSnap.data()?.spentCredits),
-  };
+  const snapshot = await readAccountSnapshot(
+    getFirestore(),
+    userId,
+    now,
+    buildUsagePeriodKey(now),
+  );
+  return snapshot?.payload ?? null;
 }
 
 export const accountSnapshotFromBilling = onDocumentWritten(

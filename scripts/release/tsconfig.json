@@ -13,5 +13,9 @@
     "noUnusedParameters": true,
     "resolveJsonModule": true
   },
-  "include": ["./**/*.ts"]
+  "include": [
+    "./**/*.ts",
+    "../migrations/backfill-support-account-snapshots.ts",
+    "../migrations/__tests__/**/*.spec.ts"
+  ]
 }
