@@ -11,6 +11,7 @@ import {
   LLM_MAX_TOKENS,
   LLM_MAX_WARNINGS,
   LLM_MODEL,
+  LLM_STREAM_TIMEOUT_MS,
   LLM_TIMEOUT_MS,
   WORKSPACE_AGENT_KNOWLEDGE_PATH,
 } from './config';
@@ -120,17 +121,21 @@ export async function proposeWithLlm(facts: IReleaseFacts, apiKey: string): Prom
   for (let attempt = 1; attempt <= LLM_MAX_ATTEMPTS; attempt += 1) {
     let text: string;
     let stopReason: string | null;
+    const signal = AbortSignal.timeout(LLM_STREAM_TIMEOUT_MS);
     try {
-      const message = await client.messages.create({
-        model: LLM_MODEL,
-        max_tokens: LLM_MAX_TOKENS,
-        system: SYSTEM_PROMPT,
-        messages,
-      });
+      // Streaming lets MiniMax send thinking events while it works through a large diff.
+      const message = await client.messages
+        .stream({ model: LLM_MODEL, max_tokens: LLM_MAX_TOKENS, system: SYSTEM_PROMPT, messages }, { signal })
+        .finalMessage();
       text = replyText(message);
       stopReason = message.stop_reason;
     } catch (error) {
-      failures.push(`attempt ${attempt}: request failed: ${error instanceof Error ? error.message : String(error)}`);
+      const detail = signal.aborted
+        ? `response stream did not finish within ${LLM_STREAM_TIMEOUT_MS / 1000}s`
+        : error instanceof Error
+          ? error.message
+          : String(error);
+      failures.push(`attempt ${attempt}: request failed: ${detail}`);
       continue;
     }
 

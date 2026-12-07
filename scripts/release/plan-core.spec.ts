@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
-import { PROJECT_NUMBER, WORKSPACE_AGENT_KNOWLEDGE_PATH } from './config';
+import { describe, expect, it, vi } from 'vitest';
+import { LLM_TIMEOUT_MS, PROJECT_NUMBER, WORKSPACE_AGENT_KNOWLEDGE_PATH } from './config';
+import { proposeWithLlm } from './llm';
 import { isAllowedMember, mergePlan, newRetryWorkers, validateProposal } from './plan-core';
 import { renderPlanMarkdown } from './render';
 import type { IFunctionExport, IReleaseFacts } from './schema';
@@ -44,6 +45,65 @@ function facts(overrides: Partial<IReleaseFacts> = {}): IReleaseFacts {
 }
 
 const emptyProposal = { summary: 'ok', extraFunctions: [], iamGrants: [], migrations: [], warnings: [] };
+
+describe('proposeWithLlm', () => {
+  it('accepts a streamed proposal that takes longer than the HTTP response timeout', async () => {
+    vi.useFakeTimers();
+    const responseDelayMs = LLM_TIMEOUT_MS + 1_000;
+    const encoder = new TextEncoder();
+    const event = (type: string, data: Record<string, unknown> = {}) =>
+      encoder.encode(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
+    const fetch = vi.fn(async (_url: string, options: RequestInit) => {
+      if (!String(options.body).includes('"stream":true')) {
+        throw new Error('Expected a streaming request');
+      }
+      const body = new ReadableStream({
+        start(controller) {
+          controller.enqueue(
+            event('message_start', {
+              message: {
+                id: 'msg_test',
+                type: 'message',
+                role: 'assistant',
+                content: [],
+                model: 'test-model',
+                stop_reason: null,
+                usage: { input_tokens: 25, output_tokens: 0 },
+              },
+            }),
+          );
+          setTimeout(() => {
+            controller.enqueue(event('content_block_start', { index: 0, content_block: { type: 'text', text: '' } }));
+            controller.enqueue(
+              event('content_block_delta', {
+                index: 0,
+                delta: { type: 'text_delta', text: JSON.stringify(emptyProposal) },
+              }),
+            );
+            controller.enqueue(event('content_block_stop', { index: 0 }));
+            controller.enqueue(
+              event('message_delta', { delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 15 } }),
+            );
+            controller.enqueue(event('message_stop'));
+            controller.close();
+          }, responseDelayMs);
+        },
+      });
+      return new Response(body, { headers: { 'content-type': 'text/event-stream' } });
+    });
+    vi.stubGlobal('fetch', fetch);
+
+    try {
+      const result = proposeWithLlm(facts(), 'test-key');
+      const assertion = expect(result).resolves.toMatchObject({ proposal: emptyProposal, attempts: 1 });
+      await Promise.all([assertion, vi.advanceTimersByTimeAsync(responseDelayMs)]);
+      expect(fetch).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+});
 
 describe('validateProposal', () => {
   it('accepts a minimal proposal and fills defaults', () => {
