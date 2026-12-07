@@ -7,6 +7,7 @@ import { Button } from '../../components/ui/Button';
 import { Spinner } from '../../components/ui/Spinner';
 import { Textarea } from '../../components/ui/Textarea';
 import { useAuth } from '../../contexts/AuthContext';
+import { useSupportUnread } from '../../hooks/useSupportUnread';
 import { cn } from '../../lib/utils';
 import {
   formatMessageAuthor,
@@ -67,8 +68,7 @@ function buildHowItWorksDisplayMessages(
     return merged;
   }
   const hasUserWithTitle = merged.some(
-    (message) =>
-      message.authorType === 'user' && message.body.trim() === title,
+    (message) => message.authorType === 'user' && message.body.trim() === title,
   );
   if (!hasUserWithTitle) {
     merged = [
@@ -95,6 +95,7 @@ export const SupportTicketPage: React.FC = () => {
     (location.state as TicketLocationState | null)?.justCreated,
   );
   const { user } = useAuth();
+  const { markRead } = useSupportUnread();
   const [ticket, setTicket] = useState<SupportTicket | null>(null);
   const [messages, setMessages] = useState<SupportThreadMessage[]>([]);
   const [body, setBody] = useState('');
@@ -116,6 +117,13 @@ export const SupportTicketPage: React.FC = () => {
     }
     return listenTicketMessages(ticketId, setMessages);
   }, [ticketId, ticket]);
+
+  // Viewing a ticket marks its replies as seen, including ones that arrive now.
+  useEffect(() => {
+    if (ticketId) {
+      markRead('tickets', ticketId, messages);
+    }
+  }, [ticketId, messages, markRead]);
 
   useEffect(() => {
     if (!pendingBody) {
@@ -216,13 +224,19 @@ export const SupportTicketPage: React.FC = () => {
         )}
 
         {isHowItWorks ? (
-          <div className="min-h-0 flex-1 space-y-4" data-testid="support-thread">
+          <div
+            className="min-h-0 flex-1 space-y-4"
+            data-testid="support-thread"
+          >
             {threadMessages.map((message) => {
               const isUser = message.authorType === 'user';
               return (
                 <div
                   key={message.id}
-                  className={cn('flex', isUser ? 'justify-end' : 'justify-start')}
+                  className={cn(
+                    'flex',
+                    isUser ? 'justify-end' : 'justify-start',
+                  )}
                 >
                   <div
                     className={cn(
@@ -262,7 +276,9 @@ export const SupportTicketPage: React.FC = () => {
         ) : (
           <ol className="mb-6 space-y-3" data-testid="support-thread">
             {threadMessages.length === 0 ? (
-              <li className="text-sm text-muted-foreground">No messages yet.</li>
+              <li className="text-sm text-muted-foreground">
+                No messages yet.
+              </li>
             ) : (
               threadMessages.map((message) => (
                 <li
@@ -303,7 +319,10 @@ export const SupportTicketPage: React.FC = () => {
 
         {isOpen ? (
           <form
-            className={cn('space-y-3', isHowItWorks ? 'mt-6 border-t border-border pt-4' : '')}
+            className={cn(
+              'space-y-3',
+              isHowItWorks ? 'mt-6 border-t border-border pt-4' : '',
+            )}
             onSubmit={onSend}
           >
             <Textarea
@@ -322,7 +341,9 @@ export const SupportTicketPage: React.FC = () => {
             {error ? <p className="text-sm text-destructive">{error}</p> : null}
             <Button
               type="submit"
-              disabled={pending || !body.trim() || (isHowItWorks && awaitingAssistant)}
+              disabled={
+                pending || !body.trim() || (isHowItWorks && awaitingAssistant)
+              }
             >
               Send
             </Button>

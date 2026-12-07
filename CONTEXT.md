@@ -327,6 +327,20 @@ _Avoid_: PAYG (in user-facing copy), usage billing (when meaning overage only)
 A revocable credential a learner creates in Settings → API Keys to let an external integration act on their behalf. Each key belongs to one StudyForge user and can access that user's library through the integration's available operations.
 _Avoid_: Firebase API key, Firebase ID token
 
+## Help & support
+
+**Support ticket**:
+A bug or billing report a learner files from Help & support, answered by staff. Written and answered in the sf-support service; the web app reads it.
+_Avoid_: case, request
+
+**Help question**:
+A "how it works" question answered by the help assistant. Listed as **Recent help** until it is escalated to a ticket.
+_Avoid_: FAQ, chat
+
+**Unread reply**:
+A staff or system message on a **support ticket** or **help question** that is newer than the last time the learner saw that item. The learner's own messages never count. Seen times are kept per user in `supportReads/{uid}` and set by viewing the item; a baseline set the first time Support is used counts earlier replies as seen. Shown as a badge on each of the two tabs, on the rows, and on the Help & support sidebar item.
+_Avoid_: notification, new message
+
 ## Release
 
 **Release plan**:
