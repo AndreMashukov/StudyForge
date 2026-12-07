@@ -1,5 +1,13 @@
 import { useMemo } from 'react';
-import { CalendarDays, FolderOpen, Info, Layers, PieChart } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowUp,
+  CalendarDays,
+  FolderOpen,
+  Info,
+  Layers,
+  PieChart,
+} from 'lucide-react';
 import {
   Card,
   CardContent,
@@ -11,8 +19,9 @@ import { DirectoryShareChart } from '../../InteractionStatsPage/InteractionStats
 import { useHomePageContext } from '../context/HomePageContext';
 import {
   buildActivityDays,
+  countGeneratedInRange,
   directoryShareData,
-  generationBuckets,
+  generationComparison,
 } from '../utils/dashboardUtils';
 import { useAppSelector } from '../../../hooks/redux';
 import { ActivityHeatmap } from './ActivityHeatmap';
@@ -21,7 +30,7 @@ import { DashboardPanelState } from './DashboardPanelState';
 
 export const HomePageContainer = () => {
   const {
-    api: { activity, directories, generations, range },
+    api: { activity, directories, generations, range, previousRange },
     handlers,
   } = useHomePageContext();
   const timeframe = useAppSelector((state) => state.homePage.timeframe);
@@ -39,12 +48,20 @@ export const HomePageContainer = () => {
   );
   const generatedCount = useMemo(
     () =>
-      generationBuckets(
-        generations.currentData?.artifacts ?? [],
-        range,
-        'date',
-      ).reduce((sum, bucket) => sum + bucket.artifacts.length, 0),
+      countGeneratedInRange(generations.currentData?.artifacts ?? [], range),
     [generations.currentData, range],
+  );
+  const comparison = useMemo(
+    () =>
+      generationComparison(
+        generatedCount,
+        countGeneratedInRange(
+          generations.currentData?.artifacts ?? [],
+          previousRange,
+        ),
+        range.dayCount,
+      ),
+    [generatedCount, generations.currentData, previousRange, range.dayCount],
   );
   const activityAvailable = Boolean(activity.currentData) && !activity.error;
   const shareAvailable =
@@ -69,8 +86,9 @@ export const HomePageContainer = () => {
     {
       title: 'Artifacts generated',
       value: generationAvailable ? generatedCount : '—',
-      description: 'completed artifacts with known completion dates',
+      description: 'completed artifacts, compared with the previous period',
       icon: Layers,
+      comparison: generationAvailable ? comparison : undefined,
     },
   ];
 
@@ -119,9 +137,34 @@ export const HomePageContainer = () => {
                 <item.icon className="h-3.5 w-3.5" aria-hidden="true" />
                 {item.title}
               </p>
-              <p className="mt-2 text-2xl font-semibold tracking-tight">
+              <p className="mt-2 flex flex-wrap items-baseline gap-x-3 text-2xl font-semibold tracking-tight">
                 {item.value}
+                {item.comparison && (
+                  <span
+                    className="flex items-center gap-1 text-xs font-normal text-muted-foreground"
+                    aria-label={item.comparison.summary}
+                    data-testid="generated-comparison"
+                  >
+                    {item.comparison.direction === 'up' && (
+                      <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                    {item.comparison.direction === 'down' && (
+                      <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                    {item.comparison.direction === 'same'
+                      ? 'No change'
+                      : item.comparison.delta}
+                  </span>
+                )}
               </p>
+              {item.comparison && (
+                <p
+                  className="mt-1 text-xs text-muted-foreground"
+                  aria-hidden="true"
+                >
+                  {item.comparison.label}
+                </p>
+              )}
               <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
                 {item.description}
               </p>
@@ -141,7 +184,8 @@ export const HomePageContainer = () => {
               Directory Share
             </CardTitle>
             <p className="text-xs text-muted-foreground">
-              Relative share of recorded activity · top-level directories.
+              Relative share of recorded activity · select a directory to open
+              its subfolders.
             </p>
           </CardHeader>
           <CardContent>
@@ -157,7 +201,10 @@ export const HomePageContainer = () => {
             ) : !shareAvailable ? (
               <DashboardPanelState loading message="Loading Directory Share…" />
             ) : (
-              <DirectoryShareChart data={shares} />
+              <DirectoryShareChart
+                stats={activity.currentData?.stats ?? []}
+                tree={directories.currentData?.tree ?? []}
+              />
             )}
             <p className="mt-4 text-xs leading-relaxed text-muted-foreground">
               Proportions reflect tracker estimates. Percentages are shown

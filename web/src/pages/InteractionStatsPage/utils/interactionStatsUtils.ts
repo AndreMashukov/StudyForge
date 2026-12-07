@@ -5,7 +5,6 @@ import {
   IBarChartDatum,
   IStackedBarDatum,
   IDailyTrendDatum,
-  IPieChartDatum,
 } from '../types/IInteractionStatsPage';
 
 const ARTIFACT_LABELS: Record<ArtifactType, string> = {
@@ -167,16 +166,6 @@ export function toDailyTrendData(
     .map(([date, seconds]) => ({
       date: formatShortDate(date),
       minutes: Math.round((seconds / 60) * 10) / 10,
-    }));
-}
-
-export function toPieChartData(rows: IDirectoryStatRow[]): IPieChartDatum[] {
-  return rows
-    .filter((r) => r.totalSeconds > 0)
-    .map((r) => ({
-      name: r.directoryName,
-      value: Math.round((r.totalSeconds / 60) * 10) / 10,
-      directoryId: r.directoryId,
     }));
 }
 

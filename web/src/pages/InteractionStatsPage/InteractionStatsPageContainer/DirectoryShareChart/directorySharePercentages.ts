@@ -1,15 +1,15 @@
 import type { IPieChartDatum } from '../../types/IInteractionStatsPage';
 
-interface IDirectorySharePercentage {
-  directoryId: string;
-  name: string;
+export type IDirectorySharePercentage<
+  T extends IPieChartDatum = IPieChartDatum,
+> = T & {
   percentage: number;
   percentageLabel: string;
-}
+};
 
-export function directorySharePercentages(
-  data: IPieChartDatum[],
-): IDirectorySharePercentage[] {
+export function directorySharePercentages<T extends IPieChartDatum>(
+  data: T[],
+): IDirectorySharePercentage<T>[] {
   const positive = data.filter(
     (row) => Number.isFinite(row.value) && row.value > 0,
   );
@@ -18,8 +18,7 @@ export function directorySharePercentages(
   return positive.map((row) => {
     const percentage = (row.value / total) * 100;
     return {
-      directoryId: row.directoryId,
-      name: row.name,
+      ...row,
       percentage,
       percentageLabel: percentage < 1 ? '<1%' : `${Math.round(percentage)}%`,
     };

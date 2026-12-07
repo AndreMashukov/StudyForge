@@ -8,6 +8,7 @@ import {
   dashboardDateRange,
   dashboardFilteredRange,
   HEATMAP_DAY_COUNT,
+  previousDashboardRange,
 } from '../../../utils/dashboardUtils';
 
 export const useFetchHomePageData = () => {
@@ -19,6 +20,7 @@ export const useFetchHomePageData = () => {
     () => dashboardFilteredRange(reportingDate, timeframe),
     [reportingDate, timeframe],
   );
+  const previousRange = useMemo(() => previousDashboardRange(range), [range]);
   const historyRange = useMemo(
     () => dashboardDateRange(reportingDate, HEATMAP_DAY_COUNT),
     [reportingDate],
@@ -38,9 +40,19 @@ export const useFetchHomePageData = () => {
     options,
   );
   const directories = useGetDirectoryTreeQuery(undefined, { skip: !user });
+  // One query covers the previous period and the current range, so the
+  // comparison needs no extra request.
   const generations = useGetCompletedDashboardArtifactsQuery(
-    { startDate: range.startDate, endDate: range.endDate },
+    { startDate: previousRange.startDate, endDate: range.endDate },
     options,
   );
-  return { range, historyRange, activity, history, directories, generations };
+  return {
+    range,
+    previousRange,
+    historyRange,
+    activity,
+    history,
+    directories,
+    generations,
+  };
 };

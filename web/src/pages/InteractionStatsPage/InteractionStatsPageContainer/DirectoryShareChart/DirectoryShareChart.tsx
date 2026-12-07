@@ -1,4 +1,6 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { ChevronRight } from 'lucide-react';
+import type { DirectoryTreeNode, InteractionStat } from '@shared-types';
 import { Button } from '../../../../components/ui/Button';
 import {
   Tooltip,
@@ -6,17 +8,29 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '../../../../components/ui/Tooltip';
-import type { IPieChartDatum } from '../../types/IInteractionStatsPage';
 import { CHART_COLORS } from '../../utils/interactionStatsUtils';
 import { directorySharePercentages } from './directorySharePercentages';
+import { directoryShareLevel } from './directoryShareLevel';
 
 interface IDirectoryShareChart {
-  data: IPieChartDatum[];
+  stats: InteractionStat[];
+  tree: DirectoryTreeNode[];
 }
 
-export const DirectoryShareChart = ({ data }: IDirectoryShareChart) => {
+export const DirectoryShareChart = ({ stats, tree }: IDirectoryShareChart) => {
+  const [folderId, setFolderId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const rows = directorySharePercentages(data);
+  const level = useMemo(
+    () => directoryShareLevel(stats, tree, folderId),
+    [stats, tree, folderId],
+  );
+  const rows = directorySharePercentages(level.rows);
+  const { path } = level;
+  const folderName = path.length ? path[path.length - 1].name : null;
+  const handleOpenFolder = (id: string | null) => {
+    setFolderId(id);
+    setSelectedId(null);
+  };
   const selected = rows.find((row) => row.directoryId === selectedId);
   let end = 0;
   const gradient = rows
@@ -27,21 +41,71 @@ export const DirectoryShareChart = ({ data }: IDirectoryShareChart) => {
     })
     .join(', ');
 
+  const breadcrumb = path.length > 0 && (
+    <nav
+      aria-label="Directory Share path"
+      className="mb-2 flex flex-wrap items-center gap-0.5 text-xs"
+    >
+      <Button
+        variant="ghost"
+        size="sm"
+        className="h-7 px-2 text-xs"
+        onClick={() => handleOpenFolder(null)}
+      >
+        All
+      </Button>
+      {path.map((crumb, index) => {
+        const isLast = index === path.length - 1;
+        return (
+          <span key={crumb.directoryId} className="flex items-center gap-0.5">
+            <ChevronRight
+              className="h-3 w-3 text-muted-foreground"
+              aria-hidden="true"
+            />
+            {isLast ? (
+              <span
+                className="px-2 font-medium text-foreground"
+                aria-current="page"
+              >
+                {crumb.name}
+              </span>
+            ) : (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-7 px-2 text-xs"
+                onClick={() => handleOpenFolder(crumb.directoryId)}
+              >
+                {crumb.name}
+              </Button>
+            )}
+          </span>
+        );
+      })}
+    </nav>
+  );
+
   if (!rows.length)
     return (
-      <p className="flex min-h-56 items-center justify-center text-sm text-muted-foreground">
-        No recorded activity in this range.
-      </p>
+      <>
+        {breadcrumb}
+        <p className="flex min-h-56 items-center justify-center text-sm text-muted-foreground">
+          {folderName
+            ? `No recorded activity in ${folderName} in this range.`
+            : 'No recorded activity in this range.'}
+        </p>
+      </>
     );
 
   return (
     <TooltipProvider delayDuration={150}>
+      {breadcrumb}
       <div className="flex min-h-64 flex-col items-center justify-center gap-7 py-4 sm:flex-row">
         <div
           className="relative flex h-44 w-44 shrink-0 items-center justify-center rounded-full"
           style={{ background: `conic-gradient(${gradient})` }}
           role="img"
-          aria-label={`Directory share of recorded activity: ${rows.map((row) => `${row.name} ${row.percentageLabel}`).join(', ')}`}
+          aria-label={`Directory share of recorded activity${folderName ? ` in ${folderName}` : ''}: ${rows.map((row) => `${row.name} ${row.percentageLabel}`).join(', ')}`}
         >
           <div className="absolute inset-6 rounded-full bg-card" />
           <div className="relative max-w-28 text-center text-xs leading-relaxed text-muted-foreground">
@@ -52,6 +116,8 @@ export const DirectoryShareChart = ({ data }: IDirectoryShareChart) => {
                 </strong>
                 {selected.name}
               </>
+            ) : folderName ? (
+              `Share of ${folderName}`
             ) : (
               <>
                 Relative
@@ -68,9 +134,19 @@ export const DirectoryShareChart = ({ data }: IDirectoryShareChart) => {
                 <Button
                   variant="ghost"
                   className="h-auto w-full justify-start gap-2 whitespace-normal px-1 py-1.5 text-left text-xs font-normal"
-                  aria-label={`${row.name}: ${row.percentageLabel} of recorded activity`}
-                  aria-pressed={row.directoryId === selectedId}
-                  onClick={() => setSelectedId(row.directoryId)}
+                  aria-label={
+                    row.canDrill
+                      ? `Open ${row.name}: ${row.percentageLabel} of recorded activity`
+                      : `${row.name}: ${row.percentageLabel} of recorded activity`
+                  }
+                  aria-pressed={
+                    row.canDrill ? undefined : row.directoryId === selectedId
+                  }
+                  onClick={() =>
+                    row.canDrill
+                      ? handleOpenFolder(row.directoryId)
+                      : setSelectedId(row.directoryId)
+                  }
                 >
                   <span
                     className="h-2 w-2 shrink-0"
@@ -84,6 +160,12 @@ export const DirectoryShareChart = ({ data }: IDirectoryShareChart) => {
                   <span className="shrink-0 font-medium">
                     {row.percentageLabel}
                   </span>
+                  {row.canDrill && (
+                    <ChevronRight
+                      className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
+                      aria-hidden="true"
+                    />
+                  )}
                 </Button>
               </TooltipTrigger>
               <TooltipContent>
@@ -96,7 +178,9 @@ export const DirectoryShareChart = ({ data }: IDirectoryShareChart) => {
       <p className="text-xs text-muted-foreground" role="status">
         {selected
           ? `${selected.name} · ${selected.percentageLabel} of recorded activity.`
-          : 'Choose a directory to inspect its relative share.'}
+          : rows.some((row) => row.canDrill)
+            ? 'Choose a directory to see its subfolders.'
+            : 'Choose a directory to inspect its relative share.'}
       </p>
     </TooltipProvider>
   );

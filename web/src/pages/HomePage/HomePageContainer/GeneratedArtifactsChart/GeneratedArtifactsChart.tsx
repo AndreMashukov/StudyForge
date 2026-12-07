@@ -20,6 +20,7 @@ import { useAppSelector } from '../../../../hooks/redux';
 import { useHomePageContext } from '../../context/HomePageContext';
 import {
   artifactPath,
+  countGeneratedInRange,
   DASHBOARD_TYPE_LABELS,
   generationBuckets,
 } from '../../utils/dashboardUtils';
@@ -28,7 +29,7 @@ import { DashboardPanelState } from '../DashboardPanelState';
 
 export const GeneratedArtifactsChart = () => {
   const {
-    api: { generations, range },
+    api: { generations, range, previousRange },
     handlers,
   } = useHomePageContext();
   const grouping = useAppSelector((state) => state.homePage.generationGrouping);
@@ -46,6 +47,14 @@ export const GeneratedArtifactsChart = () => {
   const total = buckets.reduce(
     (sum, bucket) => sum + bucket.artifacts.length,
     0,
+  );
+  const previousTotal = useMemo(
+    () =>
+      countGeneratedInRange(
+        generations.currentData?.artifacts ?? [],
+        previousRange,
+      ),
+    [generations.currentData, previousRange],
   );
   const max = Math.max(1, ...buckets.map((bucket) => bucket.artifacts.length));
   const selected = buckets.find((bucket) => bucket.id === selectedId);
@@ -142,7 +151,10 @@ export const GeneratedArtifactsChart = () => {
               ))}
             </div>
             <p className="mt-3 text-xs text-muted-foreground">
-              {total} completed artifacts in this range
+              {total} completed artifacts in this range · {previousTotal} in the{' '}
+              {range.dayCount === 1
+                ? 'previous day'
+                : `previous ${range.dayCount} days`}
               {grouping === 'date' && range.dayCount === 30
                 ? ' · weekly groups (Mon–Sun, UTC)'
                 : ''}
