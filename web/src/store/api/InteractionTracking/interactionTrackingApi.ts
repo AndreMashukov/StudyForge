@@ -1,16 +1,11 @@
 import { baseApi } from '../baseApi';
 import { auth } from '../../../config/firebase';
-import {
-  flushInteractionSessionInFirestore,
-  getInteractionStatsFromFirestore,
-} from '../../../services/interactionTrackingMutations';
+import { getInteractionStatsFromFirestore } from '../../../services/interactionTrackingMutations';
 import {
   authRequiredError,
   customError,
 } from '../../../services/firestoreReadUtils';
 import {
-  FlushInteractionSessionRequest,
-  FlushInteractionSessionResponse,
   GetInteractionStatsRequest,
   GetInteractionStatsResponse,
 } from '@shared-types';
@@ -21,23 +16,6 @@ function mutationError(error: unknown) {
 
 export const interactionTrackingApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
-    flushInteractionSession: builder.mutation<
-      FlushInteractionSessionResponse,
-      FlushInteractionSessionRequest
-    >({
-      async queryFn(data) {
-        const userId = auth.currentUser?.uid;
-        if (!userId) return authRequiredError();
-        try {
-          const sessionId = await flushInteractionSessionInFirestore(userId, data);
-          return { data: { sessionId } };
-        } catch (error) {
-          return mutationError(error);
-        }
-      },
-      invalidatesTags: ['InteractionStats'],
-    }),
-
     getInteractionStats: builder.query<
       GetInteractionStatsResponse,
       GetInteractionStatsRequest
@@ -58,7 +36,4 @@ export const interactionTrackingApi = baseApi.injectEndpoints({
   overrideExisting: false,
 });
 
-export const {
-  useFlushInteractionSessionMutation,
-  useGetInteractionStatsQuery,
-} = interactionTrackingApi;
+export const { useGetInteractionStatsQuery } = interactionTrackingApi;

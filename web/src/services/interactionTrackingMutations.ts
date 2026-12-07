@@ -1,21 +1,14 @@
 import {
-  addDoc,
-  FieldPath,
-  getDoc,
   getDocs,
   increment,
   query,
-  serverTimestamp,
-  Timestamp,
   where,
   writeBatch,
 } from 'firebase/firestore';
 import type { ArtifactType, InteractionStat } from '@shared-types';
+import { getAncestorDirectoryIds } from '@studyforge/client-data/studyTimeMutations';
 import { db } from '../config/firebase';
-import { computeExpiresAt } from './firestoreTtl';
 import {
-  directoryRef,
-  interactionSessionCollection,
   interactionStatCollection,
   interactionStatRef,
 } from './firestorePaths';
@@ -29,97 +22,6 @@ const EMPTY_ARTIFACT_COUNTS: Record<ArtifactType, number> = {
   sequenceQuiz: 0,
   matchQuiz: 0,
 };
-
-export async function getAncestorDirectoryIds(
-  userId: string,
-  directoryId: string,
-): Promise<string[]> {
-  const ancestors: string[] = [directoryId];
-  let currentId: string | null = directoryId;
-
-  for (let depth = 0; depth < 10 && currentId; depth += 1) {
-    const dirDoc = await getDoc(directoryRef(userId, currentId));
-    if (!dirDoc.exists()) {
-      break;
-    }
-    const parentId = dirDoc.data().parentId as string | null | undefined;
-    if (!parentId) {
-      break;
-    }
-    ancestors.push(parentId);
-    currentId = parentId;
-  }
-
-  return ancestors;
-}
-
-export async function flushInteractionSessionInFirestore(
-  userId: string,
-  data: {
-    artifactId: string;
-    artifactType: ArtifactType;
-    directoryId: string;
-    activeSeconds: number;
-    startedAt: string;
-  },
-): Promise<string> {
-  const { artifactId, artifactType, directoryId, activeSeconds, startedAt } = data;
-  if (activeSeconds <= 0) {
-    throw new Error('activeSeconds must be positive');
-  }
-
-  const now = new Date();
-  const date = now.toISOString().slice(0, 10);
-
-  const sessionRef = await addDoc(interactionSessionCollection(userId), {
-    userId,
-    artifactId,
-    artifactType,
-    directoryId,
-    startedAt: Timestamp.fromDate(new Date(startedAt)),
-    lastActiveAt: serverTimestamp(),
-    activeSeconds,
-    date,
-    expiresAt: computeExpiresAt(now, 'interactionSession'),
-  });
-
-  const ancestorIds = await getAncestorDirectoryIds(userId, directoryId);
-  const batch = writeBatch(db);
-
-  for (let i = 0; i < ancestorIds.length; i += 1) {
-    const dirId = ancestorIds[i];
-    const statId = `${dirId}_${date}`;
-    const statRef = interactionStatRef(userId, statId);
-    const isLeaf = i === 0;
-
-    batch.set(
-      statRef,
-      {
-        userId,
-        directoryId: dirId,
-        date,
-        totalSeconds: increment(activeSeconds),
-        ownSeconds: isLeaf ? increment(activeSeconds) : increment(0),
-        byArtifactType: { [artifactType]: increment(activeSeconds) },
-        sessionCount: increment(1),
-      },
-      {
-        mergeFields: [
-          'userId',
-          'directoryId',
-          'date',
-          'totalSeconds',
-          'ownSeconds',
-          'sessionCount',
-          new FieldPath('byArtifactType', artifactType),
-        ],
-      },
-    );
-  }
-
-  await batch.commit();
-  return sessionRef.id;
-}
 
 export async function getInteractionStatsFromFirestore(
   userId: string,
@@ -150,7 +52,9 @@ export async function getInteractionStatsFromFirestore(
       ownSeconds: (d.ownSeconds as number) || 0,
       byArtifactType: {
         ...EMPTY_ARTIFACT_COUNTS,
-        ...(d.byArtifactType as Partial<Record<ArtifactType, number>> | undefined),
+        ...(d.byArtifactType as
+          | Partial<Record<ArtifactType, number>>
+          | undefined),
       },
       sessionCount: (d.sessionCount as number) || 0,
     };
@@ -194,7 +98,8 @@ export async function recalculateStatsForDirectoryMove(
     const statData = movedStat.data();
     const date = statData.date as string;
     const totalSeconds = (statData.totalSeconds as number) || 0;
-    const byArtifactType = (statData.byArtifactType as Record<string, number>) || {};
+    const byArtifactType =
+      (statData.byArtifactType as Record<string, number>) || {};
 
     const batch = writeBatch(db);
 

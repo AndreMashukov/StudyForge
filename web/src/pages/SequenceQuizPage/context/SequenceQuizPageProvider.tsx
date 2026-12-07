@@ -4,7 +4,10 @@ import { useFetchSequenceQuizData } from './hooks/api/useFetchSequenceQuizData';
 import { useSequenceQuizPageHandlers } from './hooks/useSequenceQuizPageHandlers';
 import { useSequenceQuizPageEffects } from './hooks/useSequenceQuizPageEffects';
 import { ISequenceQuizPageContext } from '../types/ISequenceQuizPageContext';
-import { useInteractionTracker } from '../../../hooks/useInteractionTracker';
+import {
+  artifactStudyContext,
+  useStudyActivity,
+} from '../../../hooks/useStudyActivity';
 
 interface ISequenceQuizPageProviderProps {
   children: ReactNode;
@@ -15,11 +18,9 @@ export const SequenceQuizPageProvider = ({ children }: ISequenceQuizPageProvider
   const handlers = useSequenceQuizPageHandlers();
   useSequenceQuizPageEffects();
 
-  useInteractionTracker({
-    artifactId: fetchApi.firestoreSequenceQuiz?.id,
-    artifactType: 'sequenceQuiz',
-    directoryId: fetchApi.firestoreSequenceQuiz?.directoryId,
-  });
+  useStudyActivity(
+    artifactStudyContext('player', 'sequenceQuiz', fetchApi.firestoreSequenceQuiz?.id, fetchApi.firestoreSequenceQuiz?.directoryId),
+  );
 
   const sequenceQuizApi: ISequenceQuizPageContext['sequenceQuizApi'] = {
     firestoreSequenceQuiz: fetchApi.firestoreSequenceQuiz,

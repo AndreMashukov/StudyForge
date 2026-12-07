@@ -52,6 +52,11 @@ import {
 import { NarrationBar } from '../narration/NarrationBar';
 import { useDocumentNarration } from '../narration/useDocumentNarration';
 import { useNarrationPlayer } from '../narration/useNarrationPlayer';
+import {
+  artifactStudyContext,
+  useStudyActivity,
+} from '../study/useStudyActivity';
+import { useNarrationStudyTime } from '../study/useNarrationStudyTime';
 
 type GenerateKind = 'quiz' | 'flashcards';
 
@@ -117,6 +122,25 @@ export function DocumentReaderScreen() {
     parts: narrationParts,
     rate: narrationRate,
     loop: narrationLoop,
+  });
+  const { touchProps, markAction } = useStudyActivity(
+    artifactStudyContext(
+      'reader',
+      'document',
+      document?.id,
+      document?.directoryId,
+    ),
+  );
+  useNarrationStudyTime({
+    context: artifactStudyContext(
+      'narration',
+      'document',
+      document?.id,
+      document?.directoryId,
+    ),
+    status: player.status,
+    positionMs: player.positionMs,
+    rate: narrationRate,
   });
   const activePart = narrationParts.find(
     (part) => part.index === player.currentPartIndex,
@@ -206,6 +230,9 @@ export function DocumentReaderScreen() {
         <ScrollView
           className="flex-1"
           contentContainerStyle={{ paddingVertical: 12, paddingBottom: 32 }}
+          onScroll={markAction}
+          scrollEventThrottle={250}
+          {...touchProps}
         >
           {document && documentColor ? (
             <View className="mb-3 flex-row items-center gap-3">

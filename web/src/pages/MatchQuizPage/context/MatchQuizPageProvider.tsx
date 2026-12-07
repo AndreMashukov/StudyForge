@@ -4,7 +4,10 @@ import { useFetchMatchQuizData } from './hooks/api/useFetchMatchQuizData';
 import { useMatchQuizPageHandlers } from './hooks/useMatchQuizPageHandlers';
 import { useMatchQuizPageEffects } from './hooks/useMatchQuizPageEffects';
 import { IMatchQuizPageContext } from '../types/IMatchQuizPageContext';
-import { useInteractionTracker } from '../../../hooks/useInteractionTracker';
+import {
+  artifactStudyContext,
+  useStudyActivity,
+} from '../../../hooks/useStudyActivity';
 
 interface IMatchQuizPageProviderProps {
   children: ReactNode;
@@ -15,11 +18,9 @@ export const MatchQuizPageProvider = ({ children }: IMatchQuizPageProviderProps)
   const handlers = useMatchQuizPageHandlers();
   useMatchQuizPageEffects();
 
-  useInteractionTracker({
-    artifactId: fetchApi.firestoreMatchQuiz?.id,
-    artifactType: 'matchQuiz',
-    directoryId: fetchApi.firestoreMatchQuiz?.directoryId,
-  });
+  useStudyActivity(
+    artifactStudyContext('player', 'matchQuiz', fetchApi.firestoreMatchQuiz?.id, fetchApi.firestoreMatchQuiz?.directoryId),
+  );
 
   const matchQuizApi: IMatchQuizPageContext['matchQuizApi'] = {
     firestoreMatchQuiz: fetchApi.firestoreMatchQuiz,

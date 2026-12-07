@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import type { IStudyPiece } from '@studyforge/client-data/studyClock';
+import { parseStudyPieces } from '@studyforge/client-data/studyPieceSchema';
 
 /**
  * Offline-safe queue for learning telemetry (decision 16). Client telemetry writes
@@ -60,6 +62,21 @@ const outboxEntrySchema = z.discriminatedUnion('kind', [
       term: z.string().optional(),
     }),
   }),
+  z.object({
+    kind: z.literal('studyTime'),
+    id: z.string(),
+    userId: z.string(),
+    attempts: z.number(),
+    request: z.object({
+      // client-data validates with its own zod; a nested schema would mix zod majors.
+      pieces: z.custom<IStudyPiece[]>(
+        (value) =>
+          Array.isArray(value) &&
+          value.length > 0 &&
+          parseStudyPieces(value).length === value.length,
+      ),
+    }),
+  }),
 ]);
 
 export type IOutboxEntry = z.infer<typeof outboxEntrySchema>;
@@ -90,6 +107,10 @@ export interface IOutboxSenders {
     userId: string,
     request: Extract<IOutboxEntry, { kind: 'learnedVocabulary' }>['request'],
   ): Promise<unknown>;
+  studyTime(
+    userId: string,
+    request: Extract<IOutboxEntry, { kind: 'studyTime' }>['request'],
+  ): Promise<unknown>;
 }
 
 export interface ITelemetryOutbox {
@@ -106,6 +127,8 @@ function send(senders: IOutboxSenders, entry: IOutboxEntry): Promise<unknown> {
       return senders.flashcardSession(entry.userId, entry.request);
     case 'learnedVocabulary':
       return senders.learnedVocabulary(entry.userId, entry.request);
+    case 'studyTime':
+      return senders.studyTime(entry.userId, entry.request);
   }
 }
 

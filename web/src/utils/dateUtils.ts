@@ -1,4 +1,4 @@
-import { format, isValid, parseISO } from 'date-fns';
+import { addDays, format, isValid, parse, parseISO } from 'date-fns';
 
 /**
  * Utility functions for date formatting and handling using date-fns
@@ -238,13 +238,21 @@ export const formatDateWithOptions = (
   }
 };
 
-/** Activity aggregates use UTC date keys; completion dates must use the same boundary. */
-export const formatUtcIsoDate = (
+/** The learner's local calendar day as `YYYY-MM-DD`. The Dashboard groups everything by it (ADR 024). */
+export const formatLocalDay = (
   date: Parameters<typeof formatDate>[0] = new Date(),
 ): string => {
   const parsedDate = parseDate(date);
-  return parsedDate ? parsedDate.toISOString().slice(0, 10) : 'Invalid date';
+  return parsedDate ? format(parsedDate, 'yyyy-MM-dd') : 'Invalid date';
 };
+
+/** Midnight at the start of a local `YYYY-MM-DD` day. */
+export const localDayStart = (day: string): Date =>
+  parse(day, 'yyyy-MM-dd', new Date());
+
+/** Midnight at the end of a local `YYYY-MM-DD` day (the start of the next one). */
+export const localDayEnd = (day: string): Date =>
+  addDays(localDayStart(day), 1);
 
 /** Date groups in workspace-agent History use the learner's local calendar. */
 export const agentHistoryDateGroup = (

@@ -1,6 +1,6 @@
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
-import type { TimeframeKey } from '../../pages/InteractionStatsPage/types/IInteractionStatsPage';
-import { formatUtcIsoDate } from '../../utils/dateUtils';
+import type { TimeframeKey } from '../../pages/HomePage/types/IDashboard';
+import { formatLocalDay } from '../../utils/dateUtils';
 
 interface IHomePageState {
   timeframe: TimeframeKey;
@@ -11,7 +11,7 @@ interface IHomePageState {
 const initialState: IHomePageState = {
   timeframe: 'month',
   generationGrouping: 'date',
-  reportingDate: formatUtcIsoDate(),
+  reportingDate: formatLocalDay(),
 };
 
 const homePageSlice = createSlice({

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatUtcIsoDate } from '../../../utils/dateUtils';
+import { formatLocalDay } from '../../../utils/dateUtils';
 import type {
   DirectoryTreeNode,
   ICompletedDashboardArtifact,
@@ -17,6 +17,10 @@ import {
   heatmapActivityDescription,
   heatmapActivityLevel,
   previousDashboardRange,
+  studyTimeByDay,
+  studyTimeComparison,
+  totalStudyTime,
+  formatStudyMinutes,
   shiftReportingDay,
 } from './dashboardUtils';
 
@@ -41,6 +45,11 @@ function stat(overrides: Partial<InteractionStat> = {}): InteractionStat {
     ...overrides,
   };
 }
+/** A completion time on the learner's local clock, whatever time zone the tests run in. */
+function local(isoWithoutZone: string): string {
+  return new Date(isoWithoutZone).toISOString();
+}
+
 function artifact(
   overrides: Partial<ICompletedDashboardArtifact> = {},
 ): ICompletedDashboardArtifact {
@@ -48,7 +57,7 @@ function artifact(
     id: 'same',
     title: 'Quiz',
     artifactType: 'quiz',
-    completedAt: '2026-11-14T23:59:59.000Z',
+    completedAt: local('2026-11-14T23:59:59'),
     ...overrides,
   };
 }
@@ -69,15 +78,15 @@ describe('dashboard reporting dates', () => {
     );
     expect(history.startDate).toBe('2026-06-15');
   });
-  it('crosses month, year, and leap-day boundaries as UTC date keys', () => {
+  it('crosses month, year, and leap-day boundaries as calendar days', () => {
     expect(shiftReportingDay('2027-01-01', -1)).toBe('2026-12-31');
     expect(shiftReportingDay('2024-03-01', -1)).toBe('2024-02-29');
   });
 });
 
-it('uses UTC reporting days for timestamps near a local midnight', () => {
-  expect(formatUtcIsoDate('2026-11-15T00:30:00+08:00')).toBe('2026-11-14');
-  expect(formatUtcIsoDate('2026-11-14T23:30:00-08:00')).toBe('2026-11-15');
+it("uses the learner's local day for timestamps near midnight", () => {
+  expect(formatLocalDay(new Date(2026, 10, 15, 0, 30))).toBe('2026-11-15');
+  expect(formatLocalDay(new Date(2026, 10, 14, 23, 30))).toBe('2026-11-14');
 });
 
 describe('recorded activity', () => {
@@ -138,12 +147,14 @@ describe('recorded activity', () => {
       hasActivity: false,
       materialTypes: [],
       recordedSeconds: 0,
+      sessions: null,
     });
     expect(days[1]).toEqual({
       date: '2026-11-14',
       hasActivity: true,
       materialTypes: ['document', 'quiz'],
       recordedSeconds: 60,
+      sessions: null,
     });
     expect(
       buildActivityDays(
@@ -176,19 +187,14 @@ describe('recorded activity', () => {
     expect(day.recordedSeconds).toBe(630);
     expect(heatmapActivityLevel(day)).toBe(2);
   });
-  it('uses stable monotonic duration bands and qualitative descriptions', () => {
+  it('uses stable monotonic duration bands and describes older days as about N minutes', () => {
     const range = dashboardDateRange('2026-11-14', 1);
     const levels = [1, 300, 301, 900, 901, 1800, 1801].map((ownSeconds) =>
       heatmapActivityLevel(buildActivityDays([stat({ ownSeconds })], range)[0]),
     );
     expect(levels).toEqual([1, 1, 2, 2, 3, 3, 4]);
     const high = buildActivityDays([stat({ ownSeconds: 3600 })], range)[0];
-    expect(heatmapActivityDescription(high)).toBe(
-      'Very high recorded activity',
-    );
-    expect(heatmapActivityDescription(high)).not.toMatch(
-      /\d|seconds|minutes|hours/,
-    );
+    expect(heatmapActivityDescription(high)).toBe('about 1 h 00 min');
   });
   it('ignores invalid durations and labels activity with unavailable duration', () => {
     const range = dashboardDateRange('2026-11-14', 1);
@@ -265,12 +271,15 @@ describe('completed artifact counts', () => {
     );
     expect(buckets.reduce((sum, row) => sum + row.artifacts.length, 0)).toBe(2);
   });
-  it('uses UTC completion dates and excludes the next day', () => {
+  it('uses local completion days and excludes the next day', () => {
     const buckets = generationBuckets(
       [
         artifact(),
-        artifact({ id: 'tomorrow', completedAt: '2026-11-15T00:00:00Z' }),
-        artifact({ id: 'yesterday', completedAt: '2026-11-13T23:59:59Z' }),
+        artifact({ id: 'tomorrow', completedAt: local('2026-11-15T00:00:00') }),
+        artifact({
+          id: 'yesterday',
+          completedAt: local('2026-11-13T23:59:59'),
+        }),
       ],
       dashboardDateRange('2026-11-14', 1),
       'date',
@@ -280,9 +289,9 @@ describe('completed artifact counts', () => {
   it('groups the 30-day view into Monday–Sunday weeks with clipped edge weeks', () => {
     const range = dashboardDateRange('2026-11-14', 30);
     const rows = [
-      artifact({ id: 'first', completedAt: '2026-10-16T00:00:00Z' }),
-      artifact({ id: 'sunday', completedAt: '2026-10-18T23:59:59Z' }),
-      artifact({ id: 'boundary', completedAt: '2026-10-19T00:00:00Z' }),
+      artifact({ id: 'first', completedAt: local('2026-10-16T00:00:00') }),
+      artifact({ id: 'sunday', completedAt: local('2026-10-18T23:59:59') }),
+      artifact({ id: 'boundary', completedAt: local('2026-10-19T00:00:00') }),
       artifact(),
     ];
     const dates = generationBuckets(rows, range, 'date');
@@ -338,10 +347,10 @@ describe('completed artifact counts', () => {
     const range = dashboardDateRange('2027-01-14', 30);
     const buckets = generationBuckets(
       [
-        artifact({ id: 'before', completedAt: '2026-12-15T23:59:59Z' }),
-        artifact({ id: 'sunday', completedAt: '2027-01-03T23:59:59Z' }),
-        artifact({ id: 'monday', completedAt: '2027-01-04T00:00:00Z' }),
-        artifact({ id: 'after', completedAt: '2027-01-15T00:00:00Z' }),
+        artifact({ id: 'before', completedAt: local('2026-12-15T23:59:59') }),
+        artifact({ id: 'sunday', completedAt: local('2027-01-03T23:59:59') }),
+        artifact({ id: 'monday', completedAt: local('2027-01-04T00:00:00') }),
+        artifact({ id: 'after', completedAt: local('2027-01-15T00:00:00') }),
       ],
       range,
       'date',
@@ -391,7 +400,10 @@ describe('previous-period comparison', () => {
         [
           artifact(),
           artifact(),
-          artifact({ id: 'yesterday', completedAt: '2026-11-13T23:59:59Z' }),
+          artifact({
+            id: 'yesterday',
+            completedAt: local('2026-11-13T23:59:59'),
+          }),
         ],
         range,
       ),
@@ -422,5 +434,83 @@ describe('previous-period comparison', () => {
       delta: 4,
       label: 'vs none in previous 7 days',
     });
+  });
+});
+
+describe('study time', () => {
+  const range = dashboardDateRange('2026-12-10', 3);
+  it('uses study sessions where a day has them and the recorded estimate before', () => {
+    const days = studyTimeByDay(
+      [{ date: '2026-12-10', totalSeconds: 2580, sessionCount: 2 }],
+      [
+        stat({ date: '2026-12-08', ownSeconds: 1200 }),
+        // The same day also has an estimate: sessions win, so nothing counts twice.
+        stat({ date: '2026-12-10', ownSeconds: 9000 }),
+      ],
+      range,
+    );
+    expect(days).toEqual([
+      { date: '2026-12-08', seconds: 1200, sessions: null },
+      { date: '2026-12-09', seconds: 0, sessions: null },
+      { date: '2026-12-10', seconds: 2580, sessions: 2 },
+    ]);
+  });
+  it('totals minutes and sessions, and hides sessions when no day has them', () => {
+    expect(
+      totalStudyTime([
+        { date: 'a', seconds: 600, sessions: 1 },
+        { date: 'b', seconds: 300, sessions: null },
+        { date: 'c', seconds: 60, sessions: 2 },
+      ]),
+    ).toEqual({ seconds: 960, sessions: 3 });
+    expect(
+      totalStudyTime([{ date: 'a', seconds: 300, sessions: null }]),
+    ).toEqual({ seconds: 300, sessions: null });
+  });
+  it('shows minutes, hours and under a minute', () => {
+    expect(formatStudyMinutes(0)).toBe('0 min');
+    expect(formatStudyMinutes(20)).toBe('<1 min');
+    expect(formatStudyMinutes(43 * 60)).toBe('43 min');
+    expect(formatStudyMinutes(65 * 60)).toBe('1 h 05 min');
+    expect(formatStudyMinutes(120 * 60)).toBe('2 h 00 min');
+  });
+  it('describes a study day with minutes and sessions', () => {
+    const days = buildActivityDays([], dashboardDateRange('2026-12-10', 1), [
+      { date: '2026-12-10', totalSeconds: 2580, sessionCount: 2 },
+    ]);
+    expect(heatmapActivityDescription(days[0])).toBe('43 min · 2 sessions');
+    expect(heatmapActivityLevel(days[0])).toBe(4);
+    const one = buildActivityDays([], dashboardDateRange('2026-12-10', 1), [
+      { date: '2026-12-10', totalSeconds: 600, sessionCount: 1 },
+    ]);
+    expect(heatmapActivityDescription(one[0])).toBe('10 min · 1 session');
+  });
+  it('compares with the previous period in minutes', () => {
+    expect(studyTimeComparison(125 * 60, 60 * 60, 7)).toMatchObject({
+      direction: 'up',
+      deltaLabel: '1 h 05 min',
+      label: 'vs 1 h 00 min in previous 7 days',
+      summary: 'Up 1 h 05 min vs 1 h 00 min in previous 7 days',
+    });
+    expect(studyTimeComparison(10 * 60, 0, 1)).toMatchObject({
+      direction: 'up',
+      label: 'vs none yesterday',
+    });
+  });
+});
+
+describe('generated artifacts use local days', () => {
+  it('counts an artifact on the day it was completed for the learner', () => {
+    const late = new Date(2026, 10, 14, 23, 30);
+    const early = new Date(2026, 10, 15, 0, 30);
+    const artifacts = [late, early].map((completedAt, index) => ({
+      id: `a${index}`,
+      artifactType: 'quiz' as const,
+      title: 'Quiz',
+      completedAt: completedAt.toISOString(),
+    }));
+    const day = (date: string) => dashboardDateRange(date, 1);
+    expect(countGeneratedInRange(artifacts, day('2026-11-14'))).toBe(1);
+    expect(countGeneratedInRange(artifacts, day('2026-11-15'))).toBe(1);
   });
 });

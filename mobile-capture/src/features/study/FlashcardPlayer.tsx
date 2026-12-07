@@ -13,6 +13,7 @@ import {
 } from '@shared-types';
 import { FlashcardHtmlView } from './FlashcardHtmlView';
 import { telemetryOutbox } from './telemetry';
+import { artifactStudyContext, useStudyActivity } from './useStudyActivity';
 import { useRecordOnLeave } from './useRecordOnLeave';
 import type { IMobileFlashcardSet } from './studyData';
 
@@ -97,6 +98,9 @@ function FlashcardFaceScroll({
 }
 
 export function FlashcardPlayer({ userId, set }: IFlashcardPlayerProps) {
+  const { touchProps, markAction } = useStudyActivity(
+    artifactStudyContext('player', 'flashcardSet', set.id, set.directoryId),
+  );
   const [index, setIndex] = useState(0);
   const [flipped, setFlipped] = useState(false);
   const [outcomes, setOutcomes] = useState<
@@ -141,6 +145,7 @@ export function FlashcardPlayer({ userId, set }: IFlashcardPlayerProps) {
 
   const mark = (outcome: FlashcardStudySessionCard['outcome']) => {
     if (!card) return;
+    markAction();
     setOutcomes((current) => ({ ...current, [card.id]: outcome }));
     if (outcome === 'learned' && set.isLanguageLearning) {
       void telemetryOutbox.enqueue({
@@ -182,7 +187,7 @@ export function FlashcardPlayer({ userId, set }: IFlashcardPlayerProps) {
   }
 
   return (
-    <View className="min-h-0 flex-1 gap-4">
+    <View className="min-h-0 flex-1 gap-4" {...touchProps}>
       <Text variant="caption" tone="muted" className="text-center">
         Card {index + 1} of {cards.length}
       </Text>

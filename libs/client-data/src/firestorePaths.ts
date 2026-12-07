@@ -150,6 +150,14 @@ export function interactionStatCollection(userId: string) {
   return collection(getClientDb(), 'users', userId, 'interactionStats');
 }
 
+export function studyDayRef(userId: string, localDate: string) {
+  return doc(getClientDb(), 'users', userId, 'studyDays', localDate);
+}
+
+export function studyDayCollection(userId: string) {
+  return collection(getClientDb(), 'users', userId, 'studyDays');
+}
+
 export function learnedVocabularyCollection(userId: string) {
   return collection(getClientDb(), 'users', userId, 'learnedVocabulary');
 }

@@ -6,6 +6,7 @@ import type { RecordQuizAttemptAnswerInput } from '@shared-types';
 import { startChat } from '../assistant/chatNavigation';
 import { MathTextView } from './MathTextView';
 import { telemetryOutbox } from './telemetry';
+import { artifactStudyContext, useStudyActivity } from './useStudyActivity';
 import { useRecordOnLeave } from './useRecordOnLeave';
 import type { IMobileQuiz } from './studyData';
 
@@ -17,6 +18,9 @@ export function QuizPlayer({
   quiz: IMobileQuiz;
 }) {
   const router = useRouter();
+  const { touchProps, markAction } = useStudyActivity(
+    artifactStudyContext('player', 'quiz', quiz.id, quiz.directoryId),
+  );
   const [index, setIndex] = useState(0);
   const [answers, setAnswers] = useState<RecordQuizAttemptAnswerInput[]>([]);
   const startedAt = useRef(Date.now());
@@ -51,6 +55,7 @@ export function QuizPlayer({
 
   const pick = (option: number) => {
     if (picked) return;
+    markAction();
     setAnswers((current) => [
       ...current,
       {
@@ -88,7 +93,7 @@ export function QuizPlayer({
   }
 
   return (
-    <View className="gap-4">
+    <View className="gap-4" {...touchProps}>
       <Text variant="caption" tone="muted" className="text-center">
         Question {index + 1} of {questions.length}
       </Text>

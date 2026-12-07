@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList } from 'react-native';
+import type { IStudyContext } from '@studyforge/client-data/studyClock';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import type { AgentPromptContext, IAgentPromptMenuItem } from '@shared-types';
 import {
@@ -20,6 +21,7 @@ import {
 } from '../shell/ui';
 import { AgentQuestionSheet } from './AgentQuestionSheet';
 import { ChatMessageView } from './ChatMessageView';
+import { useStudyActivity } from '../study/useStudyActivity';
 import { useAgentChat, type IAgentChatScope } from './useAgentChat';
 
 function param(value: string | string[] | undefined): string | undefined {
@@ -83,6 +85,24 @@ export function AssistantChatScreen() {
   );
   const chat = useAgentChat(user?.uid, initialThreadId, chatScope, {
     onThreadCreated: handleThreadCreated,
+  });
+  // Chat time goes to the document or folder the chat is about, when it has one.
+  const studyContext = useMemo<IStudyContext>(
+    () =>
+      documentId
+        ? {
+            surface: 'chat',
+            artifactType: 'document',
+            artifactId: documentId,
+            ...(directoryId ? { directoryId } : {}),
+          }
+        : directoryId
+          ? { surface: 'chat', directoryId }
+          : { surface: 'chat' },
+    [directoryId, documentId],
+  );
+  const { touchProps, markAction } = useStudyActivity(studyContext, {
+    holdWhile: chat.isWorking,
   });
   const sentInitial = useRef(false);
   const [organizeLibrary, setOrganizeLibrary] = useState(
@@ -159,6 +179,9 @@ export function AssistantChatScreen() {
               listRef.current?.scrollToEnd({ animated: true })
             }
             keyboardShouldPersistTaps="handled"
+            onScroll={markAction}
+            scrollEventThrottle={250}
+            {...touchProps}
             renderItem={({ item }) => <ChatMessageView message={item} />}
             ListEmptyComponent={
               <Text tone="muted" className="mt-8 text-center">
@@ -205,9 +228,10 @@ export function AssistantChatScreen() {
         stopDisabled={!chat.canStop}
         onStop={() => void chat.stop()}
         onCapture={() => openCapture(directoryId ?? null)}
-        onSend={(message, agentPrompt) =>
-          void chat.send(message, agentPrompt, libraryChangeApprovals)
-        }
+        onSend={(message, agentPrompt) => {
+          markAction();
+          void chat.send(message, agentPrompt, libraryChangeApprovals);
+        }}
       />
     </KeyboardAwareView>
   );

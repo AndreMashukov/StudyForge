@@ -1,4 +1,4 @@
-import type { IPieChartDatum } from '../../types/IInteractionStatsPage';
+import type { IPieChartDatum } from '../../types/IDashboard';
 
 export type IDirectorySharePercentage<
   T extends IPieChartDatum = IPieChartDatum,

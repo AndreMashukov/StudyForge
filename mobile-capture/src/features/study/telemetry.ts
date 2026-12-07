@@ -1,6 +1,7 @@
 import { onlineManager } from '@tanstack/react-query';
 import { recordFlashcardStudySessionInFirestore } from '@studyforge/client-data/flashcardStudySessionMutations';
 import { recordLearnedVocabularyInFirestore } from '@studyforge/client-data/learnedVocabularyMutations';
+import { recordStudyPiecesInFirestore } from '@studyforge/client-data/studyTimeMutations';
 import { recordQuizAttemptInFirestore } from '@studyforge/client-data/learningTelemetryMutations';
 import { auth } from '../../lib/firebase';
 import {
@@ -24,6 +25,8 @@ export const telemetryOutbox = createTelemetryOutbox({
       recordFlashcardStudySessionInFirestore(userId, request),
     learnedVocabulary: (userId, request) =>
       recordLearnedVocabularyInFirestore({ userId, ...request }),
+    studyTime: (userId, request) =>
+      recordStudyPiecesInFirestore(userId, request.pieces),
   },
   isOnline: () => onlineManager.isOnline(),
   canSend: (entry) => auth.currentUser?.uid === entry.userId,

@@ -4,7 +4,10 @@ import { useFetchDiagramQuizData } from './hooks/api/useFetchDiagramQuizData';
 import { useDiagramQuizPageHandlers } from './hooks/useDiagramQuizPageHandlers';
 import { useDiagramQuizPageEffects } from './hooks/useDiagramQuizPageEffects';
 import { IDiagramQuizPageContext } from '../types/IDiagramQuizPageContext';
-import { useInteractionTracker } from '../../../hooks/useInteractionTracker';
+import {
+  artifactStudyContext,
+  useStudyActivity,
+} from '../../../hooks/useStudyActivity';
 
 interface IDiagramQuizPageProviderProps {
   children: ReactNode;
@@ -15,11 +18,9 @@ export const DiagramQuizPageProvider = ({ children }: IDiagramQuizPageProviderPr
   const handlers = useDiagramQuizPageHandlers();
   useDiagramQuizPageEffects();
 
-  useInteractionTracker({
-    artifactId: fetchApi.firestoreDiagramQuiz?.id,
-    artifactType: 'diagramQuiz',
-    directoryId: fetchApi.firestoreDiagramQuiz?.directoryId,
-  });
+  useStudyActivity(
+    artifactStudyContext('player', 'diagramQuiz', fetchApi.firestoreDiagramQuiz?.id, fetchApi.firestoreDiagramQuiz?.directoryId),
+  );
 
   const diagramQuizApi: IDiagramQuizPageContext['diagramQuizApi'] = {
     firestoreDiagramQuiz: fetchApi.firestoreDiagramQuiz,

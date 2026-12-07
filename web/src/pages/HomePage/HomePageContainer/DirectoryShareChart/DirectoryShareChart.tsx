@@ -8,9 +8,20 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '../../../../components/ui/Tooltip';
-import { CHART_COLORS } from '../../utils/interactionStatsUtils';
+import { formatStudyMinutes } from '../../utils/dashboardUtils';
 import { directorySharePercentages } from './directorySharePercentages';
 import { directoryShareLevel } from './directoryShareLevel';
+
+const CHART_COLORS = [
+  'rgb(99 102 241)', // primary
+  'hsl(142, 71%, 45%)', // green
+  'hsl(217, 91%, 60%)', // blue
+  'hsl(38, 92%, 50%)', // amber
+  'hsl(340, 82%, 52%)', // rose
+  'hsl(174, 72%, 46%)', // teal
+  'hsl(24, 95%, 53%)', // orange
+  'hsl(280, 68%, 60%)', // violet
+];
 
 interface IDirectoryShareChart {
   stats: InteractionStat[];
@@ -136,8 +147,8 @@ export const DirectoryShareChart = ({ stats, tree }: IDirectoryShareChart) => {
                   className="h-auto w-full justify-start gap-2 whitespace-normal px-1 py-1.5 text-left text-xs font-normal"
                   aria-label={
                     row.canDrill
-                      ? `Open ${row.name}: ${row.percentageLabel} of recorded activity`
-                      : `${row.name}: ${row.percentageLabel} of recorded activity`
+                      ? `Open ${row.name}: ${row.percentageLabel}, ${formatStudyMinutes(row.value)}`
+                      : `${row.name}: ${row.percentageLabel}, ${formatStudyMinutes(row.value)}`
                   }
                   aria-pressed={
                     row.canDrill ? undefined : row.directoryId === selectedId
@@ -159,6 +170,10 @@ export const DirectoryShareChart = ({ stats, tree }: IDirectoryShareChart) => {
                   <span className="min-w-0 flex-1">{row.name}</span>
                   <span className="shrink-0 font-medium">
                     {row.percentageLabel}
+                    <span className="font-normal text-muted-foreground">
+                      {' · '}
+                      {formatStudyMinutes(row.value)}
+                    </span>
                   </span>
                   {row.canDrill && (
                     <ChevronRight
@@ -169,7 +184,8 @@ export const DirectoryShareChart = ({ stats, tree }: IDirectoryShareChart) => {
                 </Button>
               </TooltipTrigger>
               <TooltipContent>
-                {row.name} · {row.percentageLabel} of recorded activity
+                {row.name} · {row.percentageLabel} ·{' '}
+                {formatStudyMinutes(row.value)}
               </TooltipContent>
             </Tooltip>
           ))}
@@ -177,7 +193,7 @@ export const DirectoryShareChart = ({ stats, tree }: IDirectoryShareChart) => {
       </div>
       <p className="text-xs text-muted-foreground" role="status">
         {selected
-          ? `${selected.name} · ${selected.percentageLabel} of recorded activity.`
+          ? `${selected.name} · ${selected.percentageLabel} · ${formatStudyMinutes(selected.value)}.`
           : rows.some((row) => row.canDrill)
             ? 'Choose a directory to see its subfolders.'
             : 'Choose a directory to inspect its relative share.'}
