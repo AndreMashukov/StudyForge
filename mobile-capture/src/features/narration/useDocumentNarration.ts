@@ -8,6 +8,7 @@ import {
 import {
   evaluateDocumentNarratability,
   getCallableErrorMessage,
+  getNarrationRetryMessage,
   isNarrationPriceChangedError,
   quoteDocumentNarration,
   removeDocumentNarration,
@@ -19,6 +20,13 @@ import {
   pruneCachedNarration,
 } from './narrationAudioCache';
 import { useNarrationRecord } from './useNarrationRecord';
+
+const RETRY_TOAST_DURATION_MS = 5_000;
+
+interface INarrationRetryToast {
+  documentId: string;
+  message: string;
+}
 
 export interface IDocumentNarration {
   /** Server-side check result, or `checking` while an unjudged document is being judged. */
@@ -34,6 +42,7 @@ export interface IDocumentNarration {
   starting: boolean;
   removing: boolean;
   message: string | null;
+  retryToast: INarrationRetryToast | null;
   start: () => Promise<void>;
   remove: () => Promise<boolean>;
 }
@@ -57,6 +66,9 @@ export function useDocumentNarration(
   const [starting, setStarting] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [retryToast, setRetryToast] = useState<INarrationRetryToast | null>(
+    null,
+  );
   const evaluatedRef = useRef<string | null>(null);
   const [checkAttempt, setCheckAttempt] = useState(0);
 
@@ -135,11 +147,20 @@ export function useDocumentNarration(
     }
   }, [documentId, record]);
 
+  useEffect(() => {
+    if (!retryToast) return;
+    const timeout = setTimeout(() => {
+      setRetryToast((current) => (current === retryToast ? null : current));
+    }, RETRY_TOAST_DURATION_MS);
+    return () => clearTimeout(timeout);
+  }, [retryToast]);
+
   const start = async () => {
     const quote = quoteQuery.data;
     if (!documentId || !quote?.available) return;
     setStarting(true);
     setMessage(null);
+    setRetryToast(null);
     try {
       const result = await startDocumentNarration({
         documentId,
@@ -148,7 +169,10 @@ export function useDocumentNarration(
       if (result.status === 'alreadyRunning')
         setMessage('This narration is already being prepared.');
     } catch (error) {
-      if (isNarrationPriceChangedError(error)) {
+      const retryMessage = getNarrationRetryMessage(error);
+      if (retryMessage) {
+        setRetryToast({ documentId, message: retryMessage });
+      } else if (isNarrationPriceChangedError(error)) {
         setMessage('The price changed. Check the new price and try again.');
       } else {
         setMessage(getCallableErrorMessage(error));
@@ -214,6 +238,7 @@ export function useDocumentNarration(
     starting,
     removing,
     message,
+    retryToast: retryToast?.documentId === documentId ? retryToast : null,
     start,
     remove,
   };

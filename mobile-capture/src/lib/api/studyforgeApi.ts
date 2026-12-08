@@ -302,6 +302,40 @@ export async function removeDocumentNarration(
   );
 }
 
+export function getNarrationRetryMessage(error: unknown): string | null {
+  if (
+    typeof error !== 'object' ||
+    error === null ||
+    !('details' in error) ||
+    !isLimitError(error)
+  ) {
+    return null;
+  }
+  const { details } = error;
+  if (
+    typeof details !== 'object' ||
+    details === null ||
+    !('retryAfterSeconds' in details)
+  ) {
+    return null;
+  }
+  const { retryAfterSeconds } = details;
+  if (
+    typeof retryAfterSeconds !== 'number' ||
+    !Number.isInteger(retryAfterSeconds) ||
+    retryAfterSeconds < 1
+  ) {
+    return null;
+  }
+
+  const showSeconds = retryAfterSeconds < 60;
+  const amount = showSeconds
+    ? retryAfterSeconds
+    : Math.ceil(retryAfterSeconds / 60);
+  const unit = showSeconds ? 'second' : 'minute';
+  return `Wait ${amount} ${unit}${amount === 1 ? '' : 's'} before starting another narration.`;
+}
+
 /** True when the start was refused because the shown price no longer applies. */
 export function isNarrationPriceChangedError(error: unknown): boolean {
   if (typeof error !== 'object' || error === null || !('details' in error))

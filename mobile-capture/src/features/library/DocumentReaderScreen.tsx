@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { AccessibilityInfo, ScrollView, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -110,6 +110,13 @@ export function DocumentReaderScreen() {
     ready && Boolean(contentQuery.data),
     online,
   );
+  const { retryToast } = narration;
+  useEffect(() => {
+    if (retryToast) {
+      AccessibilityInfo.announceForAccessibility(retryToast.message);
+    }
+  }, [retryToast]);
+
   const narrationRate = usePreferencesStore((state) => state.narrationRate);
   const narrationLoop = usePreferencesStore((state) => state.narrationLoop);
   const narrationParts = useMemo(
@@ -367,6 +374,14 @@ export function DocumentReaderScreen() {
             </>
           ) : null}
         </ScrollView>
+        {retryToast ? (
+          <View
+            pointerEvents="none"
+            className="absolute right-4 bottom-3 left-4 rounded-2xl border border-border bg-card px-4 py-3 shadow-md"
+          >
+            <Text variant="caption">{retryToast.message}</Text>
+          </View>
+        ) : null}
       </Screen>
       <OfflineBanner />
       {document ? (
