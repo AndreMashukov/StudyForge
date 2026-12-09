@@ -141,9 +141,9 @@ describe('study clock', () => {
     ]);
   });
 
-  it('caps a pause at one gap after the last action and ignores it while held', () => {
+  it('caps passive reading at one gap and ignores background pauses during narration', () => {
     const c = clock();
-    c.action(quiz, T0);
+    c.action({ surface: 'reader' }, T0);
     c.pause(T0 + 3 * 60 * MIN);
     expect(c.drain(T0 + 3 * 60 * MIN)[0].endMs - T0).toBe(STUDY_SESSION_GAP_MS);
 
@@ -152,6 +152,20 @@ describe('study clock', () => {
     held.pause(T0 + 5 * MIN);
     held.release(T0 + 20 * MIN);
     expect(held.drain(T0 + 20 * MIN)[0].endMs - T0).toBe(20 * MIN);
+  });
+
+  it('resumes passive reading on input after the idle cap', () => {
+    const c = clock();
+    const reader: IStudyContext = { surface: 'reader' };
+    c.action(reader, T0);
+    c.action(reader, T0 + 12 * MIN);
+    const pieces = c.drain(T0 + 14 * MIN);
+    expect(
+      pieces.map(({ startMs, endMs }) => [startMs - T0, endMs - T0]),
+    ).toEqual([
+      [0, 10 * MIN],
+      [12 * MIN, 14 * MIN],
+    ]);
   });
 
   it('splits at local midnight', () => {

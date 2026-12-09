@@ -75,19 +75,20 @@ describe('mobile study time session', () => {
     expect(enqueue).toHaveBeenCalledTimes(1);
   });
 
-  it('stops counting at the last action when the app goes to the background', async () => {
+  it('starts a new interval when the app returns to the foreground', async () => {
     const { session, enqueue, advance } = setup();
     session.action(quiz);
     advance(60_000);
-    session.touch();
     session.pause();
     advance(8 * 60_000); // phone in a pocket, still inside the 10 min gap
     session.touch();
+    advance(30_000);
+    session.leave(quiz);
     await session.save();
 
     const pieces = enqueue.mock.calls.flatMap(([, list]) => list);
     const total = pieces.reduce((sum, p) => sum + (p.endMs - p.startMs), 0);
-    expect(total).toBe(60_000);
+    expect(total).toBe(90_000);
   });
 
   it('saves on leave and forgets the screen', async () => {

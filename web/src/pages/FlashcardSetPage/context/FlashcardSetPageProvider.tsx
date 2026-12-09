@@ -16,9 +16,15 @@ interface FlashcardSetPageProviderProps {
 export const FlashcardSetPageProvider: React.FC<FlashcardSetPageProviderProps> = ({ children }) => {
   const api = useFetchFlashcardSetData();
   const handlers = useFlashcardSetPageHandlers(api.flashcardSet);
+  const ready = Boolean(api.flashcardSet?.flashcards?.length) && !api.error;
 
   useStudyActivity(
-    artifactStudyContext('player', 'flashcardSet', api.flashcardSet?.id, api.flashcardSet?.directoryId),
+    artifactStudyContext(
+      'player',
+      'flashcardSet',
+      ready ? api.flashcardSet?.id : undefined,
+      api.flashcardSet?.directoryId,
+    ),
   );
 
   useFlashcardSetPageEffects(api.flashcardSet);

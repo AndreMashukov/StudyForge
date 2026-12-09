@@ -244,6 +244,7 @@ export const AgentPanel: React.FC<IAgentPanel> = ({
   return (
     <section
       ref={rootRef}
+      data-study-panel
       className={cn(
         'agent-panel flex min-h-0 flex-col overflow-hidden border border-border bg-background text-foreground',
         isOverlay

@@ -18,8 +18,18 @@ export const MatchQuizPageProvider = ({ children }: IMatchQuizPageProviderProps)
   const handlers = useMatchQuizPageHandlers();
   useMatchQuizPageEffects();
 
+  const quiz = fetchApi.firestoreMatchQuiz;
+  const ready =
+    quiz?.id === fetchApi.matchQuizId &&
+    fetchApi.questions.length > 0 &&
+    !fetchApi.error;
   useStudyActivity(
-    artifactStudyContext('player', 'matchQuiz', fetchApi.firestoreMatchQuiz?.id, fetchApi.firestoreMatchQuiz?.directoryId),
+    artifactStudyContext(
+      'player',
+      'matchQuiz',
+      ready ? quiz?.id : undefined,
+      quiz?.directoryId,
+    ),
   );
 
   const matchQuizApi: IMatchQuizPageContext['matchQuizApi'] = {

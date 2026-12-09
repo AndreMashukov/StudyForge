@@ -1,10 +1,11 @@
-import { useMemo } from 'react';
+import { useMemo, useSyncExternalStore } from 'react';
 import { useAppSelector } from '../../../../../hooks/redux';
 import { useAuth } from '../../../../../contexts/AuthContext';
 import { useGetInteractionStatsQuery } from '../../../../../store/api/InteractionTracking/interactionTrackingApi';
 import { useGetStudyDaysQuery } from '../../../../../store/api/StudyTime/studyTimeApi';
 import { useGetDirectoryTreeQuery } from '../../../../../store/api/Directory/DirectoryApi';
 import { useGetCompletedDashboardArtifactsQuery } from '../../../../../store/api/Dashboard/DashboardApi';
+import { studyTimeTracker } from '../../../../../services/studyTimeTracker';
 import {
   dashboardDateRange,
   dashboardFilteredRange,
@@ -14,6 +15,10 @@ import {
 
 export const useFetchHomePageData = () => {
   const { user } = useAuth();
+  const studyTimePending = useSyncExternalStore(
+    studyTimeTracker.subscribe,
+    studyTimeTracker.hasPending,
+  );
   const { timeframe, reportingDate } = useAppSelector(
     (state) => state.homePage,
   );
@@ -60,6 +65,7 @@ export const useFetchHomePageData = () => {
     activity,
     history,
     studyDays,
+    studyTimePending,
     directories,
     generations,
   };

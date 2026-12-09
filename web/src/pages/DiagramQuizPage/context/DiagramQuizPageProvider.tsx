@@ -18,8 +18,18 @@ export const DiagramQuizPageProvider = ({ children }: IDiagramQuizPageProviderPr
   const handlers = useDiagramQuizPageHandlers();
   useDiagramQuizPageEffects();
 
+  const quiz = fetchApi.firestoreDiagramQuiz;
+  const ready =
+    quiz?.id === fetchApi.diagramQuizId &&
+    fetchApi.questions.length > 0 &&
+    !fetchApi.error;
   useStudyActivity(
-    artifactStudyContext('player', 'diagramQuiz', fetchApi.firestoreDiagramQuiz?.id, fetchApi.firestoreDiagramQuiz?.directoryId),
+    artifactStudyContext(
+      'player',
+      'diagramQuiz',
+      ready ? quiz?.id : undefined,
+      quiz?.directoryId,
+    ),
   );
 
   const diagramQuizApi: IDiagramQuizPageContext['diagramQuizApi'] = {

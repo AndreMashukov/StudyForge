@@ -54,8 +54,15 @@ export function useStudyActivity(
     if (!scope) return;
 
     let lastTouch = 0;
-    const touch = () => {
+    const touch = (event?: Event) => {
       if (document.visibilityState !== 'visible') return;
+      if (
+        !target &&
+        event?.target instanceof Element &&
+        event.target.closest('[data-study-panel]')
+      ) {
+        return;
+      }
       const at = Date.now();
       if (at - lastTouch < THROTTLE_MS) return;
       lastTouch = at;
@@ -78,7 +85,6 @@ export function useStudyActivity(
       for (const name of events) scope.removeEventListener(name, touch);
       scope.removeEventListener('scroll', touch, { capture: true });
       document.removeEventListener('visibilitychange', handleVisibility);
-      // Leaving the page is the last thing the learner did there.
       studyTimeTracker.leave(current);
     };
     // The target ref is stable; the context is read through its ref.
@@ -88,7 +94,16 @@ export function useStudyActivity(
   useEffect(() => {
     const current = contextRef.current;
     if (!current || !holdWhile) return;
-    studyTimeTracker.hold(current, { maxMs: HOLD_LIMIT_MS });
-    return () => studyTimeTracker.release();
+    const holdWhenVisible = () => {
+      if (document.visibilityState === 'visible') {
+        studyTimeTracker.hold(current, { maxMs: HOLD_LIMIT_MS });
+      }
+    };
+    holdWhenVisible();
+    document.addEventListener('visibilitychange', holdWhenVisible);
+    return () => {
+      document.removeEventListener('visibilitychange', holdWhenVisible);
+      studyTimeTracker.release(current);
+    };
   }, [key, holdWhile]);
 }

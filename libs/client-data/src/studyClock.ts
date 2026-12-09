@@ -58,9 +58,8 @@ export interface IStudyClock {
   /** Stop a hold. Time counted until `atMs`. */
   release(atMs?: number): void;
   /**
-   * The learner left (app sent to the background): end the open stretch now, or
-   * at most one gap after the last action, so coming back does not credit the pause.
-   * Has no effect while held.
+   * The learner left or the app went to the background. Close the open stretch
+   * using the same idle limits as normal study. Has no effect while held.
    */
   pause(atMs?: number): void;
   /** Take the time recorded so far. Never returns the same time twice. */
@@ -143,8 +142,8 @@ function toPieces(
  *
  * A stretch runs from the first action to the last. A pause up to `gapMs` is part
  * of it and is credited to the context that was on screen before the pause; a
- * longer pause ends the stretch at the last action. Narration and streaming
- * replies `hold` the stretch open because nobody touches the screen meanwhile.
+ * longer pause ends the stretch at the last action, with bounded credit for
+ * passive reading. Narration and streaming replies hold the stretch open.
  */
 export function createStudyClock(
   options: IStudyClockOptions = {},
@@ -165,6 +164,9 @@ export function createStudyClock(
     open = null;
   };
 
+  const idleEnd = (atMs: number) =>
+    open?.ctx.surface === 'reader' ? Math.min(atMs, lastMs + gapMs) : lastMs;
+
   const openAt = (ctx: IStudyContext, atMs: number) => {
     open = { ctx, key: studyContextKey(ctx), startMs: atMs };
     lastMs = atMs;
@@ -173,7 +175,8 @@ export function createStudyClock(
   /** A hold with a safety limit stops counting once the limit has passed. */
   const settle = (atMs: number) => {
     if (held && held.untilMs !== null && held.untilMs <= atMs) {
-      lastMs = Math.max(lastMs, held.untilMs);
+      lastMs = held.untilMs;
+      closeOpen(lastMs);
       held = null;
     }
   };
@@ -193,7 +196,7 @@ export function createStudyClock(
       return;
     }
     if (t - lastMs > gapMs) {
-      closeOpen(lastMs);
+      closeOpen(idleEnd(t));
       openAt(ctx, t);
       return;
     }
@@ -232,13 +235,14 @@ export function createStudyClock(
       if (!held) return;
       held = null;
       lastMs = t;
+      closeOpen(t);
     },
 
     pause(atMs = now()) {
       const t = monotonic(atMs);
       settle(t);
       if (held || !open) return;
-      closeOpen(Math.min(t, lastMs + gapMs));
+      closeOpen(t - lastMs <= gapMs ? t : idleEnd(t));
     },
 
     drain(atMs = now()) {
@@ -246,8 +250,8 @@ export function createStudyClock(
       const raw = closed;
       closed = [];
       if (open) {
-        const end = held ? Math.min(atMs, held.untilMs ?? atMs) : lastMs;
-        if (end > open.startMs) {
+        const end = held ? atMs : idleEnd(atMs);
+        if (end - open.startMs >= MIN_PIECE_MS) {
           raw.push({ ctx: open.ctx, startMs: open.startMs, endMs: end });
           open.startMs = end;
         }

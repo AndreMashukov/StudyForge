@@ -1,5 +1,6 @@
 import {
   createStudyClock,
+  studyContextKey,
   type IStudyClock,
   type IStudyContext,
   type IStudyHoldOptions,
@@ -21,7 +22,7 @@ export interface IStudyTimeSession {
   touch(): void;
   /** The learner left the screen: credit the time so far and forget it. */
   leave(ctx: IStudyContext): void;
-  /** The app went to the background: stop counting at the last action. */
+  /** The app went to the background: close the current study interval. */
   pause(): void;
   /** Hand the time so far to the outbox. */
   save(): Promise<void>;
@@ -51,7 +52,6 @@ export function createStudyTimeSession(
       clock.action(ctx);
     },
     hold(ctx, options) {
-      lastContext = ctx;
       clock.hold(ctx, options);
     },
     release(atMs) {
@@ -61,7 +61,9 @@ export function createStudyTimeSession(
       if (lastContext) clock.action(lastContext);
     },
     leave(ctx) {
-      clock.action(ctx);
+      if (!lastContext || studyContextKey(lastContext) !== studyContextKey(ctx))
+        return;
+      clock.pause();
       lastContext = null;
       void save();
     },

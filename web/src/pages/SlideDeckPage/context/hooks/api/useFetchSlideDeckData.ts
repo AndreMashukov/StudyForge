@@ -5,7 +5,11 @@ import { ISlideDeckPageApiState } from '../../../types/ISlideDeckPageContext';
 export const useFetchSlideDeckData = (): ISlideDeckPageApiState => {
   const { slideDeckId } = useParams<{ slideDeckId: string }>();
 
-  const { data: response, isLoading, error } = useGetSlideDeckQuery(
+  const {
+    currentData: response,
+    isLoading,
+    error,
+  } = useGetSlideDeckQuery(
     { slideDeckId: slideDeckId || '' },
     {
       skip: !slideDeckId,

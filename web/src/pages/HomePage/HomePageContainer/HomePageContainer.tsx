@@ -41,6 +41,7 @@ export const HomePageContainer = () => {
       activity,
       history,
       studyDays,
+      studyTimePending,
       directories,
       generations,
       range,
@@ -121,7 +122,8 @@ export const HomePageContainer = () => {
           ? `${study.current.sessions} ${study.current.sessions === 1 ? 'session' : 'sessions'}`
           : undefined,
       description:
-        'from your first to your last action; pauses up to 10 minutes count',
+        'Time spent studying. Breaks of up to 10 minutes stay in the same session.',
+      status: studyTimePending ? 'Study time pending sync' : undefined,
       icon: Timer,
       comparison: studyAvailable ? study.comparison : undefined,
       comparisonTestId: 'study-time-comparison',
@@ -231,6 +233,11 @@ export const HomePageContainer = () => {
               <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
                 {item.description}
               </p>
+              {item.status && (
+                <p role="status" className="mt-1 text-xs text-muted-foreground">
+                  {item.status}
+                </p>
+              )}
             </CardContent>
           </Card>
         ))}

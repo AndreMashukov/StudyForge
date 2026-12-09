@@ -34,9 +34,10 @@ export function startStudyTime(): void {
   });
 
   AppState.addEventListener('change', (state) => {
-    if (state === 'active') return;
-    // The phone is in a pocket: credit up to the last touch, not the whole stay.
-    studyTime.touch();
+    if (state === 'active') {
+      studyTime.touch();
+      return;
+    }
     studyTime.pause();
     void studyTime.save();
   });

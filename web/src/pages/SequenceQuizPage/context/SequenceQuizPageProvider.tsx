@@ -18,8 +18,18 @@ export const SequenceQuizPageProvider = ({ children }: ISequenceQuizPageProvider
   const handlers = useSequenceQuizPageHandlers();
   useSequenceQuizPageEffects();
 
+  const quiz = fetchApi.firestoreSequenceQuiz;
+  const ready =
+    quiz?.id === fetchApi.sequenceQuizId &&
+    fetchApi.questions.length > 0 &&
+    !fetchApi.error;
   useStudyActivity(
-    artifactStudyContext('player', 'sequenceQuiz', fetchApi.firestoreSequenceQuiz?.id, fetchApi.firestoreSequenceQuiz?.directoryId),
+    artifactStudyContext(
+      'player',
+      'sequenceQuiz',
+      ready ? quiz?.id : undefined,
+      quiz?.directoryId,
+    ),
   );
 
   const sequenceQuizApi: ISequenceQuizPageContext['sequenceQuizApi'] = {

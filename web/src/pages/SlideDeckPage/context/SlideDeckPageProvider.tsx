@@ -32,7 +32,14 @@ export const SlideDeckPageProvider: React.FC<ISlideDeckPageProvider> = ({ childr
   useSlideDeckPageEffects({ slidesLength, handlers, fullscreen });
 
   useStudyActivity(
-    artifactStudyContext('player', 'slideDeck', slideDeckApi.slideDeck?.id, slideDeckApi.slideDeck?.directoryId),
+    artifactStudyContext(
+      'player',
+      'slideDeck',
+      slidesLength > 0 && !slideDeckApi.error
+        ? slideDeckApi.slideDeck?.id
+        : undefined,
+      slideDeckApi.slideDeck?.directoryId,
+    ),
   );
 
   const contextValue: ISlideDeckPageContext = { slideDeckApi, handlers, fullscreen, download };

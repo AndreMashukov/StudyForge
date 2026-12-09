@@ -300,11 +300,11 @@ A durable record of one visit to a flashcard set. Written when the learner leave
 _Avoid_: flashcard attempt, deck session
 
 **Study session**:
-One sitting of study: wall-clock time from the learner's first action to their last, across the study screens. A pause of up to 10 minutes stays inside the session; a longer pause ends it. Counts the seven players, the document reader, Progress review, agent and document chat, and narration listening. Library browsing, settings and waiting for generation do not count. Recorded on web and mobile.
+One sitting of study. Study activities separated by up to 10 minutes belong to the same session. Study activities include the seven players, the document reader, Progress review, agent and document chat, and narration listening. Recorded on web and mobile.
 _Avoid_: visit, interaction session (the older per-material 30-second estimate)
 
 **Study time**:
-The total length of a learner's study sessions. Each day is the union of its time ranges, so two devices studying at once count the clock once. Days follow the learner's own time zone, and a session that crosses midnight is split between the two days. Days before study sessions existed show the older recorded minutes, with no session count. Stored as `users/{uid}/studyDays/{localDate}`.
+The time spent on study activities, including up to 10 minutes of uninterrupted passive reading. Time away from study activities adds no study time, even within a session. Each day is the union of its study intervals, so two devices studying at once count the clock once. Days follow the learner's own time zone, and a session that crosses midnight is split between the two days. Days before study sessions existed show the older recorded minutes, with no session count. Stored as `users/{uid}/studyDays/{localDate}`.
 _Avoid_: active time, time on screen
 
 **Directory Share**:

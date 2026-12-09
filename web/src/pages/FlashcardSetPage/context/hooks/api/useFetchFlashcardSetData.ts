@@ -4,7 +4,11 @@ import { IFlashcardSetPageApiState } from '../../../types/IFlashcardSetPageConte
 
 export const useFetchFlashcardSetData = (): IFlashcardSetPageApiState => {
   const { flashcardSetId } = useParams<{ flashcardSetId: string }>();
-  const { data: flashcardSetResponse, error, isLoading } = useGetFlashcardSetQuery(
+  const {
+    currentData: flashcardSetResponse,
+    error,
+    isLoading,
+  } = useGetFlashcardSetQuery(
     { flashcardSetId: flashcardSetId ?? '' },
     {
       skip: !flashcardSetId,

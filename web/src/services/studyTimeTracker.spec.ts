@@ -1,5 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createStudyClock, type IStudyPiece } from '@studyforge/client-data';
+import {
+  countSessions,
+  createStudyClock,
+  unionSeconds,
+  type IStudyPiece,
+} from '@studyforge/client-data';
 import { createStudyTimeTracker } from './studyTimeTracker';
 
 vi.mock('../config/firebase', () => ({ auth: { currentUser: null } }));
@@ -25,6 +30,7 @@ function setup(userId: string | null = 'u1') {
   const send = vi.fn(async (uid: string, pieces: IStudyPiece[]) => {
     sent.push({ userId: uid, pieces });
   });
+  const onSaved = vi.fn();
   const tracker = createStudyTimeTracker({
     clock: createStudyClock({
       now: () => clockNow,
@@ -36,12 +42,14 @@ function setup(userId: string | null = 'u1') {
       stored = value;
     },
     send,
+    onSaved,
     getUserId: () => userId ?? undefined,
     now: () => clockNow,
   });
   return {
     tracker,
     send,
+    onSaved,
     sent,
     advance: (ms: number) => {
       clockNow += ms;
@@ -75,11 +83,15 @@ describe('study time tracker', () => {
     t.tracker.action(quiz);
     await t.tracker.flush();
     expect(t.tracker.queuedPieces()).toBe(1);
+    expect(t.tracker.hasPending()).toBe(true);
+    expect(t.onSaved).not.toHaveBeenCalled();
 
     await t.tracker.flush();
     expect(t.send).toHaveBeenCalledTimes(2);
     expect(t.send.mock.calls[0][1][0].id).toBe(t.send.mock.calls[1][1][0].id);
     expect(t.tracker.queuedPieces()).toBe(0);
+    expect(t.tracker.hasPending()).toBe(false);
+    expect(t.onSaved).toHaveBeenCalledOnce();
   });
 
   it('survives a closed tab: the next load sends what was queued', async () => {
@@ -87,7 +99,7 @@ describe('study time tracker', () => {
     t.send.mockRejectedValue(new Error('page is closing'));
     t.tracker.action(quiz);
     t.advance(2 * MIN);
-    t.tracker.touch();
+    t.tracker.pause();
     await t.tracker.flush();
     const saved = t.stored();
     expect(saved).toContain('q1');
@@ -145,15 +157,101 @@ describe('study time tracker', () => {
     await expect(tracker.flush()).resolves.toBeUndefined();
   });
 
-  it('stops crediting a page after the learner leaves it', async () => {
+  it.each([
+    { gap: 9 * MIN + 51_000, sessions: 1 },
+    { gap: 12 * MIN + 44_000, sessions: 2 },
+  ])(
+    'excludes a $gap ms Library visit and records $sessions study sessions',
+    async ({ gap, sessions }) => {
+      const t = setup();
+      t.tracker.action(quiz);
+      t.advance(2 * MIN);
+      t.tracker.leave(quiz);
+      t.advance(gap);
+      t.tracker.action(quiz);
+      t.advance(MIN);
+      t.tracker.leave(quiz);
+      await t.tracker.flush();
+      const intervals = t.sent.flatMap(({ pieces }) =>
+        pieces.map(({ startMs, endMs }): [number, number] => [
+          startMs - T0,
+          endMs - T0,
+        ]),
+      );
+      expect(intervals).toEqual([
+        [0, 2 * MIN],
+        [2 * MIN + gap, 3 * MIN + gap],
+      ]);
+      expect(countSessions(intervals)).toBe(sessions);
+    },
+  );
+
+  it('counts a short visible return after a long break and ignores a later hidden unmount', async () => {
     const t = setup();
+    t.tracker.action(quiz);
+    t.advance(2 * MIN);
+    t.tracker.pause();
+    t.advance(12 * MIN);
+    t.tracker.action(quiz);
+    t.advance(48_000);
+    t.tracker.pause();
+    t.advance(16 * MIN);
+    t.tracker.leave(quiz);
+    await t.tracker.flush();
+
+    const intervals = t.sent.flatMap(({ pieces }) =>
+      pieces.map(({ startMs, endMs }): [number, number] => [startMs, endMs]),
+    );
+    expect(unionSeconds(intervals)).toBe(168);
+    expect(countSessions(intervals)).toBe(2);
+  });
+
+  it('keeps reading credit up to the idle limit across periodic saves', async () => {
+    const t = setup();
+    const reader = {
+      ...quiz,
+      surface: 'reader' as const,
+      artifactType: 'document' as const,
+    };
+    t.tracker.action(reader);
+    t.advance(6 * MIN);
+    await t.tracker.flush();
+    t.advance(6 * MIN);
+    t.tracker.leave(reader);
+    await t.tracker.flush();
+
+    const pieces = t.sent.flatMap((entry) => entry.pieces);
+    expect(
+      pieces.map(({ startMs, endMs }) => [startMs - T0, endMs - T0]),
+    ).toEqual([
+      [0, 6 * MIN],
+      [6 * MIN, 10 * MIN],
+    ]);
+  });
+
+  it('sends pieces queued while the first write is in flight', async () => {
+    const t = setup();
+    let finishWrite: () => void = () => undefined;
+    t.send.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          finishWrite = resolve;
+        }),
+    );
     t.tracker.action(quiz);
     t.advance(2 * MIN);
     t.tracker.leave(quiz);
     t.advance(5 * MIN);
-    t.tracker.touch(); // tab hidden on another page: must not add the 5 minutes
-    await t.tracker.flush();
-    const piece = t.sent[0].pieces[0];
-    expect(piece.endMs - piece.startMs).toBe(2 * MIN);
+    t.tracker.action(quiz);
+    t.advance(MIN);
+    t.tracker.leave(quiz);
+    const saved = t.tracker.flush();
+    expect(t.tracker.hasPending()).toBe(true);
+    expect(t.send).toHaveBeenCalledOnce();
+
+    finishWrite();
+    await saved;
+    expect(t.send).toHaveBeenCalledTimes(2);
+    expect(t.tracker.hasPending()).toBe(false);
   });
 });

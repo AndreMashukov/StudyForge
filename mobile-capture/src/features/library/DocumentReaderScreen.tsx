@@ -134,7 +134,7 @@ export function DocumentReaderScreen() {
     artifactStudyContext(
       'reader',
       'document',
-      document?.id,
+      ready && contentQuery.data?.content ? document?.id : undefined,
       document?.directoryId,
     ),
   );

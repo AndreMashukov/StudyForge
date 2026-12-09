@@ -68,7 +68,6 @@ export function useStudyActivity(
     lastActionRef.current = 0;
     markAction();
     return () => {
-      // Leaving the screen is the last thing the learner did there.
       studyTime.leave(current);
     };
   }, [key, markAction]);

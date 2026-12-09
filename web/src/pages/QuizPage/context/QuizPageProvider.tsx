@@ -23,8 +23,18 @@ export const QuizPageProvider = ({ children }: IQuizPageProvider) => {
   // Effect hooks - self-contained side effects, manage their own dependencies
   useQuizPageEffects();
 
+  const quiz = quizApi.firestoreQuiz;
+  const ready =
+    quiz?.id === quizApi.quizId &&
+    quizApi.questions.length > 0 &&
+    !quizApi.error;
   useStudyActivity(
-    artifactStudyContext('player', 'quiz', quizApi.firestoreQuiz?.id, quizApi.firestoreQuiz?.directoryId),
+    artifactStudyContext(
+      'player',
+      'quiz',
+      ready ? quiz?.id : undefined,
+      quiz?.directoryId,
+    ),
   );
 
   const contextValue: IQuizPageContext = {

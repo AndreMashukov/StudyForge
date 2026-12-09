@@ -3,6 +3,7 @@ import {
   createStudyClock,
   parseStudyPieces,
   recordStudyPiecesInFirestore,
+  studyContextKey,
   type IStudyClock,
   type IStudyContext,
   type IStudyHoldOptions,
@@ -40,21 +41,24 @@ export interface IStudyTimeTrackerDeps {
   writeOutbox: (value: string) => void;
   send: (userId: string, pieces: IStudyPiece[]) => Promise<void>;
   getUserId: () => string | undefined;
+  onSaved?: (userId: string) => void;
   now?: () => number;
 }
 
 export interface IStudyTimeTracker {
   action(ctx: IStudyContext): void;
   hold(ctx: IStudyContext, options?: IStudyHoldOptions): void;
-  release(): void;
-  /** The learner hid the tab: credit the time up to now. */
-  touch(): void;
+  release(ctx: IStudyContext): void;
+  /** End the current interval when the tab is hidden or closed. */
+  pause(): void;
   /** The learner left the page: credit the time up to now and forget what was open. */
   leave(ctx: IStudyContext): void;
   /** Take the time so far, queue it on this device, then send what is queued. */
   flush(): Promise<void>;
   /** Pieces waiting on this device. */
   queuedPieces(): number;
+  hasPending(): boolean;
+  subscribe(listener: () => void): () => void;
 }
 
 /**
@@ -68,8 +72,12 @@ export function createStudyTimeTracker(
 ): IStudyTimeTracker {
   const clock = deps.clock ?? createStudyClock();
   const now = deps.now ?? Date.now;
-  let lastContext: IStudyContext | null = null;
+  let contextKey: string | null = null;
+  let holdKey: string | null = null;
   let inFlight: Promise<void> | null = null;
+  let sendAgain = false;
+  const listeners = new Set<() => void>();
+  const notify = () => listeners.forEach((listener) => listener());
 
   const readEntries = (): IOutboxEntry[] => {
     try {
@@ -88,6 +96,7 @@ export function createStudyTimeTracker(
   const writeEntries = (entries: IOutboxEntry[]) => {
     try {
       deps.writeOutbox(JSON.stringify({ v: 1, entries }));
+      notify();
     } catch {
       // Storage can be full or blocked; study time then only lives in memory.
     }
@@ -116,11 +125,14 @@ export function createStudyTimeTracker(
   const sendQueued = async () => {
     const userId = deps.getUserId();
     if (!userId) return;
+    let saved = false;
     for (const entry of readEntries()) {
+      if (deps.getUserId() !== userId) break;
       if (entry.userId !== userId) continue;
       let failed = false;
       try {
         await deps.send(entry.userId, entry.pieces);
+        saved = true;
       } catch {
         failed = true;
       }
@@ -131,42 +143,74 @@ export function createStudyTimeTracker(
         remaining.push({ ...entry, attempts: entry.attempts + 1 });
       writeEntries(remaining);
     }
+    if (saved) deps.onSaved?.(userId);
   };
 
   const flush = (): Promise<void> => {
     // Queue synchronously so a closing tab still keeps what it has.
     queueDrained();
-    if (inFlight) return inFlight;
-    inFlight = sendQueued().finally(() => {
-      inFlight = null;
-    });
+    notify();
+    if (inFlight) {
+      sendAgain = true;
+      return inFlight;
+    }
+    inFlight = (async () => {
+      try {
+        do {
+          sendAgain = false;
+          await sendQueued();
+        } while (sendAgain);
+      } finally {
+        inFlight = null;
+      }
+    })();
     return inFlight;
+  };
+
+  const pause = () => {
+    if (holdKey) clock.release();
+    clock.pause();
+    contextKey = null;
+    holdKey = null;
+    void flush();
   };
 
   return {
     action(ctx) {
-      lastContext = ctx;
+      const key = studyContextKey(ctx);
+      if (holdKey && holdKey !== key) return;
+      contextKey = key;
       clock.action(ctx);
     },
     hold(ctx, options) {
-      lastContext = ctx;
+      contextKey = studyContextKey(ctx);
+      holdKey = contextKey;
       clock.hold(ctx, options);
     },
-    release() {
+    release(ctx) {
+      if (holdKey !== studyContextKey(ctx)) return;
       clock.release();
-    },
-    touch() {
-      if (lastContext) clock.action(lastContext);
-    },
-    leave(ctx) {
-      clock.action(ctx);
-      lastContext = null;
-      // Dashboard figures should include a visit that has just ended.
+      holdKey = null;
+      contextKey = null;
       void flush();
+    },
+    pause,
+    leave(ctx) {
+      if (contextKey === studyContextKey(ctx)) pause();
     },
     flush,
     queuedPieces() {
       return readEntries().reduce((sum, entry) => sum + entry.pieces.length, 0);
+    },
+    hasPending() {
+      const userId = deps.getUserId();
+      return Boolean(
+        userId && readEntries().some((entry) => entry.userId === userId),
+      );
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
     },
   };
 }
@@ -195,35 +239,35 @@ function writeLocalStorage(value: string): void {
   }
 }
 
+let onStudyTimeSaved: ((userId: string) => void) | undefined;
+
 export const studyTimeTracker = createStudyTimeTracker({
   readOutbox: readLocalStorage,
   writeOutbox: writeLocalStorage,
   send: recordStudyPiecesInFirestore,
   getUserId: () => auth.currentUser?.uid,
+  onSaved: (userId) => onStudyTimeSaved?.(userId),
 });
 
 let attached = false;
 
 /** Save on a timer, when the tab is hidden or closed, and when the device is back online. */
-export function attachStudyTimeTracker(): void {
+export function attachStudyTimeTracker(
+  onSaved: (userId: string) => void,
+): void {
   if (attached || typeof window === 'undefined') return;
   attached = true;
+  onStudyTimeSaved = onSaved;
   const save = () => void studyTimeTracker.flush();
   window.setInterval(save, DRAIN_INTERVAL_MS);
-  window.addEventListener('pagehide', () => {
-    studyTimeTracker.touch();
-    save();
-  });
+  window.addEventListener('pagehide', studyTimeTracker.pause);
   window.addEventListener('online', save);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
-      studyTimeTracker.touch();
-      save();
+      studyTimeTracker.pause();
     }
   });
   // Anything left from an earlier visit: sent now, and again once sign-in is restored.
   save();
-  auth.onAuthStateChanged((user) => {
-    if (user) save();
-  });
+  auth.onAuthStateChanged(save);
 }

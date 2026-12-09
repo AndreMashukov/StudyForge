@@ -36,7 +36,14 @@ export const DocumentViewerPageProvider: React.FC<DocumentViewerPageProviderProp
   useDocumentViewerPageEffects();
 
   useStudyActivity(
-    artifactStudyContext('reader', 'document', documentApi.data ? documentId : undefined, documentApi.data?.directoryId),
+    artifactStudyContext(
+      'reader',
+      'document',
+      !documentApi.error && !contentApi.error && contentApi.currentData?.content
+        ? documentId
+        : undefined,
+      documentApi.currentData?.directoryId,
+    ),
   );
 
   const contextValue: IDocumentViewerPageContext = {
