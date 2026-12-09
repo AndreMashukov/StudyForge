@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentQuestion } from '@shared-types';
 import type { AgentToolOutcome } from '../runner/agent-chat-fallback';
+import { DirectoryCreationQuestionRequired } from '../tools/directory-creation-question';
 
 const plannerMock = vi.hoisted(() => vi.fn());
 const executorMock = vi.hoisted(() => vi.fn());
@@ -133,6 +134,30 @@ describe('WorkspaceAgentRunner clarifying questions', () => {
     expect(questions.map((question) => question.question)).toEqual([
       'Which topic should the document cover?',
     ]);
+  });
+
+  it('ends the turn when the directory tool requires a destination choice', async () => {
+    plannerMock.mockResolvedValueOnce({
+      output: {
+        type: 'plan',
+        steps: ['Create a top-level course folder', 'Create the two documents'],
+      },
+      streamedUserReply: '',
+    });
+    const required = new DirectoryCreationQuestionRequired('Course', '/Part3');
+    executorMock.mockResolvedValueOnce({
+      text: required.message,
+      question: required.question,
+      toolOutcomes: [],
+    });
+    const onQuestions = vi.fn();
+
+    await expect(
+      run(onQuestions, 'Create a course in a separate directory with two docs'),
+    ).resolves.toBe(required.message);
+    expect(onQuestions).toHaveBeenCalledWith([required.question]);
+    expect(plannerMock).toHaveBeenCalledTimes(1);
+    expect(executorMock).toHaveBeenCalledTimes(1);
   });
 
   it('still forces create_document when a create request replies without questions', async () => {

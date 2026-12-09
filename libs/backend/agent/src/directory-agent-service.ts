@@ -65,6 +65,7 @@ import {
 import { buildStarterCoursePromptBlock } from './runner/starter-course-prompt';
 import { getUserOnboarding } from '@study-forge/backend-core/services/user-onboarding-service';
 import { STARTER_COURSE_LIMITS } from '@shared-types';
+import { resolveDirectoryCreationAnswer } from './tools/directory-creation-question';
 
 const MAX_DIRECTORY_IDS = 200;
 
@@ -368,7 +369,7 @@ function buildSystemPrompt(input: {
           'A written description does not create a document. You must call create_document; if that tool did not run, the document does not exist.',
           'A document whose generationStatus is "failed" has no content: its generation did not finish. Do not read it, summarize it, or report it as done. When the user asks for that document again or to retry, call create_document again with the full prompt (the failed placeholder can stay). A "pending" document is still generating: say so instead of reading it.',
           'When you create directories or rules, state the full path from tool results (for example /Python/Screenshots).',
-          'create_directory without parentId creates inside the folder the user is viewing (UI context), or at the workspace root when nothing is open. Pass parentId "root" only when the user asks for a top-level folder; pass a directory id to nest somewhere else.',
+          'When the user asks for a separate directory or a new folder without specifying a parent, omit parentId from create_directory. It defaults to the open folder or the open document’s folder, and to the library root when neither is open. "Separate" means its own folder. When the user requests the top level, pass parentId "root" so the tool can ask for a destination if a folder is open. When answering a destination question, continue the original request and use the exact folder name in the question. For a different named parent, pass its directory ID.',
         ]
       : []),
     'When the user asks where something is or whether work completed, verify with list_directories, list_rules, list_documents, or list_artifacts and answer from those results.',
@@ -728,18 +729,30 @@ export async function executeAgentTurn(
   const previousMessages = recentMessages.filter(
     (message) => message.turnId !== turnId,
   );
+  const directoryCreationAnswer = resolveDirectoryCreationAnswer(
+    request.message,
+    previousMessages,
+  );
+  const originalRequest = directoryCreationAnswer?.originalRequest;
   const retry = resolveDocumentCreationRetry(request.message, previousMessages);
-  const objective = retry?.originalRequest.content ?? request.message;
-  const promptContext = retry
-    ? retry.originalRequest.promptContext
+  const sourceRequest = originalRequest ?? retry?.originalRequest;
+  const objective = originalRequest
+    ? `${historyMessageForModel(originalRequest).content}\n\n${request.message}`
+    : (retry?.originalRequest.content ?? request.message);
+  const promptContext = sourceRequest
+    ? sourceRequest.promptContext
     : request.promptContext;
-  const priorOutcomes = retry?.priorOutcomes ?? [];
+  const priorOutcomes = directoryCreationAnswer
+    ? documentCreationOutcomes(
+        directoryCreationAnswer.questionMessage.executedActions ?? [],
+      )
+    : (retry?.priorOutcomes ?? []);
   const requestedDocuments = libraryChanges?.previewOnly
     ? 0
     : getRequestedDocumentCount(objective);
   const explicitCount = getExplicitDocumentCount(objective);
   const [documentBodyBlock, ruleBodyBlock] = await untilAborted(
-    retry && promptContext !== request.promptContext
+    promptContext !== request.promptContext
       ? Promise.all([
           loadCurrentDocumentBodyBlock(userId, promptContext),
           loadCurrentRuleBodyBlock(userId, promptContext),
@@ -753,6 +766,7 @@ export async function executeAgentTurn(
   if (signal?.aborted) return abortedBeforeGraph();
 
   runtimeContext.promptContext = promptContext;
+  runtimeContext.directoryCreationAnswer = directoryCreationAnswer;
   if (explicitCount !== undefined) {
     runtimeContext.documentSubmissionLimit =
       explicitCount - countDocumentSubmissions(priorOutcomes);
@@ -794,10 +808,9 @@ export async function executeAgentTurn(
     yesterday: calendar.yesterday,
   });
 
-  const formattedUserMessage = formatUserMessageForModel(
-    objective,
-    promptContext,
-  );
+  const formattedUserMessage = originalRequest
+    ? objective
+    : formatUserMessageForModel(objective, promptContext);
   const historyForModel = previousMessages
     .filter((message) => message.turnStatus !== 'failed')
     .slice(-HISTORY_MESSAGE_LIMIT)

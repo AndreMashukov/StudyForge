@@ -356,7 +356,7 @@ export function buildPlannerPrompt(input: {
     '- Steps must be plain language, not tool JSON.',
     ...(input.tools.some(({ name }) => name === 'propose_library_changes')
       ? [
-          '- Use discovery and end with one call to propose_library_changes for requests to create folders, move library items or delete library items. If the topic grouping destination is unspecified, return a question for the destination before planning any changes.',
+          '- Use discovery and end with one call to propose_library_changes for folder-only creation, moves, deletions, or Organize library requests. If the topic grouping destination is unspecified, return a question for the destination before planning any changes.',
         ]
       : []),
     '- Each step should be achievable with the available tools in one focused pass.',
@@ -366,6 +366,7 @@ export function buildPlannerPrompt(input: {
     '- Never invent document, directory, or rule IDs.',
     ...(input.tools.some(({ name }) => name === 'create_document')
       ? [
+          '- For a course or documents in a separate new folder, plan create_directory before any create_document steps. With no named parent, omit parentId so the new folder goes inside the open folder. Use the created directory ID for every document in the new folder.',
           '- Never claim a document was created unless TOOL RESULTS include create_document: OK with an id= value.',
           '- create_document queues documentFromPrompt. Tell the user generation is in progress; do not claim the HTML is already written.',
           '- If the user asked to create a document now and create_document did not succeed, return a plan step that calls create_document. Do not return type=response claiming it exists.',

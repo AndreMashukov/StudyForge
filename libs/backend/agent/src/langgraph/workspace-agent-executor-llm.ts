@@ -6,7 +6,10 @@ import {
   composeExecutorStepResult,
   type AgentPlanExecutePastStep,
 } from '../runner/agent-plan-execute-helpers';
-import { AgentChatRunner } from '../runner/agent-chat-runner';
+import {
+  AgentChatRunner,
+  type AgentChatRunnerResult,
+} from '../runner/agent-chat-runner';
 
 export interface IRunWorkspaceExecutorStepInput {
   userId: string;
@@ -20,11 +23,6 @@ export interface IRunWorkspaceExecutorStepInput {
   signal?: AbortSignal;
 }
 
-export interface IWorkspaceExecutorStepResult {
-  text: string;
-  toolOutcomes: AgentToolOutcome[];
-}
-
 export interface IFormatExecutorPastStepInput {
   step: string;
   text: string;
@@ -33,14 +31,14 @@ export interface IFormatExecutorPastStepInput {
 
 export async function runWorkspaceExecutorStep(
   input: IRunWorkspaceExecutorStepInput,
-): Promise<IWorkspaceExecutorStepResult> {
+): Promise<AgentChatRunnerResult> {
   const stepMessage = buildStepExecutionMessage({
     objective: input.objective,
     step: input.step,
     pastSteps: input.pastSteps,
   });
 
-  const result = await AgentChatRunner.run({
+  return AgentChatRunner.run({
     userId: input.userId,
     systemPrompt: input.systemPrompt,
     userMessage: stepMessage,
@@ -52,11 +50,6 @@ export async function runWorkspaceExecutorStep(
     onEvent: input.onEvent,
     signal: input.signal,
   });
-
-  return {
-    text: result.text,
-    toolOutcomes: result.toolOutcomes,
-  };
 }
 
 export function formatExecutorPastStep(

@@ -82,6 +82,11 @@ import {
 } from './workspace-artifact-tools';
 import { throwIfAgentRequestAborted } from '../runner/agent-request-abort';
 import {
+  DirectoryCreationQuestionRequired,
+  directoryCreationQuestionText,
+  type IDirectoryCreationAnswer,
+} from './directory-creation-question';
+import {
   claimStarterCourseDocument,
   recordStarterCourseDirectory,
   recordStarterCourseDocument,
@@ -104,6 +109,7 @@ export interface AgentToolRuntimeContext {
   directoryId?: string;
   directoryIds: string[];
   promptContext?: AgentPromptContext;
+  directoryCreationAnswer?: IDirectoryCreationAnswer;
   clientLocalDate?: string;
   executedActions: AgentActionResult[];
   proposedDeletes: AgentProposedDelete[];
@@ -459,10 +465,6 @@ export function toAgentReadableDocumentContent(
   return content.trim();
 }
 
-/**
- * Workspace creates default to root. Directory-scoped chats nest under the
- * active directory. Never silently pick the first alphabetized root folder.
- */
 /** `parentId` value that asks for a top-level directory in workspace scope. */
 export const CREATE_DIRECTORY_ROOT_PARENT = 'root';
 
@@ -487,8 +489,9 @@ function resolveViewedDirectoryId(
 
 /**
  * Where create_directory puts a new folder:
- * - an explicit parentId wins;
- * - `root` (or `/`) means top level, workspace scope only;
+ * - a user choice from the destination question takes precedence;
+ * - an explicit directory ID wins over the UI context;
+ * - `root` (or `/`) needs the user's choice when a folder is open;
  * - otherwise the folder the user is viewing, like "New folder" in a file
  *   manager; top level only when nothing is open.
  * Directory scope always stays inside the active directory.
@@ -499,12 +502,33 @@ export function resolveCreateDirectoryParentId(
 ): string | undefined {
   const rawParentId =
     typeof args.parentId === 'string' ? args.parentId.trim() : '';
+  const viewedDirectoryId = resolveViewedDirectoryId(context);
+  const name =
+    typeof args.name === 'string' ? sanitizeDirectoryName(args.name) : '';
+  const answer = context.directoryCreationAnswer;
 
-  if (rawParentId.length > 0 && isRootParentArg(rawParentId)) {
+  if (
+    context.scope === 'workspace' &&
+    answer?.question === directoryCreationQuestionText(name)
+  ) {
+    if (answer.destination === 'root') return undefined;
+    if (viewedDirectoryId) return viewedDirectoryId;
+    throw new Error('The folder selected as the parent is no longer available');
+  }
+
+  if (isRootParentArg(rawParentId)) {
     if (context.scope === 'directory') {
       throw new Error(
         'Directory scope cannot create a top-level directory; omit parentId to create inside the active directory',
       );
+    }
+    if (viewedDirectoryId && !context.starterCourse) {
+      const promptContext = context.promptContext;
+      const label =
+        (promptContext?.type === 'directory' &&
+          (promptContext.path?.trim() || promptContext.label?.trim())) ||
+        'the open folder';
+      throw new DirectoryCreationQuestionRequired(name, label);
     }
     return undefined;
   }
@@ -524,7 +548,7 @@ export function resolveCreateDirectoryParentId(
     return context.directoryIds[0];
   }
 
-  return resolveViewedDirectoryId(context);
+  return viewedDirectoryId;
 }
 
 function sanitizeDirectoryName(name: string): string {
@@ -1060,7 +1084,7 @@ export function createAgentToolDefinitions(
     {
       name: 'create_directory',
       description:
-        'Create a directory. Omit parentId to create inside the folder the user is viewing (the open folder, or the open document\'s folder); with nothing open it goes at the workspace root. Pass parentId "root" only when the user asks for a top-level folder, or another directory id to nest under that directory. In directory scope it always stays inside the active directory. Directory names cannot contain / \\ : * ? " < > |; slashes in topics like AI/ML are converted to hyphens automatically.',
+        'Create a directory. For a separate or new folder with no specified parent, omit parentId to use the open folder (or the open document\'s folder). With nothing open it goes at the library root. Pass another directory ID if the user names it as the parent. Pass "root" for a top-level folder only when the user requests it; while a folder is open, the tool asks the user to choose the destination before creating. In directory scope it always stays inside the active directory. Directory names cannot contain / \\ : * ? " < > |; slashes in topics like AI/ML are converted to hyphens automatically.',
       parameters: {
         type: 'object',
         properties: {

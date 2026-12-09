@@ -118,7 +118,9 @@ vi.mock('../knowledge/agent-knowledge-lifecycle', () => ({
 import {
   DocumentSourceType,
   DocumentStatus,
+  formatAgentQuestionAnswers,
   type DocumentEnhanced,
+  type IAgentThreadMessage,
 } from '@shared-types';
 import { directoryService } from '@study-forge/backend-directories/directory';
 import {
@@ -165,6 +167,10 @@ import {
   type AgentToolRuntimeContext,
 } from './create-agent-tools';
 import { createAgentToolSession } from './agent-tool-session';
+import {
+  DirectoryCreationQuestionRequired,
+  resolveDirectoryCreationAnswer,
+} from './directory-creation-question';
 import { AgentRequestAbortedError } from '../runner/agent-request-abort';
 import { emptyGenerationPlanCounts } from '../runner/agent-generation-plan';
 import { HttpsError } from 'firebase-functions/v2/https';
@@ -664,6 +670,85 @@ describe('createAgentToolDefinitions create_directory', () => {
       description: undefined,
     });
   });
+
+  it('creates a separate course under Part3 and queues both documents there', async () => {
+    const name = 'Claude Agent SDK & MCP Evaluation';
+    vi.mocked(directoryService.createDirectory).mockResolvedValue({
+      id: 'course',
+      userId: 'user-1',
+      name,
+      parentId: 'part3',
+      path: `/WebApps/Claude/Part3/${name}`,
+      level: 3,
+      documentCount: 0,
+      childCount: 0,
+      quizCount: 0,
+      flashcardSetCount: 0,
+      slideDeckCount: 0,
+      diagramQuizCount: 0,
+      ruleIds: [],
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    vi.mocked(enforceCallableGenerationLimits).mockResolvedValue(
+      createTestUsageReservation({ generationKind: 'documentFromPrompt' }),
+    );
+    vi.mocked(DocumentCrudService.createPendingDocument)
+      .mockResolvedValueOnce('modules-1-2')
+      .mockResolvedValueOnce('modules-3-4');
+    vi.mocked(enqueueGenerationJob).mockResolvedValue('job-1');
+    const tools = createAgentToolDefinitions(
+      createContext({
+        promptContext: {
+          type: 'directory',
+          directoryId: 'part3',
+          path: '/WebApps/Claude/Part3',
+        },
+        documentSubmissionLimit: 2,
+      }),
+    );
+
+    const directory = await executeAgentTool(tools, 'create_directory', {
+      name,
+    });
+    expect(directory).toMatchObject({ id: 'course', parentId: 'part3' });
+    expect(directoryService.createDirectory).toHaveBeenCalledExactlyOnceWith(
+      'user-1',
+      expect.objectContaining({ name, parentId: 'part3' }),
+    );
+    for (const title of ['Modules 1–2', 'Modules 3–4']) {
+      await executeAgentTool(tools, 'create_document', {
+        title,
+        prompt: `Design a study document for ${title} on Agent SDK evaluation.`,
+        directoryId: 'course',
+      });
+    }
+    expect(enqueueGenerationJob).toHaveBeenCalledTimes(2);
+    for (const recordId of ['modules-1-2', 'modules-3-4']) {
+      expect(enqueueGenerationJob).toHaveBeenCalledWith(
+        expect.objectContaining({ recordId, directoryId: 'course' }),
+      );
+    }
+  });
+
+  it.each(['root', ' / '])(
+    'does not write a folder for an unapproved %s override',
+    async (parentId) => {
+      const tools = createAgentToolDefinitions(
+        createContext({
+          promptContext: { type: 'directory', directoryId: 'part3' },
+        }),
+      );
+      await expect(
+        executeAgentTool(tools, 'create_directory', {
+          name: 'Course',
+          parentId,
+        }),
+      ).rejects.toBeInstanceOf(DirectoryCreationQuestionRequired);
+      expect(directoryService.createDirectory).not.toHaveBeenCalled();
+      expect(enqueueGenerationJob).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe('resolveCreateDirectoryParentId', () => {
@@ -713,8 +798,8 @@ describe('resolveCreateDirectoryParentId', () => {
     ).toBeUndefined();
   });
 
-  it('goes to the top level for an explicit root, even while viewing a folder', () => {
-    const context = createContext({ promptContext: viewingHealwith });
+  it('goes to the top level for an explicit root when nothing is open', () => {
+    const context = createContext();
     expect(
       resolveCreateDirectoryParentId(context, {
         name: 'Locks',
@@ -726,6 +811,65 @@ describe('resolveCreateDirectoryParentId', () => {
         name: 'Locks',
         parentId: ' / ',
       }),
+    ).toBeUndefined();
+  });
+
+  it('applies the latest destination answer only to the folder it names', () => {
+    const question = new DirectoryCreationQuestionRequired('Locks', '/Healwith')
+      .question;
+    const history: IAgentThreadMessage[] = [
+      {
+        id: 'user-message',
+        threadId: 'thread',
+        turnId: 'turn',
+        role: 'user',
+        content: 'Create a course in a separate folder with two documents.',
+        promptContext: viewingHealwith,
+        createdAt: '2026-12-09T02:12:00Z',
+      },
+      {
+        id: 'assistant-message',
+        threadId: 'thread',
+        turnId: 'turn',
+        role: 'assistant',
+        content: 'Choose where the new folder should go.',
+        questions: [question],
+        createdAt: '2026-12-09T02:12:17Z',
+      },
+    ];
+    const answer = (label: string) =>
+      resolveDirectoryCreationAnswer(
+        formatAgentQuestionAnswers([{ question, answer: label }]),
+        history,
+      );
+    const root = answer('Library root');
+    expect(root?.originalRequest).toEqual(history[0]);
+    const rootContext = createContext({
+      promptContext: viewingHealwith,
+      directoryCreationAnswer: root,
+    });
+    expect(
+      resolveCreateDirectoryParentId(rootContext, { name: 'Locks' }),
+    ).toBeUndefined();
+    expect(() =>
+      resolveCreateDirectoryParentId(rootContext, {
+        name: 'Other',
+        parentId: 'root',
+      }),
+    ).toThrow(DirectoryCreationQuestionRequired);
+
+    const insideContext = createContext({
+      promptContext: viewingHealwith,
+      directoryCreationAnswer: answer('Inside /Healwith'),
+    });
+    expect(
+      resolveCreateDirectoryParentId(insideContext, {
+        name: 'Locks',
+        parentId: 'root',
+      }),
+    ).toBe('healwith-1');
+    expect(
+      resolveDirectoryCreationAnswer('Library root', history),
     ).toBeUndefined();
   });
 

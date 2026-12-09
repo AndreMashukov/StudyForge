@@ -85,6 +85,19 @@ export async function executorNode(
       toolOutcomes: stepResult.toolOutcomes,
     });
 
+    if (stepResult.question) {
+      logNodeExitOk(NODE_NAME, state);
+      return {
+        [WORKSPACE_AGENT_STATE_KEYS.pastSteps]: [nextPastStep],
+        [WORKSPACE_AGENT_STATE_KEYS.allToolOutcomes]: stepResult.toolOutcomes,
+        [WORKSPACE_AGENT_STATE_KEYS.planSteps]: [],
+        [WORKSPACE_AGENT_STATE_KEYS.finalReply]: stepResult.text,
+        [WORKSPACE_AGENT_STATE_KEYS.questions]: [stepResult.question],
+        [WORKSPACE_AGENT_STATE_KEYS.plannerIntent]: 'complete',
+        [WORKSPACE_AGENT_STATE_KEYS.agentOutcome]: 'succeeded',
+      };
+    }
+
     const proposed = stepResult.toolOutcomes.some(
       (outcome) => outcome.ok && outcome.name === 'propose_library_changes',
     );

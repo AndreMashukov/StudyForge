@@ -10,6 +10,7 @@ import {
   LlmGenerationRouteResolver,
 } from '@study-forge/backend-llm/llm';
 import { createAgentToolSession } from '../tools/agent-tool-session';
+import { DirectoryCreationQuestionRequired } from '../tools/directory-creation-question';
 import { AgentChatRunner } from './agent-chat-runner';
 import { AgentRequestAbortedError } from './agent-request-abort';
 
@@ -118,6 +119,61 @@ describe('AgentChatRunner tool budget', () => {
     });
     expect(result.toolOutcomes).toHaveLength(1);
     expect(result.text.length).toBeGreaterThan(0);
+  });
+
+  it('stops pending document calls in the batch when root needs a destination choice', async () => {
+    const required = new DirectoryCreationQuestionRequired('Course', '/Part3');
+    const createDocument = vi.fn();
+    vi.mocked(callToolChatCompletions).mockResolvedValueOnce({
+      role: 'assistant',
+      content: '',
+      tool_calls: [
+        {
+          id: 'directory',
+          type: 'function',
+          function: {
+            name: 'create_directory',
+            arguments: '{"name":"Course","parentId":"root"}',
+          },
+        },
+        ...['modules-1-2', 'modules-3-4'].map((id) => ({
+          id,
+          type: 'function' as const,
+          function: { name: 'create_document', arguments: '{}' },
+        })),
+      ],
+    });
+
+    const result = await AgentChatRunner.run({
+      userId: 'user',
+      systemPrompt: 'Create the course',
+      userMessage: 'Create a course in a separate directory with two docs',
+      history: [],
+      emitDeltas: false,
+      toolSession: createAgentToolSession([
+        {
+          name: 'create_directory',
+          description: 'Create a directory',
+          parameters: {},
+          execute: async () => {
+            throw required;
+          },
+        },
+        {
+          name: 'create_document',
+          description: 'Create a document',
+          parameters: {},
+          execute: createDocument,
+        },
+      ]),
+    });
+
+    expect(result).toMatchObject({
+      question: required.question,
+      toolOutcomes: [],
+    });
+    expect(createDocument).not.toHaveBeenCalled();
+    expect(callToolChatCompletions).toHaveBeenCalledTimes(1);
   });
 
   it('honors cancellation before making the summary call', async () => {

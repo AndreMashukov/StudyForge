@@ -3,8 +3,13 @@ import {
   LlmGenerationRouteResolver,
   type ILlmToolChatMessage,
 } from '@study-forge/backend-llm/llm';
-import type { AgentMessageStreamEvent, GenerationKind } from '@shared-types';
+import type {
+  AgentMessageStreamEvent,
+  AgentQuestion,
+  GenerationKind,
+} from '@shared-types';
 import type { IAgentToolSession } from '../tools/agent-tool-session';
+import { DirectoryCreationQuestionRequired } from '../tools/directory-creation-question';
 import {
   buildEmptyModelFallback,
   type AgentToolOutcome,
@@ -82,6 +87,7 @@ export interface AgentChatRunnerInput {
 export interface AgentChatRunnerResult {
   text: string;
   toolOutcomes: AgentToolOutcome[];
+  question?: AgentQuestion;
 }
 
 export class AgentChatRunner {
@@ -198,6 +204,13 @@ export class AgentChatRunner {
           });
           toolContent = serializeToolResult(result);
         } catch (error) {
+          if (error instanceof DirectoryCreationQuestionRequired) {
+            return {
+              text: error.message,
+              toolOutcomes,
+              question: error.question,
+            };
+          }
           const message =
             error instanceof Error ? error.message : 'Tool execution failed';
           toolOutcomes.push({
