@@ -126,6 +126,7 @@ export const SubscriptionPlansCard: React.FC<ISubscriptionPlansCardProps> = ({
             {plans.map((plan) => {
               const isCurrent =
                 summary.usageLimitsSetupId === plan.usageLimitsSetupId;
+              const isDowngradeToFree = plan.isFreePlan && !isCurrent;
               const priceLabel = plan.isFreePlan
                 ? 'Free'
                 : `${formatCurrencyFromCents(plan.monthlyPriceCents)}/mo`;
@@ -179,7 +180,7 @@ export const SubscriptionPlansCard: React.FC<ISubscriptionPlansCardProps> = ({
                     </li>
                   </ul>
                   <div className="mt-5">
-                    {plan.isFreePlan && canCancelSubscription ? (
+                    {canCancelSubscription && (plan.isFreePlan || isCurrent) ? (
                       <div className="space-y-2">
                         <Button
                           type="button"
@@ -188,9 +189,11 @@ export const SubscriptionPlansCard: React.FC<ISubscriptionPlansCardProps> = ({
                           disabled={isSaving || !!scheduledChange}
                           className="w-full"
                         >
-                          Cancel subscription
+                          {isDowngradeToFree
+                            ? 'Downgrade to Free'
+                            : 'Cancel subscription'}
                         </Button>
-                        {!scheduledChange && (
+                        {isDowngradeToFree && !scheduledChange && (
                           <p className="text-xs text-muted-foreground">
                             Switch to Free when your current billing period
                             ends.
