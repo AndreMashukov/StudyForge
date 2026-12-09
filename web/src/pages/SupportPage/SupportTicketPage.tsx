@@ -140,15 +140,17 @@ export const SupportTicketPage: React.FC = () => {
   }, [messages, pendingBody]);
 
   const isHowItWorks = ticket?.category === 'how_it_works';
+  const isOpen = ticket?.status === 'open';
   const showSubmittedBanner =
     justCreatedFromNav && ticket != null && !isHowItWorks;
 
   const threadMessages = useMemo(() => {
+    const unsentBody = isOpen ? pendingBody : null;
     if (isHowItWorks) {
-      return buildHowItWorksDisplayMessages(messages, pendingBody, ticket);
+      return buildHowItWorksDisplayMessages(messages, unsentBody, ticket);
     }
-    return mergeThreadMessages(messages, pendingBody);
-  }, [isHowItWorks, messages, pendingBody, ticket]);
+    return mergeThreadMessages(messages, unsentBody);
+  }, [isHowItWorks, isOpen, messages, pendingBody, ticket]);
 
   const awaitingAssistant =
     isHowItWorks &&
@@ -157,7 +159,6 @@ export const SupportTicketPage: React.FC = () => {
       threadMessages[threadMessages.length - 1]?.authorType === 'user' ||
       Boolean(threadMessages[threadMessages.length - 1]?.pending));
 
-  const isOpen = ticket?.status === 'open';
   const activityAt = ticket
     ? ticketSortTimestamp(ticket.updatedAt, ticket.createdAt)
     : '';

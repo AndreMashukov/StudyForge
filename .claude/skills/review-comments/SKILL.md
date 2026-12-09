@@ -1,6 +1,6 @@
 ---
 name: review-comments
-description: Review the current changes (uncommitted diff, branch, or PR) and report each finding as an inline-style review comment — severity label, bold imperative title, problem paragraph, fix paragraph, anchored to a file:line link. Use when the user asks to review changes, review a diff/branch/PR, or wants review comments "in this format".
+description: Review the current changes (uncommitted diff, branch, or PR) in both apps, SF (study-forge) and SFS (sf-support), plus the integration between them, and report each finding as an inline-style review comment — severity label, bold imperative title, problem paragraph, fix paragraph, anchored to a file:line link. Use when the user asks to review changes, review a diff/branch/PR, or wants review comments "in this format".
 allowed-tools: Bash, Read, Grep, Glob
 argument-hint: [path | branch | PR number]
 ---
@@ -11,7 +11,9 @@ Review code and infrastructure changes (application code, Python, Terraform and 
 
 ## 1. Pick the target
 
-The workspace holds separate git repos (`study-forge/`, `sf-support/`, and `StudyForge-*` worktrees). Run git commands from inside the repo that owns the changes, not from the workspace root.
+The workspace holds two apps in separate git repos: **SF** (`study-forge/`, the StudyForge web app, admin and Firebase Functions) and **SFS** (`sf-support/`, the StudyForge Support service in Python). `StudyForge-*` folders are SF worktrees. Run git commands from inside the repo that owns the changes, not from the workspace root.
+
+Always check both apps. Run `git status --short` in `study-forge/` and in `sf-support/`, even when the user only names one or the open file is in one. Review every repo that has changes.
 
 | Argument | Diff to review |
 |----------|----------------|
@@ -21,7 +23,7 @@ The workspace holds separate git repos (`study-forge/`, `sf-support/`, and `Stud
 | PR number | `gh pr diff <n>` (use `gh pr view <n>` for context) |
 | path | the uncommitted diff limited to that path |
 
-If the target is ambiguous, for example changes in more than one nested repo, review each repo separately and label the sections.
+Review each repo separately and label the sections `## SF (study-forge)` and `## SFS (sf-support)`. Use the same argument in both repos when it applies, for example the same branch name. If the target is still ambiguous, say which diff you reviewed in each repo.
 
 ## 2. Build context before judging
 
@@ -52,7 +54,28 @@ Look for correctness and regressions first, then rules, then cleanups:
 
 Do not report style preferences, formatting that Prettier handles, or speculative issues without a concrete trigger.
 
-## 4. Verify every candidate
+## 4. Cross-repo integration checks (SF ↔ SFS)
+
+SF and SFS deploy separately but share one support pipeline. A change that is correct inside one repo can still break the other. The path runs:
+
+1. SF web `submitSupportCommand` (`web/src/pages/SupportPage/supportFirestore.ts`) writes `supportCommands/{commandId}` in Firestore.
+2. SF functions (`functions/src/triggers/support-cdc.ts`) map camelCase to snake_case and publish `command.submitted`.
+3. SFS `/pubsub/push` (`app/support_bus/consumer.py`) runs `worker.handle_command`, which writes Postgres (`postgres_copy.py`).
+4. SFS CDC (`cdc.py`, `ticket_publish.py`, `events.py`) publishes `ticket.created`, `ticket.updated` and `ask.completed` to the `support-events` topic.
+5. SF functions `supportTicketLeanProject` and `supportLeanProject` project those events into Firestore `supportTickets`, and SF web listens to them.
+
+Run these checks whenever either diff touches this path, even if only one repo changed. In that case, read the matching code in the other repo.
+
+- Contract drift: command types, payload keys (`ticketId`, `body`), event fields (`status`, `closed_at`, `write_id`, `messages`), Firestore field names and enum values (status, category, author type). `grep` every added, renamed or removed field in both repos. A field that only one side writes or reads is a finding.
+- Silent drops: SFS acknowledges a command (204) but rejects it (closed ticket, wrong owner, bad ID) while SF still shows it as pending or sent. Check that the user gets feedback and keeps what they typed.
+- Ack and retry: SFS returning 500 makes Pub/Sub redeliver the command. Check that handlers are idempotent (generated IDs, duplicate inserts, repeated LLM calls) and that a permanent error cannot loop forever. A 204 means the command is gone for good.
+- Ordering: events can arrive late, twice or out of order. Check the SF projection guards (`write_id`, status guards) against every state SFS can produce, including any transition back, such as a reopen.
+- Deploy order: the repos ship independently. The change must work with old SF and new SFS, and with new SF and old SFS. If it can't, the comment must state the required deploy order.
+- Tests on both sides: a contract change needs a spec in SF (for example `support-cdc.spec.ts`) and in SFS (for example `tests/test_ticket_cdc.py`), or one test that covers the whole path.
+
+Anchor a cross-repo finding at the code that has to change, put it in that repo's section, and name the file on the other side in the problem paragraph.
+
+## 5. Verify every candidate
 
 Before reporting, re-read the exact lines and confirm:
 
@@ -62,7 +85,7 @@ Before reporting, re-read the exact lines and confirm:
 
 Drop any candidate that fails a check. If you are unsure, say so in the problem paragraph instead of inflating the severity.
 
-## 5. Severity
+## 6. Severity
 
 | Label | Use for |
 |-------|---------|
@@ -72,9 +95,9 @@ Drop any candidate that fails a check. If you are unsure, say so in the problem 
 | `Refactor Suggestion` | The design will cause bugs later (wrong layer, hard-coded caller-specific behavior) |
 | `Nitpick` | Small and safe to ignore |
 
-## 6. Output format
+## 7. Output format
 
-Sort findings by file, then by line. Merge two findings into one comment when they have the same root cause and the same fix location. Use this exact shape for each finding:
+Group findings by repo (SF first, then SFS), then sort by file and line. Merge two findings into one comment when they have the same root cause and the same fix location. Use this exact shape for each finding:
 
 ```markdown
 ### [file-name.ts:START-END](relative/path/to/file-name.ts#LSTART-LEND)
@@ -97,7 +120,7 @@ and preserve cancellation errors"). 1–3 sentences.>
 Rules:
 
 - Make the title an instruction (for example "Preserve tool outcomes when the summary request fails."), not a description of the bug.
-- Use paths relative to the reviewed repo's root, as markdown links with `#L` anchors. Do not put file references in backticks.
-- Add no headings, summary tables, or praise beyond the comments themselves.
+- Write links as markdown with `#L` anchors, relative to `study-forge/` (the editor's workspace root): SF files as `web/...` or `functions/...`, SFS files as `../sf-support/app/...`. Do not put file references in backticks.
+- Add no headings, summary tables, or praise beyond the repo section labels and the comments themselves.
 - End with one line giving the count by severity (for example "4 Major, 2 Minor"), any candidates you dropped and why (one short clause each), and an offer to fix a specific subset.
-- If nothing survives verification, say so in one line and name what you checked.
+- If nothing survives verification, say so in one line and name what you checked in each repo and on the integration path.

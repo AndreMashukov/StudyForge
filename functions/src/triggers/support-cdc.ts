@@ -297,43 +297,55 @@ function ticketActivityFromPayload(payload: JsonMap): {
   return { updatedAt, lastMessagePreview };
 }
 
-async function projectTicketUpdated(payload: JsonMap): Promise<void> {
+export async function projectTicketUpdated(payload: JsonMap): Promise<void> {
   const ticketId = String(payload.ticket_id ?? '');
   const writeId = String(payload.write_id ?? '');
   if (!ticketId) {
     return;
   }
   const activity = ticketActivityFromPayload(payload);
-  const ref = getFirestore().collection('supportTickets').doc(ticketId);
-  const snap = await ref.get();
-  const existing = snap.data();
-  const lastMessagePreview =
-    activity.lastMessagePreview ??
-    (existing?.lastMessagePreview as string | undefined) ??
-    null;
-  if (leanWriteIdChanged(existing, writeId)) {
-    await ref.set({
-      userId: payload.user_id ?? '',
-      userEmail: payload.user_email ?? '',
-      category: payload.category ?? '',
-      status: payload.status ?? 'open',
-      title: payload.title ?? '',
-      url: payload.url ?? null,
-      createdAt: payload.created_at ?? null,
-      closedAt: payload.closed_at ?? null,
-      closedBy: payload.closed_by ?? null,
-      updatedAt: activity.updatedAt,
-      lastMessagePreview,
-      write_id: writeId,
-    });
-  } else {
-    await ref.set(
-      {
+  const db = getFirestore();
+  const ref = db.collection('supportTickets').doc(ticketId);
+  const status = payload.status ?? 'open';
+  const shouldProjectMessages = await db.runTransaction(async (transaction) => {
+    const existing = (await transaction.get(ref)).data();
+    // A delayed open snapshot must not undo a recorded closure.
+    if (existing?.status === 'closed' && status !== 'closed') {
+      return false;
+    }
+    const lastMessagePreview =
+      activity.lastMessagePreview ??
+      (existing?.lastMessagePreview as string | undefined) ??
+      null;
+    if (leanWriteIdChanged(existing, writeId)) {
+      transaction.set(ref, {
+        userId: payload.user_id ?? '',
+        userEmail: payload.user_email ?? '',
+        category: payload.category ?? '',
+        status,
+        title: payload.title ?? '',
+        url: payload.url ?? null,
+        createdAt: payload.created_at ?? null,
+        closedAt: payload.closed_at ?? null,
+        closedBy: payload.closed_by ?? null,
         updatedAt: activity.updatedAt,
-        ...(lastMessagePreview ? { lastMessagePreview } : {}),
-      },
-      { merge: true },
-    );
+        lastMessagePreview,
+        write_id: writeId,
+      });
+    } else {
+      transaction.set(
+        ref,
+        {
+          updatedAt: activity.updatedAt,
+          ...(lastMessagePreview ? { lastMessagePreview } : {}),
+        },
+        { merge: true },
+      );
+    }
+    return true;
+  });
+  if (!shouldProjectMessages) {
+    return;
   }
   const messages = Array.isArray(payload.messages) ? payload.messages : [];
   for (const raw of messages) {

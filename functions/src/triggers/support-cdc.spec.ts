@@ -1,13 +1,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildUsagePeriodKey } from '@shared-types';
-import { accountSnapshotPayload } from './support-cdc';
+import { accountSnapshotPayload, projectTicketUpdated } from './support-cdc';
 
 const readPaths: string[] = [];
 let usageReadTime: Date | undefined;
+const ticketDocs = new Map<string, Record<string, unknown>>();
 
 function docRef(path: string) {
   return {
+    path,
     collection: (name: string) => collectionRef(`${path}/${name}`),
+    set: async (data: Record<string, unknown>) => ticketDocs.set(path, data),
     get: async () => {
       readPaths.push(path);
       if (path.includes('/usagePeriods/') && usageReadTime) {
@@ -26,9 +29,28 @@ function collectionRef(path: string) {
   return { doc: (id: string) => docRef(`${path}/${id}`) };
 }
 
+const ticketTransaction = {
+  get: async (ref: { path: string }) => ({
+    data: () => ticketDocs.get(ref.path),
+  }),
+  set: (
+    ref: { path: string },
+    data: Record<string, unknown>,
+    options?: { merge: boolean },
+  ) => {
+    ticketDocs.set(
+      ref.path,
+      options?.merge ? { ...ticketDocs.get(ref.path), ...data } : data,
+    );
+  },
+};
+
 vi.mock('firebase-admin/firestore', () => ({
   getFirestore: () => ({
     collection: (name: string) => collectionRef(name),
+    runTransaction: async (
+      update: (transaction: typeof ticketTransaction) => Promise<boolean>,
+    ) => update(ticketTransaction),
   }),
 }));
 
@@ -67,5 +89,49 @@ describe('accountSnapshotPayload', () => {
     });
     expect(readPaths).toContain('users/u1/usagePeriods/2026-12');
     expect(readPaths).not.toContain('users/u1/usagePeriods/2027-01');
+  });
+});
+
+describe('projectTicketUpdated', () => {
+  afterEach(() => ticketDocs.clear());
+
+  it('preserves closure and the final reply when an older open snapshot arrives', async () => {
+    const ticket = {
+      ticket_id: 't1',
+      user_id: 'u1',
+      status: 'open',
+      write_id: 'before-close',
+      messages: [
+        { id: 'm1', body: 'Question', created_at: '2026-12-09T01:00:00Z' },
+      ],
+    };
+    const finalReply = {
+      id: 'm2',
+      body: 'Staff reply',
+      author_type: 'staff',
+      created_at: '2026-12-09T01:01:00Z',
+    };
+    await projectTicketUpdated(ticket);
+    await projectTicketUpdated({
+      ...ticket,
+      status: 'closed',
+      closed_at: '2026-12-09T01:02:00Z',
+      closed_by: 'staff',
+      write_id: 'after-close',
+      messages: [...ticket.messages, finalReply],
+    });
+    await projectTicketUpdated(ticket);
+
+    expect(ticketDocs.get('supportTickets/t1')).toMatchObject({
+      status: 'closed',
+      closedAt: '2026-12-09T01:02:00Z',
+      closedBy: 'staff',
+      write_id: 'after-close',
+      lastMessagePreview: 'Staff reply',
+    });
+    expect(ticketDocs.get('supportTickets/t1/messages/m2')).toMatchObject({
+      body: 'Staff reply',
+      authorType: 'staff',
+    });
   });
 });
