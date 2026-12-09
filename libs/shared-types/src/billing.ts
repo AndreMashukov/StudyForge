@@ -28,6 +28,64 @@ export type SubscriptionStatus =
   | 'unpaid'
   | 'paused';
 
+export interface IScheduledSubscriptionChange {
+  kind: 'cancellation' | 'downgrade';
+  effectiveAt: string;
+  destinationPlanName: string;
+}
+
+export interface IUsageSubscriptionSummary {
+  status: SubscriptionStatus;
+  currentPeriodEnd?: string;
+  scheduledChange?: IScheduledSubscriptionChange;
+}
+
+export function isSubscriptionStatus(
+  value: unknown,
+): value is SubscriptionStatus {
+  return (
+    value === 'none' ||
+    value === 'incomplete' ||
+    value === 'trialing' ||
+    value === 'active' ||
+    value === 'past_due' ||
+    value === 'canceled' ||
+    value === 'unpaid' ||
+    value === 'paused'
+  );
+}
+
+export function hasRecoverableSubscription(
+  status: SubscriptionStatus | undefined,
+): boolean {
+  return status !== undefined && status !== 'none' && status !== 'canceled';
+}
+
+export function parseScheduledSubscriptionChange(
+  value: unknown,
+): IScheduledSubscriptionChange | undefined {
+  if (
+    typeof value !== 'object' ||
+    value === null ||
+    !('kind' in value) ||
+    (value.kind !== 'cancellation' && value.kind !== 'downgrade') ||
+    !('effectiveAt' in value) ||
+    typeof value.effectiveAt !== 'string' ||
+    !Number.isFinite(Date.parse(value.effectiveAt)) ||
+    !('destinationPlanName' in value) ||
+    typeof value.destinationPlanName !== 'string' ||
+    !value.destinationPlanName
+  ) {
+    return undefined;
+  }
+
+  return {
+    kind: value.kind,
+    effectiveAt: value.effectiveAt,
+    destinationPlanName: value.destinationPlanName,
+  };
+}
+
 export interface IBillingConfig {
   pricePerCreditCents: number;
   updatedAt?: string;
@@ -48,6 +106,7 @@ export interface IUserBillingState {
   subscriptionUserGroupId?: string;
   subscriptionCurrentPeriodEnd?: string;
   cancelAtPeriodEnd?: boolean;
+  scheduledSubscriptionChange?: IScheduledSubscriptionChange;
   updatedAt?: string;
 }
 
@@ -76,6 +135,20 @@ export interface ICreateBillingCheckoutSessionRequest {
 
 export interface ICreateBillingPortalSessionRequest {
   origin: string;
+  action?: 'manage' | 'change_plan' | 'cancel' | 'undo_change';
+  usageLimitsSetupId?: string;
+  downgradeConfirmation?: IDowngradeConfirmation;
+}
+
+export interface IDowngradeConfirmation {
+  effectiveAt: string;
+  sourceUsageLimitsSetupId: string;
+  monthlyPriceCents: number;
+}
+
+export interface IDowngradeQuote extends IDowngradeConfirmation {
+  usageLimitsSetupId: string;
+  destinationPlanName: string;
 }
 
 export interface ICreateBillingCheckoutSessionResponse {
@@ -83,7 +156,9 @@ export interface ICreateBillingCheckoutSessionResponse {
 }
 
 export interface ICreateBillingPortalSessionResponse {
-  portalUrl: string;
+  portalUrl?: string;
+  downgradeQuote?: IDowngradeQuote;
+  subscriptionUpdated?: true;
 }
 
 export interface IUsageCreditSplit {
@@ -108,7 +183,8 @@ export function calculateRemainingOverageCapCents(params: {
   reservedOverageAmountCents: number;
 }): number {
   const used =
-    Math.max(0, params.overageAmountCents) + Math.max(0, params.reservedOverageAmountCents);
+    Math.max(0, params.overageAmountCents) +
+    Math.max(0, params.reservedOverageAmountCents);
   return Math.max(0, params.monthlyCapCents - used);
 }
 

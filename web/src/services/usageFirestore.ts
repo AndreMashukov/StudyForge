@@ -1,10 +1,15 @@
-import { isGenerationKind } from '@shared-types';
+import {
+  isGenerationKind,
+  isSubscriptionStatus,
+  parseScheduledSubscriptionChange,
+} from '@shared-types';
 import type {
   BillingStatus,
   IUsageDailySlideDeckSummary,
   IUsageFeatureAvailability,
   IUsagePayAsYouGoSummary,
   IUsageStorageSummary,
+  IUsageSubscriptionSummary,
   IUserUsageSummary,
 } from '@shared-types';
 import type { DocumentData } from 'firebase/firestore';
@@ -158,7 +163,28 @@ function parseDailySlideDeckSummary(value: unknown): IUsageDailySlideDeckSummary
   return { dayKey, used, limit, remaining, resetAt };
 }
 
-export function parseUsageSummaryFromFirestore(raw: DocumentData): IUserUsageSummary | null {
+function parseUsageSubscriptionSummary(
+  value: unknown,
+): IUsageSubscriptionSummary | undefined {
+  if (!isRecord(value) || !isSubscriptionStatus(value.status)) {
+    return undefined;
+  }
+
+  const scheduledChange = parseScheduledSubscriptionChange(
+    value.scheduledChange,
+  );
+  return {
+    status: value.status,
+    ...(typeof value.currentPeriodEnd === 'string'
+      ? { currentPeriodEnd: value.currentPeriodEnd }
+      : {}),
+    ...(scheduledChange ? { scheduledChange } : {}),
+  };
+}
+
+export function parseUsageSummaryFromFirestore(
+  raw: DocumentData,
+): IUserUsageSummary | null {
   const periodKey = typeof raw.periodKey === 'string' ? raw.periodKey : '';
   const allowance = typeof raw.allowance === 'number' ? raw.allowance : NaN;
   const reservedCredits = typeof raw.reservedCredits === 'number' ? raw.reservedCredits : NaN;
@@ -185,6 +211,7 @@ export function parseUsageSummaryFromFirestore(raw: DocumentData): IUserUsageSum
   }
 
   const payAsYouGo = parsePayAsYouGoSummary(raw.payAsYouGo);
+  const subscription = parseUsageSubscriptionSummary(raw.subscription);
   const storage = parseStorageSummary(raw.storage);
   const dailySlideDecks = parseDailySlideDeckSummary(raw.dailySlideDecks);
 
@@ -204,6 +231,7 @@ export function parseUsageSummaryFromFirestore(raw: DocumentData): IUserUsageSum
       typeof raw.usageLimitsSetupName === 'string' ? raw.usageLimitsSetupName : undefined,
     featureAvailability,
     ...(payAsYouGo ? { payAsYouGo } : {}),
+    ...(subscription ? { subscription } : {}),
     ...(storage ? { storage } : {}),
     ...(dailySlideDecks ? { dailySlideDecks } : {}),
   };

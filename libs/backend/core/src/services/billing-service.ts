@@ -1,10 +1,17 @@
+import { randomUUID } from 'node:crypto';
 import {
+  buildUsagePeriodKey,
   calculateRemainingOverageCapCents,
   DEFAULT_PAYG_MONTHLY_CAP_CENTS,
   DEFAULT_PRICE_PER_CREDIT_CENTS,
+  isSubscriptionStatus,
+  parseScheduledSubscriptionChange,
   roundInvoiceAmountCents,
   type BillingStatus,
   type IBillingConfig,
+  type ICreateBillingPortalSessionRequest,
+  type ICreateBillingPortalSessionResponse,
+  type IScheduledSubscriptionChange,
   type ISubscriptionPlanSummary,
   type IUpdatePayAsYouGoSettingsRequest,
   type IUsagePayAsYouGoSummary,
@@ -12,7 +19,18 @@ import {
   type SubscriptionStatus,
 } from '@shared-types';
 import { FieldValue, getFirestore } from 'firebase-admin/firestore';
+import { logger } from 'firebase-functions';
 import Stripe from 'stripe';
+import {
+  buildDowngradeScheduleUpdate,
+  DOWNGRADE_OPERATION_KEY,
+  futureSchedulePhase,
+  getManagedPortalConfiguration,
+  isHostedDowngradeVerified,
+  isStudyForgeDowngradeSchedule,
+  scheduledCancellationAt,
+  stripeObjectId,
+} from './stripe-subscription-portal';
 import type { IUsageBillingContext } from './usage-limits-logic';
 
 const USERS_COLLECTION = 'users';
@@ -31,15 +49,9 @@ export function billingStateRef(userId: string) {
 }
 
 function billingConfigRef() {
-  return getFirestore().collection(BILLING_CONFIG_COLLECTION).doc(BILLING_CONFIG_DOC_ID);
-}
-
-function usagePeriodRef(userId: string, periodKey: string) {
   return getFirestore()
-    .collection(USERS_COLLECTION)
-    .doc(userId)
-    .collection('usagePeriods')
-    .doc(periodKey);
+    .collection(BILLING_CONFIG_COLLECTION)
+    .doc(BILLING_CONFIG_DOC_ID);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -53,22 +65,6 @@ function parseBillingStatus(value: unknown): BillingStatus {
     value === 'active' ||
     value === 'past_due' ||
     value === 'disabled'
-  ) {
-    return value;
-  }
-  return 'none';
-}
-
-function parseSubscriptionStatus(value: unknown): SubscriptionStatus {
-  if (
-    value === 'none' ||
-    value === 'incomplete' ||
-    value === 'trialing' ||
-    value === 'active' ||
-    value === 'past_due' ||
-    value === 'canceled' ||
-    value === 'unpaid' ||
-    value === 'paused'
   ) {
     return value;
   }
@@ -92,7 +88,8 @@ function parseStoredPricePerCreditCents(
   data: FirebaseFirestore.DocumentData | undefined,
 ): number | undefined {
   const record = data ?? {};
-  return typeof record.pricePerCreditCents === 'number' && record.pricePerCreditCents > 0
+  return typeof record.pricePerCreditCents === 'number' &&
+    record.pricePerCreditCents > 0
     ? record.pricePerCreditCents
     : undefined;
 }
@@ -103,16 +100,36 @@ export function parseUserBillingState(
 ): IUserBillingState {
   const record = data ?? {};
   const storedPrice = parseStoredPricePerCreditCents(record);
+  const subscriptionStatus = isSubscriptionStatus(record.subscriptionStatus)
+    ? record.subscriptionStatus
+    : 'none';
+  const subscriptionCurrentPeriodEnd = parseOptionalNonEmptyString(
+    record.subscriptionCurrentPeriodEnd,
+  );
+  const legacyCancellation: IScheduledSubscriptionChange | undefined =
+    record.cancelAtPeriodEnd === true &&
+    subscriptionCurrentPeriodEnd &&
+    shouldAssignPaidPlan(subscriptionStatus)
+      ? {
+          kind: 'cancellation',
+          effectiveAt: subscriptionCurrentPeriodEnd,
+          destinationPlanName: 'Free',
+        }
+      : undefined;
 
   return {
     stripeCustomerId:
-      typeof record.stripeCustomerId === 'string' ? record.stripeCustomerId : undefined,
+      typeof record.stripeCustomerId === 'string'
+        ? record.stripeCustomerId
+        : undefined,
     stripeSubscriptionId:
       typeof record.stripeSubscriptionId === 'string'
         ? record.stripeSubscriptionId
         : undefined,
     stripePriceId:
-      typeof record.stripePriceId === 'string' ? record.stripePriceId : undefined,
+      typeof record.stripePriceId === 'string'
+        ? record.stripePriceId
+        : undefined,
     defaultPaymentMethodId:
       typeof record.defaultPaymentMethodId === 'string'
         ? record.defaultPaymentMethodId
@@ -123,9 +140,11 @@ export function parseUserBillingState(
         ? record.monthlyCapCents
         : DEFAULT_PAYG_MONTHLY_CAP_CENTS,
     pricePerCreditCents:
-      storedPrice ?? options?.defaultPricePerCreditCents ?? DEFAULT_PRICE_PER_CREDIT_CENTS,
+      storedPrice ??
+      options?.defaultPricePerCreditCents ??
+      DEFAULT_PRICE_PER_CREDIT_CENTS,
     billingStatus: parseBillingStatus(record.billingStatus),
-    subscriptionStatus: parseSubscriptionStatus(record.subscriptionStatus),
+    subscriptionStatus,
     subscriptionUsageLimitsSetupId:
       typeof record.subscriptionUsageLimitsSetupId === 'string'
         ? record.subscriptionUsageLimitsSetupId
@@ -134,28 +153,25 @@ export function parseUserBillingState(
       typeof record.subscriptionUserGroupId === 'string'
         ? record.subscriptionUserGroupId
         : undefined,
-    subscriptionCurrentPeriodEnd:
-      typeof record.subscriptionCurrentPeriodEnd === 'string'
-        ? record.subscriptionCurrentPeriodEnd
-        : undefined,
+    subscriptionCurrentPeriodEnd,
     cancelAtPeriodEnd: record.cancelAtPeriodEnd === true,
-    updatedAt: typeof record.updatedAt === 'string' ? record.updatedAt : undefined,
+    scheduledSubscriptionChange:
+      parseScheduledSubscriptionChange(record.scheduledSubscriptionChange) ??
+      legacyCancellation,
+    updatedAt:
+      typeof record.updatedAt === 'string' ? record.updatedAt : undefined,
   };
 }
 
 interface IBillingStateWrite {
   stripeCustomerId?: string;
   stripeSubscriptionId?: string;
-  stripePriceId?: string;
   defaultPaymentMethodId?: string;
   payAsYouGoEnabled?: boolean;
   monthlyCapCents?: number;
   pricePerCreditCents?: number;
   billingStatus?: BillingStatus;
   subscriptionStatus?: SubscriptionStatus;
-  subscriptionUsageLimitsSetupId?: string;
-  subscriptionUserGroupId?: string;
-  subscriptionCurrentPeriodEnd?: string;
   cancelAtPeriodEnd?: boolean;
 }
 
@@ -165,52 +181,13 @@ function isActiveStripeCustomer(
   return !customer.deleted;
 }
 
-function buildBillingStateWrite(fields: IBillingStateWrite): FirebaseFirestore.DocumentData {
-  const write: FirebaseFirestore.DocumentData = {
-    updatedAt: new Date().toISOString(),
-  };
-
-  if (fields.stripeCustomerId !== undefined) {
-    write.stripeCustomerId = fields.stripeCustomerId;
-  }
-  if (fields.stripeSubscriptionId !== undefined) {
-    write.stripeSubscriptionId = fields.stripeSubscriptionId;
-  }
-  if (fields.stripePriceId !== undefined) {
-    write.stripePriceId = fields.stripePriceId;
-  }
-  if (fields.defaultPaymentMethodId !== undefined) {
-    write.defaultPaymentMethodId = fields.defaultPaymentMethodId;
-  }
-  if (fields.payAsYouGoEnabled !== undefined) {
-    write.payAsYouGoEnabled = fields.payAsYouGoEnabled;
-  }
-  if (fields.monthlyCapCents !== undefined) {
-    write.monthlyCapCents = fields.monthlyCapCents;
-  }
-  if (fields.pricePerCreditCents !== undefined) {
-    write.pricePerCreditCents = fields.pricePerCreditCents;
-  }
-  if (fields.billingStatus !== undefined) {
-    write.billingStatus = fields.billingStatus;
-  }
-  if (fields.subscriptionStatus !== undefined) {
-    write.subscriptionStatus = fields.subscriptionStatus;
-  }
-  if (fields.subscriptionUsageLimitsSetupId !== undefined) {
-    write.subscriptionUsageLimitsSetupId = fields.subscriptionUsageLimitsSetupId;
-  }
-  if (fields.subscriptionUserGroupId !== undefined) {
-    write.subscriptionUserGroupId = fields.subscriptionUserGroupId;
-  }
-  if (fields.subscriptionCurrentPeriodEnd !== undefined) {
-    write.subscriptionCurrentPeriodEnd = fields.subscriptionCurrentPeriodEnd;
-  }
-  if (fields.cancelAtPeriodEnd !== undefined) {
-    write.cancelAtPeriodEnd = fields.cancelAtPeriodEnd;
-  }
-
-  return write;
+function buildBillingStateWrite(
+  fields: IBillingStateWrite,
+): FirebaseFirestore.DocumentData {
+  const write = Object.fromEntries(
+    Object.entries(fields).filter(([, value]) => value !== undefined),
+  );
+  return { ...write, updatedAt: new Date().toISOString() };
 }
 
 export async function getBillingConfig(): Promise<IBillingConfig> {
@@ -382,18 +359,9 @@ async function getDefaultRegistrationGroupId(): Promise<string> {
   return group.id;
 }
 
-async function assignUserGroup(userId: string, userGroupId: string): Promise<void> {
-  await getFirestore().collection(USERS_COLLECTION).doc(userId).set(
-    {
-      userGroupId,
-      updatedAt: new Date().toISOString(),
-      updatedBy: 'stripe-billing',
-    },
-    { merge: true },
-  );
-}
-
-export async function getUserBillingState(userId: string): Promise<IUserBillingState> {
+export async function getUserBillingState(
+  userId: string,
+): Promise<IUserBillingState> {
   const config = await getBillingConfig();
   const snapshot = await billingStateRef(userId).get();
   return parseUserBillingState(snapshot.data(), {
@@ -406,14 +374,23 @@ export function buildUsageBillingContext(
   periodData: FirebaseFirestore.DocumentData,
 ): IUsageBillingContext {
   const overageAmountCents =
-    typeof periodData.overageAmountCents === 'number' ? periodData.overageAmountCents : 0;
+    typeof periodData.overageAmountCents === 'number'
+      ? periodData.overageAmountCents
+      : 0;
   const reservedOverageAmountCents =
     typeof periodData.reservedOverageAmountCents === 'number'
       ? periodData.reservedOverageAmountCents
       : 0;
+  const cancellation = billing.scheduledSubscriptionChange;
+  const cancellationTookEffect =
+    cancellation?.kind === 'cancellation' &&
+    Date.parse(cancellation.effectiveAt) <= Date.now();
 
   return {
-    payAsYouGoEnabled: billing.payAsYouGoEnabled && billing.billingStatus === 'active',
+    payAsYouGoEnabled:
+      billing.payAsYouGoEnabled &&
+      billing.billingStatus === 'active' &&
+      !cancellationTookEffect,
     hasPaymentMethod: Boolean(billing.defaultPaymentMethodId),
     monthlyCapCents: billing.monthlyCapCents,
     pricePerCreditCents: billing.pricePerCreditCents,
@@ -474,6 +451,200 @@ function getStripeClient(secretKey: string): Stripe {
   return new Stripe(secretKey);
 }
 
+function canRecoverStripeSubscription(
+  subscription: Stripe.Subscription,
+): boolean {
+  return (
+    subscription.status !== 'canceled' &&
+    subscription.status !== 'incomplete_expired'
+  );
+}
+
+async function getRecoverableStripeSubscriptions(
+  stripe: Stripe,
+  customer: string,
+): Promise<Stripe.Subscription[]> {
+  const subscriptions: Stripe.Subscription[] = [];
+  for await (const subscription of stripe.subscriptions.list({
+    customer,
+    status: 'all',
+    limit: 100,
+  })) {
+    if (canRecoverStripeSubscription(subscription))
+      subscriptions.push(subscription);
+  }
+  return subscriptions;
+}
+
+interface ICheckoutAttempt {
+  id: string;
+  stripePriceId: string;
+  usageLimitsSetupId: string;
+  successUrl: string;
+  cancelUrl: string;
+  sessionId?: string;
+}
+
+function parseCheckoutAttempt(
+  data: FirebaseFirestore.DocumentData | undefined,
+): ICheckoutAttempt | undefined {
+  if (
+    !data ||
+    typeof data.id !== 'string' ||
+    typeof data.stripePriceId !== 'string' ||
+    typeof data.usageLimitsSetupId !== 'string' ||
+    typeof data.successUrl !== 'string' ||
+    typeof data.cancelUrl !== 'string'
+  ) {
+    return undefined;
+  }
+  return {
+    id: data.id,
+    stripePriceId: data.stripePriceId,
+    usageLimitsSetupId: data.usageLimitsSetupId,
+    successUrl: data.successUrl,
+    cancelUrl: data.cancelUrl,
+    sessionId: typeof data.sessionId === 'string' ? data.sessionId : undefined,
+  };
+}
+
+async function openCheckoutSession(params: {
+  stripe: Stripe;
+  userId: string;
+  customerId: string;
+  request: Omit<ICheckoutAttempt, 'id' | 'sessionId'>;
+}): Promise<string> {
+  const { stripe, userId, customerId, request } = params;
+  const db = getFirestore();
+  const ref = billingStateRef(userId).parent.doc('checkout');
+
+  for (let attemptNumber = 0; attemptNumber < 4; attemptNumber += 1) {
+    if (
+      (await getRecoverableStripeSubscriptions(stripe, customerId)).length > 0
+    ) {
+      throw new BillingError(
+        'You already have a subscription. Manage it from the Usage page.',
+        'BILLING_NOT_READY',
+      );
+    }
+
+    const attempt = await db.runTransaction(async (transaction) => {
+      const saved = parseCheckoutAttempt((await transaction.get(ref)).data());
+      if (saved) return saved;
+      const created: ICheckoutAttempt = { ...request, id: randomUUID() };
+      transaction.set(ref, created);
+      return created;
+    });
+
+    let sessionId = attempt.sessionId;
+    if (!sessionId) {
+      for await (const open of stripe.checkout.sessions.list({
+        customer: customerId,
+        status: 'open',
+        limit: 100,
+      })) {
+        if (
+          open.mode === 'subscription' &&
+          open.metadata?.userId === userId &&
+          !open.metadata.studyforgeCheckoutAttempt
+        ) {
+          await stripe.checkout.sessions.expire(open.id);
+        }
+      }
+      try {
+        const created = await stripe.checkout.sessions.create(
+          {
+            mode: 'subscription',
+            customer: customerId,
+            success_url: attempt.successUrl,
+            cancel_url: attempt.cancelUrl,
+            line_items: [{ price: attempt.stripePriceId, quantity: 1 }],
+            allow_promotion_codes: true,
+            metadata: {
+              userId,
+              usageLimitsSetupId: attempt.usageLimitsSetupId,
+              studyforgeCheckoutAttempt: attempt.id,
+            },
+            subscription_data: {
+              metadata: {
+                userId,
+                usageLimitsSetupId: attempt.usageLimitsSetupId,
+                stripePriceId: attempt.stripePriceId,
+              },
+            },
+          },
+          { idempotencyKey: `studyforge-checkout:${attempt.id}` },
+        );
+        sessionId = created.id;
+      } catch (error) {
+        // A concurrent request may still create the session using this reservation.
+        if (
+          error instanceof Stripe.errors.StripeInvalidRequestError &&
+          error.statusCode !== 409 &&
+          error.code !== 'idempotency_key_in_use' &&
+          error.headers?.['stripe-should-retry'] !== 'true'
+        ) {
+          await db.runTransaction(async (transaction) => {
+            const current = await transaction.get(ref);
+            if (current.get('id') === attempt.id && !current.get('sessionId')) {
+              transaction.delete(ref);
+            }
+          });
+        }
+        throw error;
+      }
+    }
+    const session = await stripe.checkout.sessions.retrieve(sessionId);
+
+    if (
+      session.status === 'open' &&
+      attempt.stripePriceId === request.stripePriceId &&
+      session.url
+    ) {
+      const saved = await db.runTransaction(async (transaction) => {
+        if ((await transaction.get(ref)).get('id') !== attempt.id) return false;
+        transaction.update(ref, { sessionId: session.id });
+        return true;
+      });
+      if (saved) return session.url;
+      continue;
+    }
+
+    if (session.status === 'open') {
+      // When expiration loses to a completed payment, leave the reservation in place.
+      await stripe.checkout.sessions.expire(session.id);
+    } else if (session.status === 'complete') {
+      const subscriptionId = stripeObjectId(session.subscription);
+      if (
+        !subscriptionId ||
+        canRecoverStripeSubscription(
+          await stripe.subscriptions.retrieve(subscriptionId),
+        )
+      ) {
+        throw new BillingError(
+          'This Checkout has completed. Check your subscription on the Usage page.',
+          'BILLING_NOT_READY',
+        );
+      }
+    } else if (session.status !== 'expired') {
+      throw new BillingError(
+        'Checkout is still being processed. Try again in a moment.',
+        'BILLING_NOT_READY',
+      );
+    }
+
+    await db.runTransaction(async (transaction) => {
+      if ((await transaction.get(ref)).get('id') === attempt.id)
+        transaction.delete(ref);
+    });
+  }
+
+  throw new BillingError(
+    'Checkout is already changing. Try again in a moment.',
+    'BILLING_NOT_READY',
+  );
+}
+
 export async function createBillingCheckoutSession(params: {
   userId: string;
   email?: string;
@@ -487,7 +658,10 @@ export async function createBillingCheckoutSession(params: {
   const plan = await getSubscriptionPlanBySetupId(params.usageLimitsSetupId);
   const stripePriceId = plan.stripePriceId;
   if (!stripePriceId) {
-    throw new BillingError('Selected paid plan is not available.', 'BILLING_NOT_READY');
+    throw new BillingError(
+      'Selected paid plan is not available.',
+      'BILLING_NOT_READY',
+    );
   }
 
   let customerId = billing.stripeCustomerId;
@@ -499,114 +673,451 @@ export async function createBillingCheckoutSession(params: {
       },
       { idempotencyKey: `billing-customer:${params.userId}` },
     );
-    customerId = customer.id;
-    await billingStateRef(params.userId).set(
-      buildBillingStateWrite({
-        stripeCustomerId: customerId,
-        billingStatus: 'payment_method_required',
-        payAsYouGoEnabled: false,
-        monthlyCapCents: billing.monthlyCapCents,
-        pricePerCreditCents: billing.pricePerCreditCents,
+    const ref = billingStateRef(params.userId);
+    customerId = await getFirestore().runTransaction(async (transaction) => {
+      const existing = parseOptionalNonEmptyString(
+        (await transaction.get(ref)).get('stripeCustomerId'),
+      );
+      if (existing) return existing;
+      transaction.set(
+        ref,
+        buildBillingStateWrite({
+          stripeCustomerId: customer.id,
+          billingStatus: 'payment_method_required',
+          payAsYouGoEnabled: false,
+          monthlyCapCents: billing.monthlyCapCents,
+          pricePerCreditCents: billing.pricePerCreditCents,
           subscriptionStatus: 'none',
-      }),
-      { merge: true },
+        }),
+        { merge: true },
+      );
+      return customer.id;
+    });
+  }
+
+  return openCheckoutSession({
+    stripe,
+    userId: params.userId,
+    customerId,
+    request: {
+      usageLimitsSetupId: plan.usageLimitsSetupId,
+      stripePriceId,
+      successUrl: params.successUrl,
+      cancelUrl: params.cancelUrl,
+    },
+  });
+}
+
+async function getStripeSubscriptionSchedule(
+  stripe: Stripe,
+  subscription: Stripe.Subscription,
+): Promise<Stripe.SubscriptionSchedule | undefined> {
+  const id = stripeObjectId(subscription.schedule);
+  return id ? stripe.subscriptionSchedules.retrieve(id) : undefined;
+}
+
+async function scheduleBillingDowngrade(params: {
+  stripe: Stripe;
+  userId: string;
+  subscription: Stripe.Subscription;
+  schedule?: Stripe.SubscriptionSchedule;
+  sourcePriceId: string;
+  targetPriceId: string;
+  effectiveAt: number;
+}): Promise<void> {
+  const {
+    stripe,
+    userId,
+    subscription,
+    schedule,
+    sourcePriceId,
+    targetPriceId,
+    effectiveAt,
+  } = params;
+  const db = getFirestore();
+  const ref = billingStateRef(userId).parent.doc('downgrade');
+  const nextPhase = futureSchedulePhase(schedule);
+
+  if (
+    schedule?.metadata?.[DOWNGRADE_OPERATION_KEY] &&
+    nextPhase?.start_date === effectiveAt &&
+    stripeObjectId(nextPhase.items[0]?.price) === targetPriceId
+  )
+    return;
+
+  const operation = await db.runTransaction(async (transaction) => {
+    const saved = (await transaction.get(ref)).data();
+    const samePeriod =
+      saved?.subscriptionId === subscription.id &&
+      saved?.effectiveAt === effectiveAt;
+    const matches =
+      samePeriod &&
+      saved?.targetPriceId === targetPriceId &&
+      typeof saved?.id === 'string';
+    const savedScheduleId =
+      typeof saved?.scheduleId === 'string' ? saved.scheduleId : undefined;
+    if (
+      schedule &&
+      (nextPhase ||
+        !matches ||
+        (savedScheduleId && savedScheduleId !== schedule.id))
+    ) {
+      throw new BillingError(
+        'A subscription change is already scheduled. Undo it before making another change.',
+        'BILLING_NOT_READY',
+      );
+    }
+    if (
+      matches &&
+      typeof saved?.id === 'string' &&
+      (schedule || !savedScheduleId)
+    ) {
+      return { id: saved.id, scheduleId: savedScheduleId };
+    }
+    if (samePeriod && !savedScheduleId) {
+      throw new BillingError(
+        'Another downgrade is being processed. Reopen the original plan change to retry it.',
+        'BILLING_NOT_READY',
+      );
+    }
+    const id = randomUUID();
+    transaction.set(ref, {
+      id,
+      subscriptionId: subscription.id,
+      targetPriceId,
+      effectiveAt,
+    });
+    return { id, scheduleId: undefined };
+  });
+
+  const initial =
+    schedule && schedule.id === operation.scheduleId
+      ? schedule
+      : await stripe.subscriptionSchedules.create(
+          { from_subscription: subscription.id },
+          {
+            idempotencyKey: `studyforge-downgrade:${operation.id}`,
+          },
+        );
+  if (schedule && schedule.id !== initial.id) {
+    throw new BillingError(
+      'The subscription schedule changed. Refresh the Usage page and try again.',
+      'BILLING_NOT_READY',
     );
   }
 
-  const session = await stripe.checkout.sessions.create({
-    mode: 'subscription',
-    customer: customerId,
-    success_url: params.successUrl,
-    cancel_url: params.cancelUrl,
-    line_items: [
-      {
-        price: stripePriceId,
-        quantity: 1,
-      },
-    ],
-    allow_promotion_codes: true,
-    metadata: {
-      userId: params.userId,
-      usageLimitsSetupId: plan.usageLimitsSetupId,
-    },
-    subscription_data: {
-      metadata: {
-        userId: params.userId,
-        usageLimitsSetupId: plan.usageLimitsSetupId,
-        stripePriceId,
-      },
-    },
+  await db.runTransaction(async (transaction) => {
+    if ((await transaction.get(ref)).get('id') !== operation.id) {
+      throw new BillingError(
+        'Another plan change is being processed. Try again in a moment.',
+        'BILLING_NOT_READY',
+      );
+    }
+    transaction.update(ref, { scheduleId: initial.id });
   });
 
-  if (!session.url) {
-    throw new BillingError('Failed to create Stripe checkout session.', 'STRIPE_NOT_CONFIGURED');
-  }
+  const liveSchedule = await stripe.subscriptionSchedules.retrieve(initial.id);
+  const liveNext = futureSchedulePhase(liveSchedule);
+  if (
+    liveSchedule.metadata?.[DOWNGRADE_OPERATION_KEY] === operation.id &&
+    liveNext &&
+    stripeObjectId(liveNext.items[0]?.price) === targetPriceId
+  )
+    return;
 
-  return session.url;
+  const update = buildDowngradeScheduleUpdate(
+    liveSchedule,
+    sourcePriceId,
+    targetPriceId,
+    effectiveAt,
+    operation.id,
+  );
+  if (!update) {
+    throw new BillingError(
+      'The paid period changed. Refresh the Usage page and try again.',
+      'BILLING_NOT_READY',
+    );
+  }
+  await stripe.subscriptionSchedules.update(liveSchedule.id, update, {
+    idempotencyKey: `studyforge-downgrade:${operation.id}:phases`,
+  });
 }
 
 export async function createBillingPortalSession(params: {
   userId: string;
   returnUrl: string;
   stripeSecretKey: string;
-}): Promise<string> {
+  action?: ICreateBillingPortalSessionRequest['action'];
+  usageLimitsSetupId?: string;
+  downgradeConfirmation?: ICreateBillingPortalSessionRequest['downgradeConfirmation'];
+}): Promise<ICreateBillingPortalSessionResponse> {
   const stripe = getStripeClient(params.stripeSecretKey);
   const billing = await getUserBillingState(params.userId);
+  const customerId = billing.stripeCustomerId;
 
-  if (!billing.stripeCustomerId) {
+  if (!customerId) {
     throw new BillingError('Billing is not set up yet.', 'BILLING_NOT_READY');
   }
 
-  const session = await stripe.billingPortal.sessions.create({
-    customer: billing.stripeCustomerId,
-    return_url: params.returnUrl,
-  });
+  const openPortal = async (
+    flow?: Stripe.BillingPortal.SessionCreateParams.FlowData,
+    configuration?: string,
+  ) => {
+    const session = await stripe.billingPortal.sessions.create({
+      customer: customerId,
+      configuration:
+        configuration ?? (await getManagedPortalConfiguration(stripe)),
+      return_url: params.returnUrl,
+      flow_data: flow,
+    });
+    return { portalUrl: session.url };
+  };
 
-  return session.url;
+  if (!params.action || params.action === 'manage') return openPortal();
+
+  const subscriptions = await getRecoverableStripeSubscriptions(
+    stripe,
+    customerId,
+  );
+  const subscription = subscriptions[0];
+  if (
+    !subscription ||
+    subscriptions.length !== 1 ||
+    (subscription.metadata.userId &&
+      subscription.metadata.userId !== params.userId)
+  ) {
+    throw new BillingError(
+      'Open Manage billing to review your subscriptions before changing your plan.',
+      'BILLING_NOT_READY',
+    );
+  }
+
+  let schedule = await getStripeSubscriptionSchedule(stripe, subscription);
+  const cancellationAt = scheduledCancellationAt(subscription);
+  const upcomingPhase = futureSchedulePhase(schedule);
+  const returnToUsage: Stripe.BillingPortal.SessionCreateParams.FlowData.AfterCompletion =
+    {
+      type: 'redirect',
+      redirect: { return_url: params.returnUrl },
+    };
+
+  if (params.action === 'undo_change') {
+    if (cancellationAt && !schedule && cancellationAt > Date.now() / 1000) {
+      const update: Stripe.SubscriptionUpdateParams =
+        subscription.cancel_at_period_end
+          ? { cancel_at_period_end: false }
+          : { cancel_at: '' };
+      await stripe.subscriptions.update(subscription.id, update);
+    } else if (
+      isStudyForgeDowngradeSchedule(schedule) &&
+      upcomingPhase &&
+      upcomingPhase.start_date > Date.now() / 1000
+    ) {
+      await stripe.subscriptionSchedules.release(schedule.id);
+    } else {
+      await syncUserSubscription(stripe, subscription.id, params.userId);
+      throw new BillingError(
+        'This change is no longer scheduled. Refresh the Usage page.',
+        'BILLING_NOT_READY',
+      );
+    }
+
+    await syncUserSubscription(stripe, subscription.id, params.userId);
+    return { subscriptionUpdated: true };
+  }
+
+  if (
+    isStudyForgeDowngradeSchedule(schedule) &&
+    !upcomingPhase &&
+    schedule.phases.length > 1 &&
+    schedule.current_phase?.start_date === schedule.phases.at(-1)?.start_date
+  ) {
+    await stripe.subscriptionSchedules.release(schedule.id);
+    schedule = undefined;
+  }
+
+  const isConfirmingDowngrade =
+    params.action === 'change_plan' && !!params.downgradeConfirmation;
+  if (cancellationAt || (upcomingPhase && !isConfirmingDowngrade)) {
+    throw new BillingError(
+      'Undo the scheduled change before making another change.',
+      'BILLING_NOT_READY',
+    );
+  }
+
+  if (params.action === 'cancel') {
+    return openPortal({
+      type: 'subscription_cancel',
+      subscription_cancel: { subscription: subscription.id },
+      after_completion: returnToUsage,
+    });
+  }
+
+  if (
+    !params.usageLimitsSetupId ||
+    subscription.status !== 'active' ||
+    subscription.items.data.length !== 1 ||
+    subscription.pending_update ||
+    subscription.collection_method !== 'charge_automatically'
+  ) {
+    throw new BillingError(
+      'Resolve any billing issues before switching plans.',
+      'BILLING_NOT_READY',
+    );
+  }
+
+  const item = subscription.items.data[0];
+  const [target, source] = await Promise.all([
+    getSubscriptionPlanBySetupId(params.usageLimitsSetupId),
+    getSubscriptionPlanByStripePriceId(item.price.id),
+  ]);
+  if (!target.stripePriceId || target.stripePriceId === item.price.id) {
+    throw new BillingError(
+      'Choose a different paid plan.',
+      'BILLING_NOT_READY',
+    );
+  }
+
+  const price = await stripe.prices.retrieve(target.stripePriceId);
+  if (
+    !price.active ||
+    price.currency !== item.price.currency ||
+    price.unit_amount == null ||
+    item.price.unit_amount == null ||
+    price.recurring?.interval !== 'month' ||
+    price.recurring.interval_count !== 1 ||
+    item.price.recurring?.interval !== 'month' ||
+    item.price.recurring.interval_count !== 1 ||
+    price.recurring.usage_type !== 'licensed' ||
+    item.price.recurring.usage_type !== 'licensed' ||
+    item.quantity !== 1 ||
+    price.unit_amount !== target.monthlyPriceCents ||
+    price.unit_amount === item.price.unit_amount
+  ) {
+    throw new BillingError(
+      'This plan switch is unavailable. Open Manage billing for your current subscription.',
+      'BILLING_NOT_READY',
+    );
+  }
+
+  const downgrade = price.unit_amount < item.price.unit_amount;
+  if (downgrade && !isHostedDowngradeVerified(item.price.id, price.id)) {
+    const quote = {
+      effectiveAt: new Date(item.current_period_end * 1000).toISOString(),
+      sourceUsageLimitsSetupId: source.usageLimitsSetupId,
+      usageLimitsSetupId: target.usageLimitsSetupId,
+      destinationPlanName: target.name,
+      monthlyPriceCents: target.monthlyPriceCents,
+    };
+    if (!params.downgradeConfirmation) return { downgradeQuote: quote };
+    if (
+      params.downgradeConfirmation.effectiveAt !== quote.effectiveAt ||
+      params.downgradeConfirmation.sourceUsageLimitsSetupId !==
+        quote.sourceUsageLimitsSetupId ||
+      params.downgradeConfirmation.monthlyPriceCents !==
+        quote.monthlyPriceCents ||
+      item.current_period_end <= Date.now() / 1000
+    ) {
+      throw new BillingError(
+        'The plan price or renewal details changed. Open the plan again to review the new details.',
+        'BILLING_NOT_READY',
+      );
+    }
+    await scheduleBillingDowngrade({
+      stripe,
+      userId: params.userId,
+      subscription,
+      schedule,
+      sourcePriceId: item.price.id,
+      targetPriceId: price.id,
+      effectiveAt: item.current_period_end,
+    });
+    await syncUserSubscription(stripe, subscription.id, params.userId);
+    return { subscriptionUpdated: true };
+  }
+
+  if (schedule) {
+    throw new BillingError(
+      'Open Manage billing to review the existing subscription schedule.',
+      'BILLING_NOT_READY',
+    );
+  }
+
+  const configuration = await getManagedPortalConfiguration(stripe, {
+    kind: downgrade ? 'downgrade' : 'upgrade',
+    price,
+  });
+  return openPortal(
+    {
+      type: 'subscription_update_confirm',
+      subscription_update_confirm: {
+        subscription: subscription.id,
+        items: [{ id: item.id, price: price.id, quantity: 1 }],
+      },
+      after_completion: returnToUsage,
+    },
+    configuration,
+  );
 }
 
 export async function updatePayAsYouGoSettings(
   userId: string,
   request: IUpdatePayAsYouGoSettingsRequest,
 ): Promise<IUserBillingState> {
-  if (!Number.isFinite(request.monthlyCapCents) || request.monthlyCapCents <= 0) {
-    throw new BillingError('Monthly cap must be greater than zero.', 'INVALID_CAP');
+  if (
+    !Number.isFinite(request.monthlyCapCents) ||
+    request.monthlyCapCents <= 0
+  ) {
+    throw new BillingError(
+      'Monthly cap must be greater than zero.',
+      'INVALID_CAP',
+    );
   }
 
-  const billing = await getUserBillingState(userId);
-
-  if (request.enabled) {
-    if (!billing.defaultPaymentMethodId) {
-      throw new BillingError('Add a payment method before enabling pay-as-you-go.', 'PAYMENT_METHOD_REQUIRED');
+  const config = await getBillingConfig();
+  const ref = billingStateRef(userId);
+  const updated = await getFirestore().runTransaction(async (transaction) => {
+    const billing = parseUserBillingState((await transaction.get(ref)).data(), {
+      defaultPricePerCreditCents: config.pricePerCreditCents,
+    });
+    if (request.enabled) {
+      if (!billing.defaultPaymentMethodId) {
+        throw new BillingError(
+          'Add a payment method before enabling pay-as-you-go.',
+          'PAYMENT_METHOD_REQUIRED',
+        );
+      }
+      const cancellation = billing.scheduledSubscriptionChange;
+      if (
+        billing.billingStatus !== 'active' ||
+        (cancellation?.kind === 'cancellation' &&
+          Date.parse(cancellation.effectiveAt) <= Date.now())
+      ) {
+        throw new BillingError(
+          'Billing is not active yet.',
+          'BILLING_NOT_READY',
+        );
+      }
     }
-    if (billing.billingStatus !== 'active') {
-      throw new BillingError('Billing is not active yet.', 'BILLING_NOT_READY');
-    }
-  }
 
-  const write = buildBillingStateWrite({
-    payAsYouGoEnabled: request.enabled,
-    monthlyCapCents: Math.floor(request.monthlyCapCents),
-    pricePerCreditCents: billing.pricePerCreditCents,
-    billingStatus: billing.billingStatus,
-    ...(billing.stripeCustomerId ? { stripeCustomerId: billing.stripeCustomerId } : {}),
-    ...(billing.defaultPaymentMethodId
-      ? { defaultPaymentMethodId: billing.defaultPaymentMethodId }
-      : {}),
+    const settings = {
+      payAsYouGoEnabled: request.enabled,
+      monthlyCapCents: Math.floor(request.monthlyCapCents),
+    };
+    const write = buildBillingStateWrite(settings);
+    transaction.set(ref, write, { merge: true });
+    return {
+      ...billing,
+      ...settings,
+      updatedAt:
+        typeof write.updatedAt === 'string' ? write.updatedAt : undefined,
+    };
   });
-
-  await billingStateRef(userId).set(write, { merge: true });
   await syncUsageSummaryAfterBillingChange(userId);
-
-  return {
-    ...billing,
-    payAsYouGoEnabled: request.enabled,
-    monthlyCapCents: Math.floor(request.monthlyCapCents),
-    updatedAt: typeof write.updatedAt === 'string' ? write.updatedAt : new Date().toISOString(),
-  };
+  return updated;
 }
 
-function paymentMethodIdFromUnknown(value: unknown): string | undefined {
+function stripeIdFromUnknown(value: unknown): string | undefined {
   if (typeof value === 'string' && value.length > 0) {
     return value;
   }
@@ -625,7 +1136,7 @@ async function resolveDefaultPaymentMethodId(
     return undefined;
   }
 
-  const fromInvoiceSettings = paymentMethodIdFromUnknown(
+  const fromInvoiceSettings = stripeIdFromUnknown(
     customer.invoice_settings?.default_payment_method,
   );
   if (fromInvoiceSettings) {
@@ -652,150 +1163,308 @@ async function ensureCustomerDefaultPaymentMethod(
   });
 }
 
-const STRIPE_SUBSCRIPTION_STATUS_SET = new Set<string>([
-  'incomplete',
-  'trialing',
-  'active',
-  'past_due',
-  'canceled',
-  'unpaid',
-  'paused',
-]);
-
-function isMappedSubscriptionStatus(status: string): status is SubscriptionStatus {
-  return STRIPE_SUBSCRIPTION_STATUS_SET.has(status);
-}
-
 function mapStripeSubscriptionStatus(
   status: Stripe.Subscription.Status,
 ): SubscriptionStatus {
-  if (isMappedSubscriptionStatus(status)) {
-    return status;
-  }
-  return 'none';
+  if (status === 'incomplete_expired') return 'canceled';
+  return isSubscriptionStatus(status) ? status : 'none';
 }
 
 function shouldAssignPaidPlan(status: SubscriptionStatus): boolean {
   return status === 'active' || status === 'trialing' || status === 'past_due';
 }
 
-function shouldFallbackToFreePlan(status: SubscriptionStatus): boolean {
-  return status === 'canceled' || status === 'unpaid' || status === 'none';
+function isSameBillingSnapshot(
+  a: FirebaseFirestore.DocumentSnapshot,
+  b: FirebaseFirestore.DocumentSnapshot,
+): boolean {
+  return a.updateTime
+    ? Boolean(b.updateTime && a.updateTime.isEqual(b.updateTime))
+    : !b.updateTime;
 }
 
-function readCurrentPeriodEndSeconds(value: unknown): number | undefined {
-  if (typeof value !== 'object' || value === null) {
-    return undefined;
-  }
-
-  const periodEnd = Reflect.get(value, 'current_period_end');
-  return typeof periodEnd === 'number' && periodEnd > 0 ? periodEnd : undefined;
-}
-
-function subscriptionCurrentPeriodEnd(
+async function readScheduledSubscriptionChange(
+  stripe: Stripe,
   subscription: Stripe.Subscription,
-): string | undefined {
-  const seconds = subscription.items.data
-    .map((item) => readCurrentPeriodEndSeconds(item))
-    .find((value): value is number => typeof value === 'number');
+): Promise<IScheduledSubscriptionChange | undefined> {
+  const cancellationAt = scheduledCancellationAt(subscription);
+  if (cancellationAt) {
+    return {
+      kind: 'cancellation',
+      effectiveAt: new Date(cancellationAt * 1000).toISOString(),
+      destinationPlanName: 'Free',
+    };
+  }
 
-  if (seconds === undefined) {
+  const schedule = await getStripeSubscriptionSchedule(stripe, subscription);
+  const futurePhase = futureSchedulePhase(schedule);
+  const currentPrice = subscription.items.data[0]?.price;
+  const futurePriceId = stripeObjectId(futurePhase?.items[0]?.price);
+  if (
+    !futurePhase ||
+    !futurePriceId ||
+    !currentPrice ||
+    futurePriceId === currentPrice.id ||
+    !isStudyForgeDowngradeSchedule(schedule)
+  ) {
     return undefined;
   }
 
-  return new Date(seconds * 1000).toISOString();
+  const plan = await getSubscriptionPlanByStripePriceId(futurePriceId);
+  return {
+    kind: 'downgrade',
+    effectiveAt: new Date(futurePhase.start_date * 1000).toISOString(),
+    destinationPlanName: plan.name,
+  };
 }
 
-function subscriptionCustomerId(subscription: Stripe.Subscription): string | undefined {
-  if (typeof subscription.customer === 'string') {
-    return subscription.customer;
-  }
-  return subscription.customer.id;
-}
+async function resolveSubscriptionForSync(
+  stripe: Stripe,
+  eventSubscription: Stripe.Subscription,
+  billing: IUserBillingState,
+  userId: string,
+): Promise<Stripe.Subscription | undefined> {
+  const eventCustomerId = stripeObjectId(eventSubscription.customer);
+  if (
+    !eventCustomerId ||
+    (billing.stripeCustomerId && billing.stripeCustomerId !== eventCustomerId)
+  )
+    return undefined;
 
-function subscriptionPriceId(subscription: Stripe.Subscription): string | undefined {
-  return subscription.items.data[0]?.price.id;
-}
-
-async function syncUserSubscription(params: {
-  subscription: Stripe.Subscription;
-  defaultPaymentMethodId?: string;
-}): Promise<void> {
-  const userId = params.subscription.metadata.userId;
-  const customerId = subscriptionCustomerId(params.subscription);
-  if (!userId || !customerId) {
-    return;
-  }
-
-  const subscriptionStatus = mapStripeSubscriptionStatus(params.subscription.status);
-  const currentPeriodEnd = subscriptionCurrentPeriodEnd(params.subscription);
-  const billing = await getUserBillingState(userId);
-
-  if (shouldFallbackToFreePlan(subscriptionStatus)) {
-    const freeGroupId = await getDefaultRegistrationGroupId();
-    await assignUserGroup(userId, freeGroupId);
-    await billingStateRef(userId).set(
-      buildBillingStateWrite({
-        stripeCustomerId: customerId,
-        stripeSubscriptionId: params.subscription.id,
-        billingStatus: subscriptionStatus === 'unpaid' ? 'past_due' : 'none',
-        subscriptionStatus,
-        subscriptionCurrentPeriodEnd: currentPeriodEnd,
-        cancelAtPeriodEnd: false,
-        payAsYouGoEnabled: false,
-        monthlyCapCents: billing.monthlyCapCents,
-        pricePerCreditCents: billing.pricePerCreditCents,
-      }),
-      { merge: true },
-    );
-    await syncUsageSummaryAfterBillingChange(userId);
-    return;
+  const currentId = billing.stripeSubscriptionId;
+  if (currentId && currentId !== eventSubscription.id) {
+    const current = await stripe.subscriptions.retrieve(currentId);
+    if (
+      canRecoverStripeSubscription(current) ||
+      !canRecoverStripeSubscription(eventSubscription)
+    )
+      return undefined;
   }
 
-  const stripePriceId = subscriptionPriceId(params.subscription);
-  if (!stripePriceId) {
-    return;
-  }
+  if (canRecoverStripeSubscription(eventSubscription)) return eventSubscription;
+  if (!currentId) return undefined;
 
-  const plan = await getSubscriptionPlanByStripePriceId(stripePriceId);
-  const userGroupId = await getUserGroupForUsageLimitsSetup(plan.usageLimitsSetupId);
-  if (shouldAssignPaidPlan(subscriptionStatus)) {
-    await assignUserGroup(userId, userGroupId);
-  }
-  await billingStateRef(userId).set(
-    buildBillingStateWrite({
-      stripeCustomerId: customerId,
-      stripeSubscriptionId: params.subscription.id,
-      stripePriceId,
-      ...(params.defaultPaymentMethodId
-        ? { defaultPaymentMethodId: params.defaultPaymentMethodId }
-        : {}),
-      billingStatus: shouldAssignPaidPlan(subscriptionStatus)
-        ? subscriptionStatus === 'past_due'
-          ? 'past_due'
-          : 'active'
-        : billing.billingStatus,
-      subscriptionStatus,
-      subscriptionUsageLimitsSetupId: shouldAssignPaidPlan(subscriptionStatus)
-        ? plan.usageLimitsSetupId
-        : billing.subscriptionUsageLimitsSetupId,
-      subscriptionUserGroupId: shouldAssignPaidPlan(subscriptionStatus)
-        ? userGroupId
-        : billing.subscriptionUserGroupId,
-      subscriptionCurrentPeriodEnd: currentPeriodEnd,
-      cancelAtPeriodEnd: params.subscription.cancel_at_period_end === true,
-      payAsYouGoEnabled: billing.payAsYouGoEnabled,
-      monthlyCapCents: billing.monthlyCapCents,
-      pricePerCreditCents: billing.pricePerCreditCents,
-    }),
-    { merge: true },
+  const otherSubscriptions = await getRecoverableStripeSubscriptions(
+    stripe,
+    eventCustomerId,
   );
-  await syncUsageSummaryAfterBillingChange(userId);
+  const replacements = otherSubscriptions.filter(
+    (subscription) =>
+      (!subscription.metadata.userId ||
+        subscription.metadata.userId === userId) &&
+      shouldAssignPaidPlan(mapStripeSubscriptionStatus(subscription.status)),
+  );
+  if (replacements.length > 1) {
+    logger.warn('Multiple paid Stripe subscriptions require review', {
+      userId,
+      customerId: eventCustomerId,
+    });
+    return undefined;
+  }
+  return replacements[0] ?? eventSubscription;
 }
 
-async function syncUsageSummaryAfterBillingChange(userId: string): Promise<void> {
+async function resolvePaidSubscriptionPlan(
+  stripe: Stripe,
+  subscription: Stripe.Subscription,
+  billing: IUserBillingState,
+): Promise<ISubscriptionPlanSummary | undefined> {
+  const item = subscription.items.data[0];
+  if (!item)
+    throw new Error(`Stripe subscription ${subscription.id} has no plan item.`);
+  const nextPlan = await getSubscriptionPlanByStripePriceId(item.price.id);
+  if (
+    billing.stripeSubscriptionId !== subscription.id ||
+    !billing.stripePriceId ||
+    billing.stripePriceId === item.price.id
+  ) {
+    return nextPlan;
+  }
+
+  const previousPlan = await getSubscriptionPlanByStripePriceId(
+    billing.stripePriceId,
+  );
+  if (nextPlan.monthlyPriceCents <= previousPlan.monthlyPriceCents)
+    return nextPlan;
+
+  // Portal payment confirmation and invoice events can arrive after a subscription update.
+  const invoiceId = stripeObjectId(subscription.latest_invoice);
+  const invoice = invoiceId
+    ? await stripe.invoices.retrieve(invoiceId)
+    : undefined;
+  return invoice?.status === 'paid' ? nextPlan : undefined;
+}
+
+async function syncUserSubscription(
+  stripe: Stripe,
+  subscriptionId: string,
+  knownUserId?: string,
+  defaultPaymentMethodId?: string,
+): Promise<void> {
+  const db = getFirestore();
+  let userId = knownUserId;
+  if (!userId) {
+    const subscription = await stripe.subscriptions.retrieve(subscriptionId);
+    userId = subscription.metadata.userId;
+    if (!userId) {
+      const customerId = stripeObjectId(subscription.customer);
+      const customer = customerId
+        ? await stripe.customers.retrieve(customerId)
+        : undefined;
+      if (customer && isActiveStripeCustomer(customer))
+        userId = customer.metadata.userId;
+    }
+  }
+  if (!userId) return;
+
+  const ref = billingStateRef(userId);
+  const userRef = db.collection(USERS_COLLECTION).doc(userId);
+  const config = await getBillingConfig();
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const before = await ref.get();
+    const billing = parseUserBillingState(before.data(), {
+      defaultPricePerCreditCents: config.pricePerCreditCents,
+    });
+    const current = await stripe.subscriptions.retrieve(subscriptionId);
+    if (current.metadata.userId && current.metadata.userId !== userId) return;
+    const subscription = await resolveSubscriptionForSync(
+      stripe,
+      current,
+      billing,
+      userId,
+    );
+    if (!subscription) return;
+
+    const status = mapStripeSubscriptionStatus(subscription.status);
+    const free = status === 'canceled' || status === 'unpaid';
+    const plan = shouldAssignPaidPlan(status)
+      ? await resolvePaidSubscriptionPlan(stripe, subscription, billing)
+      : undefined;
+    const group = free
+      ? await getDefaultRegistrationGroupId()
+      : plan
+        ? await getUserGroupForUsageLimitsSetup(plan.usageLimitsSetupId)
+        : undefined;
+    const periodEnd = subscription.items.data[0]?.current_period_end;
+    const scheduledChange = free
+      ? undefined
+      : await readScheduledSubscriptionChange(stripe, subscription);
+    const write = buildBillingStateWrite({
+      stripeCustomerId: stripeObjectId(subscription.customer),
+      stripeSubscriptionId: subscription.id,
+      defaultPaymentMethodId:
+        defaultPaymentMethodId && subscription.id === subscriptionId
+          ? defaultPaymentMethodId
+          : undefined,
+      subscriptionStatus: status,
+      billingStatus:
+        status === 'canceled'
+          ? 'none'
+          : status === 'unpaid' || status === 'past_due'
+            ? 'past_due'
+            : shouldAssignPaidPlan(status)
+              ? 'active'
+              : billing.billingStatus,
+      cancelAtPeriodEnd: scheduledChange?.kind === 'cancellation',
+      ...(free ? { payAsYouGoEnabled: false } : {}),
+    });
+    write.subscriptionCurrentPeriodEnd =
+      periodEnd && !free
+        ? new Date(periodEnd * 1000).toISOString()
+        : FieldValue.delete();
+    write.scheduledSubscriptionChange = scheduledChange ?? FieldValue.delete();
+    if (free) {
+      write.stripePriceId = FieldValue.delete();
+      write.subscriptionUsageLimitsSetupId = FieldValue.delete();
+      write.subscriptionUserGroupId = FieldValue.delete();
+    } else if (plan && group) {
+      write.stripePriceId = plan.stripePriceId;
+      write.subscriptionUsageLimitsSetupId = plan.usageLimitsSetupId;
+      write.subscriptionUserGroupId = group;
+    }
+    if (free && billing.stripePriceId) {
+      write.collectRemainingOverage = true;
+    }
+
+    const saved = await db.runTransaction(async (transaction) => {
+      if (!isSameBillingSnapshot(before, await transaction.get(ref)))
+        return false;
+      transaction.set(ref, write, { merge: true });
+      if (group) {
+        transaction.set(
+          userRef,
+          {
+            userGroupId: group,
+            updatedAt: write.updatedAt,
+            updatedBy: 'stripe-billing',
+          },
+          { merge: true },
+        );
+      }
+      return true;
+    });
+    if (saved) {
+      await syncUsageSummaryAfterBillingChange(userId);
+      return;
+    }
+  }
+  throw new Error(
+    `Billing changed repeatedly while syncing subscription ${subscriptionId}.`,
+  );
+}
+
+async function syncUsageSummaryAfterBillingChange(
+  userId: string,
+): Promise<void> {
   const { getUserUsageSummary } = await import('./usage-limits-service');
-  await getUserUsageSummary(userId);
+  const ref = billingStateRef(userId);
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const before = await ref.get();
+    await getUserUsageSummary(userId);
+    if (isSameBillingSnapshot(before, await ref.get())) return;
+  }
+  throw new Error(
+    'Billing changed repeatedly while refreshing the usage summary.',
+  );
+}
+
+async function disablePayAsYouGoAfterOverageFailure(
+  stripe: Stripe,
+  invoice: Stripe.Invoice,
+): Promise<void> {
+  const metadata = invoice.metadata;
+  const customerId = stripeObjectId(invoice.customer);
+  if (
+    !customerId ||
+    (!metadata?.usagePeriodKey && !metadata?.studyforgeOverageAttempt)
+  )
+    return;
+
+  const customer = metadata.userId
+    ? undefined
+    : await stripe.customers.retrieve(customerId);
+  const userId =
+    metadata.userId ||
+    (customer && isActiveStripeCustomer(customer)
+      ? customer.metadata.userId
+      : undefined);
+  if (!userId) return;
+
+  const ref = billingStateRef(userId);
+  const matchedCustomer = await getFirestore().runTransaction(
+    async (transaction) => {
+      const state = await transaction.get(ref);
+      if (state.get('stripeCustomerId') !== customerId) return false;
+      if (state.get('payAsYouGoEnabled') === true) {
+        transaction.update(
+          ref,
+          buildBillingStateWrite({ payAsYouGoEnabled: false }),
+        );
+      }
+      return true;
+    },
+  );
+  if (matchedCustomer) await syncUsageSummaryAfterBillingChange(userId);
 }
 
 export async function handleStripeBillingWebhook(params: {
@@ -815,88 +1484,96 @@ export async function handleStripeBillingWebhook(params: {
     case 'checkout.session.completed': {
       const session = event.data.object;
       const userId = session.metadata?.userId;
-      const customerId =
-        typeof session.customer === 'string' ? session.customer : session.customer?.id;
-      const subscriptionId =
-        typeof session.subscription === 'string'
-          ? session.subscription
-          : session.subscription?.id;
+      const customerId = stripeObjectId(session.customer);
+      const subscriptionId = stripeObjectId(session.subscription);
+      if (!userId || !customerId || !subscriptionId) return;
 
-      if (!userId || !customerId || !subscriptionId) {
-        return;
-      }
-
-      const defaultPaymentMethodId = await resolveDefaultPaymentMethodId(stripe, customerId);
-
+      const defaultPaymentMethodId = await resolveDefaultPaymentMethodId(
+        stripe,
+        customerId,
+      );
       if (defaultPaymentMethodId) {
-        await ensureCustomerDefaultPaymentMethod(stripe, customerId, defaultPaymentMethodId);
+        await ensureCustomerDefaultPaymentMethod(
+          stripe,
+          customerId,
+          defaultPaymentMethodId,
+        );
       }
-
-      const subscription = await stripe.subscriptions.retrieve(subscriptionId);
-      await syncUserSubscription({ subscription, defaultPaymentMethodId });
+      await syncUserSubscription(
+        stripe,
+        subscriptionId,
+        userId,
+        defaultPaymentMethodId,
+      );
       break;
     }
     case 'customer.subscription.created':
     case 'customer.subscription.updated':
-    case 'customer.subscription.deleted': {
+    case 'customer.subscription.deleted':
+    case 'customer.subscription.paused':
+    case 'customer.subscription.resumed':
+    case 'customer.subscription.pending_update_applied':
+    case 'customer.subscription.pending_update_expired': {
       const subscription = event.data.object;
-      await syncUserSubscription({ subscription });
+      await syncUserSubscription(
+        stripe,
+        subscription.id,
+        subscription.metadata?.userId,
+      );
+      break;
+    }
+    case 'subscription_schedule.created':
+    case 'subscription_schedule.updated':
+    case 'subscription_schedule.released':
+    case 'subscription_schedule.canceled':
+    case 'subscription_schedule.completed':
+    case 'subscription_schedule.aborted': {
+      const schedule = event.data.object;
+      const subscriptionId = stripeObjectId(
+        schedule.subscription ?? schedule.released_subscription,
+      );
+      if (subscriptionId) await syncUserSubscription(stripe, subscriptionId);
       break;
     }
     case 'customer.updated': {
       const customer = event.data.object;
       const userId = customer.metadata?.userId;
-      if (!userId) {
-        return;
-      }
+      if (!userId) return;
 
-      const defaultPaymentMethodId = await resolveDefaultPaymentMethodId(stripe, customer.id);
-      const billing = await getUserBillingState(userId);
-      const write = buildBillingStateWrite({
-        billingStatus: defaultPaymentMethodId ? 'active' : 'payment_method_required',
-        payAsYouGoEnabled: defaultPaymentMethodId ? billing.payAsYouGoEnabled : false,
-      });
-      if (defaultPaymentMethodId) {
-        write.defaultPaymentMethodId = defaultPaymentMethodId;
-        await ensureCustomerDefaultPaymentMethod(stripe, customer.id, defaultPaymentMethodId);
-      } else {
-        write.defaultPaymentMethodId = FieldValue.delete();
-      }
-      await billingStateRef(userId).set(write, { merge: true });
-      await syncUsageSummaryAfterBillingChange(userId);
-      break;
-    }
-    case 'invoice.payment_failed': {
-      const invoice = event.data.object;
-      const customerId =
-        typeof invoice.customer === 'string' ? invoice.customer : invoice.customer?.id;
-      if (!customerId) {
-        return;
-      }
-
-      const customer = await stripe.customers.retrieve(customerId);
-      if (!isActiveStripeCustomer(customer)) {
-        return;
-      }
-
-      const userId = customer.metadata?.userId;
-      if (!userId) {
-        return;
-      }
-
-      await billingStateRef(userId).set(
-        buildBillingStateWrite({
-          billingStatus: 'past_due',
-          subscriptionStatus: 'past_due',
-          payAsYouGoEnabled: false,
-        }),
-        { merge: true },
+      const ref = billingStateRef(userId);
+      const defaultPaymentMethodId = await resolveDefaultPaymentMethodId(
+        stripe,
+        customer.id,
       );
+      await getFirestore().runTransaction(async (transaction) => {
+        const state = await transaction.get(ref);
+        const billing = parseUserBillingState(state.data());
+        if (billing.stripeCustomerId !== customer.id) return;
+        const write = buildBillingStateWrite({
+          ...(defaultPaymentMethodId
+            ? { defaultPaymentMethodId }
+            : { payAsYouGoEnabled: false }),
+        });
+        if (!defaultPaymentMethodId)
+          write.defaultPaymentMethodId = FieldValue.delete();
+        transaction.set(ref, write, { merge: true });
+      });
       await syncUsageSummaryAfterBillingChange(userId);
       break;
     }
+    case 'invoice.payment_failed':
     case 'invoice.paid': {
-      // Period invoiced amounts are recorded when the invoice is finalized.
+      const invoice = event.data.object;
+      // Standalone invoices, including StudyForge overage, have no subscription parent.
+      const legacySubscription = Reflect.get(invoice, 'subscription');
+      const subscriptionId =
+        stripeObjectId(invoice.parent?.subscription_details?.subscription) ??
+        stripeIdFromUnknown(legacySubscription);
+      if (subscriptionId) {
+        await syncUserSubscription(stripe, subscriptionId);
+      } else if (event.type === 'invoice.payment_failed') {
+        await disablePayAsYouGoAfterOverageFailure(stripe, invoice);
+      }
       break;
     }
     default:
@@ -904,141 +1581,252 @@ export async function handleStripeBillingWebhook(params: {
   }
 }
 
-async function createAndCollectOverageInvoice(params: {
-  stripe: Stripe;
-  customerId: string;
+interface IOverageInvoiceAttempt {
+  id: string;
   amountCents: number;
-  periodKey: string;
-  userId: string;
-  idempotencyBase: string;
-}): Promise<{ invoiceId: string; amountPaidCents: number }> {
-  const invoice = await params.stripe.invoices.create(
-    {
-      customer: params.customerId,
-      auto_advance: false,
-      collection_method: 'charge_automatically',
-      pending_invoice_items_behavior: 'exclude',
-      metadata: {
-        userId: params.userId,
-        usagePeriodKey: params.periodKey,
-        invoicedAmountCents: String(params.amountCents),
-      },
-    },
-    { idempotencyKey: `${params.idempotencyBase}:invoice` },
-  );
+  invoiceId?: string;
+}
 
-  await params.stripe.invoices.addLines(
-    invoice.id,
-    {
-      lines: [
-        {
-          amount: params.amountCents,
-          description: `StudyForge pay-as-you-go overage for ${params.periodKey}`,
-        },
-      ],
-    },
-    { idempotencyKey: `${params.idempotencyBase}:lines` },
-  );
-
-  let collected = await params.stripe.invoices.finalizeInvoice(invoice.id);
-  if (collected.total <= 0) {
-    throw new Error(
-      `Overage invoice ${invoice.id} finalized with total ${collected.total}; expected ${params.amountCents}.`,
-    );
-  }
-
-  if (collected.status !== 'paid') {
-    collected = await params.stripe.invoices.pay(invoice.id);
-  }
-
-  if (collected.status !== 'paid' || collected.amount_paid <= 0) {
-    throw new Error(
-      `Overage invoice ${invoice.id} was not paid (status=${collected.status}, amount_paid=${collected.amount_paid}).`,
-    );
-  }
-
+function readOverageInvoiceAttempt(
+  value: unknown,
+): IOverageInvoiceAttempt | undefined {
+  if (
+    !isRecord(value) ||
+    typeof value.id !== 'string' ||
+    typeof value.amountCents !== 'number'
+  )
+    return undefined;
   return {
-    invoiceId: collected.id,
-    amountPaidCents: collected.amount_paid,
+    id: value.id,
+    amountCents: value.amountCents,
+    invoiceId: parseOptionalNonEmptyString(value.invoiceId),
   };
 }
 
-export async function processMonthlyOverageInvoices(stripeSecretKey: string): Promise<number> {
+async function findExistingOverageInvoice(
+  stripe: Stripe,
+  customerId: string,
+  userId: string,
+  periodKey: string,
+  attemptId: string,
+): Promise<{ pending?: Stripe.Invoice; paidCents: number }> {
+  let pending: Stripe.Invoice | undefined;
+  let paidCents = 0;
+  for await (const invoice of stripe.invoices.list({
+    customer: customerId,
+    limit: 100,
+  })) {
+    if (
+      invoice.metadata?.userId !== userId ||
+      invoice.metadata.usagePeriodKey !== periodKey ||
+      !/^\d+$/.test(invoice.metadata.invoicedAmountCents ?? '')
+    )
+      continue;
+    if (invoice.metadata.studyforgeOverageAttempt === attemptId)
+      return { pending: invoice, paidCents: 0 };
+    if (invoice.status === 'paid')
+      paidCents += Number(invoice.metadata.invoicedAmountCents);
+    if (invoice.status === 'draft' || invoice.status === 'open')
+      pending = invoice;
+  }
+  return { pending, paidCents };
+}
+
+async function collectPeriodOverage(
+  stripe: Stripe,
+  customerId: string,
+  ref: FirebaseFirestore.DocumentReference,
+): Promise<boolean> {
+  const db = getFirestore();
+  const attempt = await db.runTransaction(async (transaction) => {
+    const period = await transaction.get(ref);
+    const pending = readOverageInvoiceAttempt(
+      period.get('pendingOverageInvoice'),
+    );
+    if (pending) return pending;
+
+    const amount =
+      parseOptionalPositiveInteger(period.get('invoicedOverageAmountCents')) ??
+      0;
+    const accrued = period.get('overageAmountCents');
+    const amountCents =
+      (typeof accrued === 'number' ? roundInvoiceAmountCents(accrued) : 0) -
+      amount;
+    if (amountCents <= 0) return undefined;
+
+    const created: IOverageInvoiceAttempt = { id: randomUUID(), amountCents };
+    transaction.update(ref, { pendingOverageInvoice: created });
+    return created;
+  });
+  if (!attempt) return false;
+
+  const idempotencyKey = `studyforge-overage:${attempt.id}`;
+  const userId = ref.parent.parent?.id;
+  if (!userId) throw new Error(`Missing user for overage period ${ref.path}.`);
+  let invoiceId = attempt.invoiceId;
+  let amountCents = attempt.amountCents;
+  if (!invoiceId) {
+    // Older versions could leave a paid or open invoice without a corresponding Firestore write.
+    const recovered = await findExistingOverageInvoice(
+      stripe,
+      customerId,
+      userId,
+      ref.id,
+      attempt.id,
+    );
+    const remaining = await db.runTransaction(async (transaction) => {
+      const period = await transaction.get(ref);
+      const pending = readOverageInvoiceAttempt(
+        period.get('pendingOverageInvoice'),
+      );
+      if (pending?.id !== attempt.id || pending.invoiceId) return 0;
+      const accounted =
+        parseOptionalPositiveInteger(
+          period.get('invoicedOverageAmountCents'),
+        ) ?? 0;
+      if (recovered.paidCents <= accounted) return pending.amountCents;
+
+      const outstanding = Math.max(
+        0,
+        pending.amountCents - (recovered.paidCents - accounted),
+      );
+      transaction.update(ref, {
+        invoicedOverageAmountCents: recovered.paidCents,
+        pendingOverageInvoice: outstanding
+          ? { id: attempt.id, amountCents: outstanding }
+          : FieldValue.delete(),
+      });
+      return outstanding;
+    });
+    if (!remaining) return false;
+
+    amountCents = recovered.pending
+      ? Number(recovered.pending.metadata?.invoicedAmountCents)
+      : remaining;
+    invoiceId =
+      recovered.pending?.id ??
+      (
+        await stripe.invoices.create(
+          {
+            customer: customerId,
+            auto_advance: false,
+            collection_method: 'charge_automatically',
+            pending_invoice_items_behavior: 'exclude',
+            metadata: {
+              userId,
+              usagePeriodKey: ref.id,
+              invoicedAmountCents: String(amountCents),
+              studyforgeOverageAttempt: attempt.id,
+            },
+          },
+          { idempotencyKey: `${idempotencyKey}:invoice` },
+        )
+      ).id;
+    const saved = await db.runTransaction(async (transaction) => {
+      const pending = readOverageInvoiceAttempt(
+        (await transaction.get(ref)).get('pendingOverageInvoice'),
+      );
+      if (
+        pending?.id !== attempt.id ||
+        (pending.invoiceId && pending.invoiceId !== invoiceId)
+      )
+        return false;
+      transaction.update(ref, {
+        pendingOverageInvoice: { id: attempt.id, invoiceId, amountCents },
+      });
+      return true;
+    });
+    if (!saved) return false;
+  }
+
+  let invoice = await stripe.invoices.retrieve(invoiceId);
+  if (invoice.status === 'draft') {
+    // The persisted invoice survives Stripe's idempotency key retention window.
+    if (invoice.lines.data.length === 0) {
+      await stripe.invoices.addLines(
+        invoice.id,
+        {
+          lines: [
+            {
+              amount: amountCents,
+              description: `StudyForge pay-as-you-go overage for ${ref.id}`,
+            },
+          ],
+        },
+        { idempotencyKey: `${idempotencyKey}:lines` },
+      );
+    }
+    invoice = await stripe.invoices.finalizeInvoice(
+      invoice.id,
+      {},
+      { idempotencyKey: `${idempotencyKey}:finalize` },
+    );
+  }
+  if (invoice.status === 'open')
+    invoice = await stripe.invoices.pay(invoice.id);
+  if (invoice.status !== 'paid')
+    throw new Error(
+      `Overage invoice ${invoice.id} has status ${invoice.status}.`,
+    );
+
+  return db.runTransaction(async (transaction) => {
+    const pending = readOverageInvoiceAttempt(
+      (await transaction.get(ref)).get('pendingOverageInvoice'),
+    );
+    if (pending?.id !== attempt.id) return false;
+    transaction.update(ref, {
+      invoicedOverageAmountCents: FieldValue.increment(pending.amountCents),
+      pendingOverageInvoice: FieldValue.delete(),
+      updatedAt: new Date().toISOString(),
+    });
+    return true;
+  });
+}
+
+export async function processMonthlyOverageInvoices(
+  stripeSecretKey: string,
+): Promise<number> {
   const stripe = getStripeClient(stripeSecretKey);
-  const PAGE_SIZE = 100;
+  const pageSize = 100;
+  const currentPeriod = buildUsagePeriodKey();
   let invoicedCount = 0;
   let lastUserDoc: FirebaseFirestore.QueryDocumentSnapshot | undefined;
 
   while (true) {
-    let usersQuery = getFirestore().collection(USERS_COLLECTION).select().limit(PAGE_SIZE);
-    if (lastUserDoc) {
-      usersQuery = usersQuery.startAfter(lastUserDoc);
-    }
-
+    let usersQuery = getFirestore()
+      .collection(USERS_COLLECTION)
+      .select()
+      .limit(pageSize);
+    if (lastUserDoc) usersQuery = usersQuery.startAfter(lastUserDoc);
     const usersSnapshot = await usersQuery.get();
-    if (usersSnapshot.empty) {
-      break;
-    }
 
     for (const userDoc of usersSnapshot.docs) {
-      const billingSnapshot = await billingStateRef(userDoc.id).get();
-      const billingConfig = await getBillingConfig();
-      const billing = parseUserBillingState(billingSnapshot.data(), {
-        defaultPricePerCreditCents: billingConfig.pricePerCreditCents,
-      });
-      const customerId = billing.stripeCustomerId;
-      if (!customerId || billing.billingStatus !== 'active') {
-        continue;
-      }
+      const billing = await billingStateRef(userDoc.id).get();
+      const customerId = parseOptionalNonEmptyString(
+        billing.get('stripeCustomerId'),
+      );
+      const active = billing.get('billingStatus') === 'active';
+      const collectingRemainingOverage =
+        billing.get('collectRemainingOverage') === true;
+      if (!customerId || (!active && !collectingRemainingOverage)) continue;
 
-      const periodsSnapshot = await userDoc.ref.collection('usagePeriods').get();
-      for (const periodDoc of periodsSnapshot.docs) {
-        const periodData = periodDoc.data();
-        const overageAmountCents =
-          typeof periodData.overageAmountCents === 'number' ? periodData.overageAmountCents : 0;
-        const invoicedOverageAmountCents =
-          typeof periodData.invoicedOverageAmountCents === 'number'
-            ? periodData.invoicedOverageAmountCents
-            : 0;
-        const uninvoicedAmount = overageAmountCents - invoicedOverageAmountCents;
-
-        if (uninvoicedAmount <= 0) {
-          continue;
+      const periods = await userDoc.ref.collection('usagePeriods').get();
+      for (const period of periods.docs) {
+        if (period.id >= currentPeriod) continue;
+        try {
+          if (await collectPeriodOverage(stripe, customerId, period.ref))
+            invoicedCount += 1;
+        } catch (error) {
+          logger.error('Unable to collect overage for usage period', {
+            userId: userDoc.id,
+            periodKey: period.id,
+            error,
+          });
         }
-
-        const invoiceAmountCents = roundInvoiceAmountCents(uninvoicedAmount);
-        if (invoiceAmountCents <= 0) {
-          continue;
-        }
-
-        const idempotencyBase = `overage:v2:${userDoc.id}:${periodDoc.id}:${invoicedOverageAmountCents}`;
-
-        const invoice = await createAndCollectOverageInvoice({
-          stripe,
-          customerId,
-          amountCents: invoiceAmountCents,
-          periodKey: periodDoc.id,
-          userId: userDoc.id,
-          idempotencyBase,
-        });
-
-        await usagePeriodRef(userDoc.id, periodDoc.id).set(
-          {
-            invoicedOverageAmountCents: invoicedOverageAmountCents + invoice.amountPaidCents,
-            updatedAt: new Date().toISOString(),
-          },
-          { merge: true },
-        );
-
-        invoicedCount += 1;
       }
     }
 
-    if (usersSnapshot.docs.length < PAGE_SIZE) {
-      break;
-    }
-    lastUserDoc = usersSnapshot.docs[usersSnapshot.docs.length - 1];
+    if (usersSnapshot.docs.length < pageSize) return invoicedCount;
+    lastUserDoc = usersSnapshot.docs.at(-1);
   }
-
-  return invoicedCount;
 }

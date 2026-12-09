@@ -333,6 +333,14 @@ _Avoid_: signup group, free tier group
 Stripe monthly recurring charge mapped to a paid usage limits setup via `stripePriceId`. Checkout creates the subscription; webhooks keep the user's group in sync.
 _Avoid_: plan payment (alone), Stripe plan (when meaning the StudyForge setup)
 
+**Scheduled downgrade**:
+A switch to a lower-priced paid plan at the learner's next renewal. The current paid plan applies until the switch, and the learner can undo the change before it takes effect.
+_Avoid_: cancellation (when the destination is another paid plan)
+
+**Subscription cancellation**:
+An end to the paid subscription at the current billing period's end, after which the learner moves to Free. The learner can undo a scheduled cancellation before the period ends.
+_Avoid_: account deletion, immediate downgrade
+
 **Pay-as-you-go**:
 Optional overage billing after included monthly credits are exhausted, billed separately from the subscription with a monthly cap.
 _Avoid_: PAYG (in user-facing copy), usage billing (when meaning overage only)

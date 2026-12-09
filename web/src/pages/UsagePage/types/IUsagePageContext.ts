@@ -9,7 +9,7 @@ export interface IUsagePageData {
   arePlansLoading: boolean;
   isPlansError: boolean;
   error: unknown;
-  refetch: () => void;
+  refetch: () => Promise<unknown>;
 }
 
 export interface IUsagePageContext {

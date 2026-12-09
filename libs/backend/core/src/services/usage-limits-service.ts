@@ -262,6 +262,18 @@ async function buildUserUsageSummary(
   const billing = await getUserBillingState(context.userId);
   const billingContext = buildUsageBillingContext(billing, periodData);
   const payAsYouGo = buildPayAsYouGoSummary(billing, periodData);
+  const subscription =
+    billing.subscriptionStatus && billing.subscriptionStatus !== 'none'
+      ? {
+          status: billing.subscriptionStatus,
+          ...(billing.subscriptionCurrentPeriodEnd
+            ? { currentPeriodEnd: billing.subscriptionCurrentPeriodEnd }
+            : {}),
+          ...(billing.scheduledSubscriptionChange
+            ? { scheduledChange: billing.scheduledSubscriptionChange }
+            : {}),
+        }
+      : undefined;
   const storage = await buildStorageUsageSummary(context);
   const dailySlideDecks = await buildDailySlideDeckUsageSummary(context);
 
@@ -302,6 +314,7 @@ async function buildUserUsageSummary(
     usageLimitsSetupName: context.setup.name,
     featureAvailability,
     payAsYouGo,
+    ...(subscription ? { subscription } : {}),
     storage,
     dailySlideDecks,
   };

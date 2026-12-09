@@ -5,6 +5,8 @@ export interface ISubscriptionPlansCardProps {
   plans: ISubscriptionPlanSummary[];
   isLoading: boolean;
   isSaving: boolean;
-  onSelectPlan: (usageLimitsSetupId: string) => void;
+  onSelectPlan: (usageLimitsSetupId: string, hasSubscription: boolean) => void;
+  onCancelSubscription: () => void;
+  onUndoChange: () => void;
   onManageBilling: () => void;
 }

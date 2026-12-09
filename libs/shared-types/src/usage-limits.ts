@@ -1,6 +1,9 @@
 import type { GenerationKind } from './generation-kind-metadata';
 import { ALL_GENERATION_KINDS } from './generation-kind-metadata';
-import type { IUsagePayAsYouGoSummary } from './billing';
+import type {
+  IUsagePayAsYouGoSummary,
+  IUsageSubscriptionSummary,
+} from './billing';
 
 export type UsageLimitEventType =
   | 'reserve'
@@ -138,6 +141,7 @@ export interface IUserUsageSummary {
   usageLimitsSetupName?: string;
   featureAvailability: IUsageFeatureAvailability[];
   payAsYouGo?: IUsagePayAsYouGoSummary;
+  subscription?: IUsageSubscriptionSummary;
   storage?: IUsageStorageSummary;
   dailySlideDecks?: IUsageDailySlideDeckSummary;
 }

@@ -1,9 +1,22 @@
 import React, { useEffect, useState } from 'react';
-import { DEFAULT_PAYG_MONTHLY_CAP_CENTS } from '@shared-types';
+import {
+  DEFAULT_PAYG_MONTHLY_CAP_CENTS,
+  formatCurrencyFromCents,
+} from '@shared-types';
 import { Gauge } from 'lucide-react';
 import { Page } from '../../../components/Page';
 import { Spinner } from '../../../components/ui/Spinner';
 import { Card, CardContent } from '../../../components/ui/Card';
+import { Button } from '../../../components/ui/Button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '../../../components/ui/Dialog';
+import { formatDateWithOptions } from '../../../utils/dateUtils';
 import { useUsagePageContext } from '../context/hooks/useUsagePageContext';
 import { UsageCard } from '../UsageCard';
 import { StorageUsageCard } from '../StorageUsageCard';
@@ -24,7 +37,9 @@ export const UsagePageContainer: React.FC = () => {
 
   useEffect(() => {
     if (!hasEditedCap && usage.data?.payAsYouGo?.monthlyCapCents) {
-      setMonthlyCapDollars(defaultCapDollars(usage.data.payAsYouGo.monthlyCapCents));
+      setMonthlyCapDollars(
+        defaultCapDollars(usage.data.payAsYouGo.monthlyCapCents),
+      );
     }
   }, [hasEditedCap, usage.data?.payAsYouGo?.monthlyCapCents]);
 
@@ -88,6 +103,7 @@ export const UsagePageContainer: React.FC = () => {
     );
   }
 
+  const downgrade = handlers.downgradeQuote;
   return (
     <Page showSidebar={true}>
       <div className="mx-auto max-w-6xl space-y-5 px-4 py-8 sm:px-6">
@@ -101,18 +117,24 @@ export const UsagePageContainer: React.FC = () => {
           </div>
         </header>
         <UsageCard summary={usage.data} />
-        {usage.data.storage ? <StorageUsageCard storage={usage.data.storage} /> : null}
+        {usage.data.storage ? (
+          <StorageUsageCard storage={usage.data.storage} />
+        ) : null}
         {usage.data.dailySlideDecks ? (
-          <DailySlideDeckUsageCard dailySlideDecks={usage.data.dailySlideDecks} />
+          <DailySlideDeckUsageCard
+            dailySlideDecks={usage.data.dailySlideDecks}
+          />
         ) : null}
         <SubscriptionPlansCard
           summary={usage.data}
           plans={usage.plans}
           isLoading={usage.arePlansLoading}
           isSaving={handlers.isSaving}
-          onSelectPlan={(usageLimitsSetupId) => {
-            void handlers.handleSetupBilling(usageLimitsSetupId);
+          onSelectPlan={(usageLimitsSetupId, hasSubscription) => {
+            void handlers.handleSelectPlan(usageLimitsSetupId, hasSubscription);
           }}
+          onCancelSubscription={() => void handlers.handleCancelSubscription()}
+          onUndoChange={() => void handlers.handleUndoSubscriptionChange()}
           onManageBilling={() => {
             void handlers.handleManageBilling();
           }}
@@ -122,11 +144,18 @@ export const UsagePageContainer: React.FC = () => {
             Unable to load subscription plans.
           </p>
         ) : null}
+        {handlers.billingError && !downgrade ? (
+          <p
+            role="alert"
+            className="rounded-lg border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+          >
+            {handlers.billingError}
+          </p>
+        ) : null}
         <PayAsYouGoCard
           summary={usage.data}
           monthlyCapDollars={monthlyCapDollars}
           isSaving={handlers.isSaving}
-          billingError={handlers.billingError}
           onMonthlyCapChange={(value) => {
             setHasEditedCap(true);
             handlers.clearBillingError();
@@ -138,14 +167,63 @@ export const UsagePageContainer: React.FC = () => {
               usage.data?.payAsYouGo?.enabled ?? false,
             );
           }}
-          onEnablePayAsYouGo={() => handlers.handleEnablePayAsYouGo(monthlyCapDollars)}
-          onDisablePayAsYouGo={() => handlers.handleDisablePayAsYouGo(monthlyCapDollars)}
+          onEnablePayAsYouGo={() =>
+            handlers.handleEnablePayAsYouGo(monthlyCapDollars)
+          }
+          onDisablePayAsYouGo={() =>
+            handlers.handleDisablePayAsYouGo(monthlyCapDollars)
+          }
           onManageBilling={() => {
             void handlers.handleManageBilling();
           }}
         />
         <PlanCard summary={usage.data} />
       </div>
+      <Dialog
+        open={!!downgrade}
+        onOpenChange={(open) => {
+          if (!open && !handlers.isSaving) handlers.handleCloseDowngrade();
+        }}
+      >
+        {downgrade ? (
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>
+                Switch to {downgrade.destinationPlanName}?
+              </DialogTitle>
+              <DialogDescription>
+                Keep your current plan until{' '}
+                {formatDateWithOptions(downgrade.effectiveAt)}.{' '}
+                {downgrade.destinationPlanName} then starts at{' '}
+                {formatCurrencyFromCents(downgrade.monthlyPriceCents)} per
+                month.
+              </DialogDescription>
+            </DialogHeader>
+            {handlers.billingError ? (
+              <p role="alert" className="text-sm text-destructive">
+                {handlers.billingError}
+              </p>
+            ) : null}
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handlers.handleCloseDowngrade}
+                disabled={handlers.isSaving}
+              >
+                Keep current plan
+              </Button>
+              <Button
+                type="button"
+                onClick={() => void handlers.handleConfirmDowngrade()}
+                disabled={handlers.isSaving}
+              >
+                Schedule downgrade
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        ) : null}
+      </Dialog>
       {handlers.isSaving ? (
         <div
           className="fixed inset-0 z-[1300] flex flex-col items-center justify-center gap-3 bg-background/80 backdrop-blur-sm"

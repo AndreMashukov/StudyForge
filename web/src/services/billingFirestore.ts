@@ -1,4 +1,8 @@
-import type { IUserBillingState } from '@shared-types';
+import {
+  isSubscriptionStatus,
+  parseScheduledSubscriptionChange,
+  type IUserBillingState,
+} from '@shared-types';
 import { fetchUserDoc } from './firestoreReadUtils';
 
 function parseBillingStatus(
@@ -10,24 +14,6 @@ function parseBillingStatus(
     || value === 'active'
     || value === 'past_due'
     || value === 'disabled'
-  ) {
-    return value;
-  }
-  return undefined;
-}
-
-function parseSubscriptionStatus(
-  value: unknown,
-): IUserBillingState['subscriptionStatus'] | undefined {
-  if (
-    value === 'none' ||
-    value === 'incomplete' ||
-    value === 'trialing' ||
-    value === 'active' ||
-    value === 'past_due' ||
-    value === 'canceled' ||
-    value === 'unpaid' ||
-    value === 'paused'
   ) {
     return value;
   }
@@ -53,9 +39,14 @@ export function parseBillingStateFromFirestore(
     stripeCustomerId:
       typeof raw?.stripeCustomerId === 'string' ? raw.stripeCustomerId : undefined,
     stripeSubscriptionId:
-      typeof raw?.stripeSubscriptionId === 'string' ? raw.stripeSubscriptionId : undefined,
-    stripePriceId: typeof raw?.stripePriceId === 'string' ? raw.stripePriceId : undefined,
-    subscriptionStatus: parseSubscriptionStatus(raw?.subscriptionStatus) ?? 'none',
+      typeof raw?.stripeSubscriptionId === 'string'
+        ? raw.stripeSubscriptionId
+        : undefined,
+    stripePriceId:
+      typeof raw?.stripePriceId === 'string' ? raw.stripePriceId : undefined,
+    subscriptionStatus: isSubscriptionStatus(raw?.subscriptionStatus)
+      ? raw.subscriptionStatus
+      : 'none',
     subscriptionUsageLimitsSetupId:
       typeof raw?.subscriptionUsageLimitsSetupId === 'string'
         ? raw.subscriptionUsageLimitsSetupId
@@ -69,6 +60,9 @@ export function parseBillingStateFromFirestore(
         ? raw.subscriptionCurrentPeriodEnd
         : undefined,
     cancelAtPeriodEnd: raw?.cancelAtPeriodEnd === true,
+    scheduledSubscriptionChange: parseScheduledSubscriptionChange(
+      raw?.scheduledSubscriptionChange,
+    ),
   };
 }
 

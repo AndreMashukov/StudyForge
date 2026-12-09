@@ -6,7 +6,7 @@ import { useUsagePageHandlers } from './hooks/useUsagePageHandlers';
 
 export const UsagePageProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const usage = useFetchUsagePageData();
-  const handlers = useUsagePageHandlers();
+  const handlers = useUsagePageHandlers(usage.refetch);
 
   const contextValue: IUsagePageContext = { usage, handlers };
 

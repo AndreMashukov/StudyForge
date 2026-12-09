@@ -8,7 +8,9 @@ export default defineConfig({
     include: ['functions/src/**/*.spec.ts'],
   },
   resolve: {
+    dedupe: ['firebase-admin'],
     alias: {
+      '@study-forge/backend-core': path.resolve(__dirname, 'libs/backend/core/src'),
       '@shared-types': path.resolve(
         __dirname,
         'libs/shared-types/src/index.ts',

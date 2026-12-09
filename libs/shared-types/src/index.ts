@@ -2508,9 +2508,12 @@ export type {
   ICreateBillingCheckoutSessionResponse,
   ICreateBillingPortalSessionRequest,
   ICreateBillingPortalSessionResponse,
+  IDowngradeQuote,
+  IScheduledSubscriptionChange,
   IUpdatePayAsYouGoSettingsRequest,
   IUsageCreditSplit,
   IUsagePayAsYouGoSummary,
+  IUsageSubscriptionSummary,
   IUserBillingState,
   SubscriptionStatus,
 } from './billing';
@@ -2522,6 +2525,9 @@ export {
   DEFAULT_PRICE_PER_CREDIT_CENTS,
   formatCreditUnitPriceFromCents,
   formatCurrencyFromCents,
+  hasRecoverableSubscription,
+  isSubscriptionStatus,
+  parseScheduledSubscriptionChange,
   roundInvoiceAmountCents,
 } from './billing';
 export type {

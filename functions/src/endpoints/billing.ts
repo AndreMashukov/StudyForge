@@ -32,6 +32,17 @@ const billingOriginRequestSchema = z.object({
   usageLimitsSetupId: z.string().trim().min(1).optional(),
 });
 
+const billingPortalRequestSchema = billingOriginRequestSchema.extend({
+  action: z.enum(['manage', 'change_plan', 'cancel', 'undo_change']).optional(),
+  downgradeConfirmation: z
+    .object({
+      effectiveAt: z.string().datetime(),
+      sourceUsageLimitsSetupId: z.string().trim().min(1),
+      monthlyPriceCents: z.number().int().positive(),
+    })
+    .optional(),
+});
+
 const updatePayAsYouGoSettingsRequestSchema = z.object({
   enabled: z.boolean(),
   monthlyCapCents: z.number().int().positive(),
@@ -49,12 +60,18 @@ function getAllowedBillingOrigins(): Set<string> {
 function resolveAppOrigin(requestData: unknown): string {
   const parsed = billingOriginRequestSchema.safeParse(requestData);
   if (!parsed.success) {
-    throw new HttpsError('invalid-argument', 'A valid billing redirect origin is required.');
+    throw new HttpsError(
+      'invalid-argument',
+      'A valid billing redirect origin is required.',
+    );
   }
 
   const origin = parsed.data.origin.replace(/\/$/, '');
   if (!getAllowedBillingOrigins().has(origin)) {
-    throw new HttpsError('invalid-argument', 'Origin is not allowed for billing redirects.');
+    throw new HttpsError(
+      'invalid-argument',
+      'Origin is not allowed for billing redirects.',
+    );
   }
 
   return origin;
@@ -66,7 +83,10 @@ function resolveCheckoutRequest(requestData: unknown): {
 } {
   const parsed = billingOriginRequestSchema.safeParse(requestData);
   if (!parsed.success || !parsed.data.usageLimitsSetupId) {
-    throw new HttpsError('invalid-argument', 'A valid billing plan is required.');
+    throw new HttpsError(
+      'invalid-argument',
+      'A valid billing plan is required.',
+    );
   }
 
   return {
@@ -79,7 +99,8 @@ function throwBillingError(error: BillingError): never {
   const code =
     error.code === 'INVALID_CAP' || error.code === 'PAY_AS_YOU_GO_DISABLED'
       ? 'invalid-argument'
-      : error.code === 'PAYMENT_METHOD_REQUIRED' || error.code === 'BILLING_NOT_READY'
+      : error.code === 'PAYMENT_METHOD_REQUIRED' ||
+          error.code === 'BILLING_NOT_READY'
         ? 'failed-precondition'
         : 'internal';
 
@@ -92,10 +113,14 @@ export const createBillingCheckoutSessionEndpoint = onCall(
     cors: true,
     secrets: [stripeSecretKey],
   },
-  async (request): Promise<ApiResponse<ICreateBillingCheckoutSessionResponse>> => {
+  async (
+    request,
+  ): Promise<ApiResponse<ICreateBillingCheckoutSessionResponse>> => {
     try {
       const userId = await validateVerifiedAuth(request);
-      const { origin, usageLimitsSetupId } = resolveCheckoutRequest(request.data);
+      const { origin, usageLimitsSetupId } = resolveCheckoutRequest(
+        request.data,
+      );
       const checkoutUrl = await createBillingCheckoutSession({
         userId,
         email: request.auth?.token.email,
@@ -124,19 +149,32 @@ export const createBillingPortalSessionEndpoint = onCall(
     cors: true,
     secrets: [stripeSecretKey],
   },
-  async (request): Promise<ApiResponse<ICreateBillingPortalSessionResponse>> => {
+  async (
+    request,
+  ): Promise<ApiResponse<ICreateBillingPortalSessionResponse>> => {
     try {
       const userId = await validateVerifiedAuth(request);
       const origin = resolveAppOrigin(request.data);
-      const portalUrl = await createBillingPortalSession({
+      const parsed = billingPortalRequestSchema.safeParse(request.data);
+      if (!parsed.success)
+        throw new HttpsError(
+          'invalid-argument',
+          'Invalid subscription action.',
+        );
+
+      const { action, usageLimitsSetupId, downgradeConfirmation } = parsed.data;
+      const session = await createBillingPortalSession({
         userId,
         returnUrl: `${origin}/usage`,
         stripeSecretKey: stripeSecretKey.value(),
+        action,
+        usageLimitsSetupId,
+        downgradeConfirmation,
       });
 
       return {
         success: true,
-        data: { portalUrl },
+        data: session,
       };
     } catch (error) {
       if (error instanceof BillingError) {
@@ -167,9 +205,14 @@ export const updatePayAsYouGoSettingsEndpoint = onCall(
   async (request): Promise<ApiResponse<IUserBillingState>> => {
     try {
       const userId = await validateVerifiedAuth(request);
-      const parsed = updatePayAsYouGoSettingsRequestSchema.safeParse(request.data);
+      const parsed = updatePayAsYouGoSettingsRequestSchema.safeParse(
+        request.data,
+      );
       if (!parsed.success) {
-        throw new HttpsError('invalid-argument', 'Invalid pay-as-you-go settings payload.');
+        throw new HttpsError(
+          'invalid-argument',
+          'Invalid pay-as-you-go settings payload.',
+        );
       }
 
       const billing = await updatePayAsYouGoSettings(userId, parsed.data);
