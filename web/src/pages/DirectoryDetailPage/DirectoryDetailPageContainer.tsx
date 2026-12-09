@@ -62,6 +62,7 @@ import {
   ICreateArtifactModalOpenState,
 } from '../../components/CreateArtifactModal';
 import { CreateDocumentModal } from '../../components/CreateDocumentModal';
+import { useRecordDirectoryVisit } from './hooks/useRecordDirectoryVisit';
 import {
   buildDirectoryPath,
   buildDirectoryPathWithOptionalName,
@@ -189,6 +190,7 @@ export const DirectoryDetailPageContainer = () => {
   );
 
   const titleDirectory = contents?.directory;
+  useRecordDirectoryVisit(directoryId, titleDirectory);
 
   useEffect(() => {
     if (!directoryId || !titleDirectory || titleDirectory.id !== directoryId) {

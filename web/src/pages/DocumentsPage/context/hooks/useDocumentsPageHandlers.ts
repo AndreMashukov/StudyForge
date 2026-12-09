@@ -1,11 +1,14 @@
 import { useCallback } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useDispatch } from 'react-redux';
+import { useAuth } from '../../../../contexts/AuthContext';
 import { setSelectedDocument, setSelectedDirectory } from '../../../../store/slices/directorySlice';
 import { buildTreeDirectoryNavigationState } from '../../../../utils/directoryNavigationState';
 import { buildDirectoryPathWithOptionalName } from '../../../../utils/directoryUrl';
 import { useDeleteDocument } from './api/useDeleteDocument';
-import { CreateArtifactModalType } from '../../../../components/CreateArtifactModal';
+import type { CreateArtifactModalType } from '../../../../components/CreateArtifactModal';
+import type { IDocumentsPageContext } from '../../types/IDocumentsPageContext';
+import { useLibraryTreePreferences } from './useLibraryTreePreferences';
 
 function navigateToCreateArtifact(
   navigate: ReturnType<typeof useNavigate>,
@@ -38,7 +41,9 @@ function navigateToCreateArtifact(
   });
 }
 
-export const useDocumentsPageHandlers = () => {
+export const useDocumentsPageHandlers = (): IDocumentsPageContext => {
+  const { user } = useAuth();
+  const treePreferences = useLibraryTreePreferences(user?.uid);
   const navigate = useNavigate();
   const dispatch = useDispatch();
   const { deleteDocument } = useDeleteDocument();
@@ -86,11 +91,14 @@ export const useDocumentsPageHandlers = () => {
   }, [dispatch, navigate, setSearchParams]);
 
   return {
-    handleViewDocument,
-    handleDeleteDocument,
-    handleCreateQuizFromDocument,
-    handleGenerateFlashcardsFromDocument,
-    handleGenerateSlideDeckFromDocument,
-    handleSelectDirectory,
+    handlers: {
+      handleViewDocument,
+      handleDeleteDocument,
+      handleCreateQuizFromDocument,
+      handleGenerateFlashcardsFromDocument,
+      handleGenerateSlideDeckFromDocument,
+      handleSelectDirectory,
+    },
+    treePreferences,
   };
 };

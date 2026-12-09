@@ -1,3 +1,5 @@
+import type { ILibraryTreePreferences } from '../context/hooks/useLibraryTreePreferences';
+
 export interface IDocumentsPageHandlers {
   handleViewDocument: (documentId: string) => void;
   handleDeleteDocument: (documentId: string) => void;
@@ -9,4 +11,5 @@ export interface IDocumentsPageHandlers {
 
 export interface IDocumentsPageContext {
   handlers: IDocumentsPageHandlers;
+  treePreferences: ILibraryTreePreferences;
 }

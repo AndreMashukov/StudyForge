@@ -1,8 +1,14 @@
 import { useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { useDispatch } from 'react-redux';
-import { setSelectedDirectory } from '../../../../store/slices/directorySlice';
+import { useAppDispatch, useAppSelector } from '../../../../hooks/redux';
+import {
+  selectSelectedDirectoryId,
+  setSelectedDirectory,
+} from '../../../../store/slices/directorySlice';
 import { useGetDocumentQuery } from '../../../../store/api/Documents';
+import { useDirectoryDocumentsRealtimeCache } from '../../../DirectoryDetailPage/hooks/useDirectoryDocumentsRealtimeCache';
+import { prefetchDirectoryContents } from '../../utils/prefetchDirectoryContents';
+import { useRealtimeDirectorySync } from './useRealtimeDirectorySync';
 
 interface IUseDocumentsPageEffects {
   handlers: {
@@ -11,10 +17,11 @@ interface IUseDocumentsPageEffects {
 }
 
 export const useDocumentsPageEffects = ({
-  handlers,
+  handlers: { handleCreateQuizFromDocument },
 }: IUseDocumentsPageEffects) => {
   const [searchParams, setSearchParams] = useSearchParams();
-  const dispatch = useDispatch();
+  const dispatch = useAppDispatch();
+  const selectedDirectoryId = useAppSelector(selectSelectedDirectoryId);
 
   const highlightDocId = searchParams.get('highlight');
   const action = searchParams.get('action');
@@ -41,13 +48,33 @@ export const useDocumentsPageEffects = ({
       return;
     }
 
-    handlers.handleCreateQuizFromDocument(highlightDocId, highlightedDocument.directoryId);
+    handleCreateQuizFromDocument(
+      highlightDocId,
+      highlightedDocument.directoryId,
+    );
     setSearchParams({});
   }, [
     shouldFetchHighlight,
     highlightDocId,
     highlightedDocument,
-    handlers,
+    handleCreateQuizFromDocument,
     setSearchParams,
   ]);
+
+  // DirectoryRealtimeBridge handles routes outside the Documents page.
+  const isDocumentsPage = window.location.pathname === '/documents';
+  useRealtimeDirectorySync(isDocumentsPage ? undefined : null, {
+    subdirectoriesOnly: true,
+  });
+  useDirectoryDocumentsRealtimeCache(
+    isDocumentsPage ? selectedDirectoryId : null,
+    {
+      patchArtifactSummaries: false,
+      patchDirectoryContents: isDocumentsPage,
+    },
+  );
+
+  useEffect(() => {
+    prefetchDirectoryContents(dispatch, null);
+  }, [dispatch]);
 };

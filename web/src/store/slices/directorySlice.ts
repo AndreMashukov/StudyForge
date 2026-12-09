@@ -4,7 +4,6 @@ import { RootState } from '../index';
 interface DirectoryState {
   // Directory navigation
   selectedDirectoryId: string | null;
-  expandedDirectoryIds: string[];
   currentPath: string[];
   
   // Document selection
@@ -25,7 +24,6 @@ interface DirectoryState {
 const initialState: DirectoryState = {
   // Directory navigation
   selectedDirectoryId: null,
-  expandedDirectoryIds: [],
   currentPath: [],
   
   // Document selection
@@ -50,40 +48,6 @@ const directorySlice = createSlice({
     // Directory navigation actions
     setSelectedDirectory: (state, action: PayloadAction<string | null>) => {
       state.selectedDirectoryId = action.payload;
-    },
-    
-    toggleExpandDirectory: (state, action: PayloadAction<string>) => {
-      const directoryId = action.payload;
-      const index = state.expandedDirectoryIds.indexOf(directoryId);
-      
-      if (index > -1) {
-        state.expandedDirectoryIds.splice(index, 1);
-      } else {
-        state.expandedDirectoryIds.push(directoryId);
-      }
-    },
-    
-    expandDirectory: (state, action: PayloadAction<string>) => {
-      const directoryId = action.payload;
-      if (!state.expandedDirectoryIds.includes(directoryId)) {
-        state.expandedDirectoryIds.push(directoryId);
-      }
-    },
-    
-    collapseDirectory: (state, action: PayloadAction<string>) => {
-      const directoryId = action.payload;
-      const index = state.expandedDirectoryIds.indexOf(directoryId);
-      if (index > -1) {
-        state.expandedDirectoryIds.splice(index, 1);
-      }
-    },
-    
-    expandAll: (state, action: PayloadAction<string[]>) => {
-      state.expandedDirectoryIds = action.payload;
-    },
-    
-    collapseAll: (state) => {
-      state.expandedDirectoryIds = [];
     },
     
     setCurrentPath: (state, action: PayloadAction<string[]>) => {
@@ -140,11 +104,6 @@ const directorySlice = createSlice({
 export const {
   // Directory navigation
   setSelectedDirectory,
-  toggleExpandDirectory,
-  expandDirectory,
-  collapseDirectory,
-  expandAll,
-  collapseAll,
   setCurrentPath,
   
   // Document actions
@@ -168,10 +127,7 @@ export const {
 
 // Selectors - Directory navigation
 export const selectSelectedDirectoryId = (state: RootState) => state.directory.selectedDirectoryId;
-export const selectExpandedDirectoryIds = (state: RootState) => state.directory.expandedDirectoryIds;
 export const selectCurrentPath = (state: RootState) => state.directory.currentPath;
-export const selectIsDirectoryExpanded = (directoryId: string) => (state: RootState) =>
-  state.directory.expandedDirectoryIds.includes(directoryId);
 
 // Selectors - Document
 export const selectSelectedDocumentId = (state: RootState) => state.directory.selectedDocumentId;

@@ -30,6 +30,7 @@ export default defineConfig({
       'src/store/slices/agentComposerSlice.spec.ts',
       'src/components/AgentPanel/**/*.spec.tsx',
       'src/pages/HomePage/**/*.spec.ts',
+      'src/pages/DocumentsPage/libraryNavigation.spec.tsx',
       'src/services/dashboardArtifacts.spec.ts',
       'src/services/statistics*.spec.ts',
       'src/services/studyTimeTracker.spec.ts',

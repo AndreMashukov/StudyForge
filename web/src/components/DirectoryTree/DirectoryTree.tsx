@@ -1,4 +1,4 @@
-import React, { useCallback, useRef } from 'react';
+import React, { useMemo } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
 import {
   ChevronRight,
@@ -14,113 +14,103 @@ import { useGetDirectoryTreeQuery } from '../../store/api/Directory/DirectoryApi
 import { Spinner } from '../ui/Spinner';
 import {
   selectSelectedDirectoryId,
-  selectExpandedDirectoryIds,
   setSelectedDirectory,
-  toggleExpandDirectory,
 } from '../../store/slices/directorySlice';
 import { cn } from '../../lib/utils';
 import { Button } from '../ui/Button';
-import { useAppDispatch } from '../../hooks/redux';
-import { prefetchDirectoryContents } from '../../pages/DocumentsPage/utils/prefetchDirectoryContents';
-
-const PREFETCH_DEBOUNCE_MS = 150;
 
 const DirectoryTreeNode: React.FC<IDirectoryTreeNodeProps> = ({
   node,
-  level,
+  expandedDirectoryIds,
   onSelect,
   onToggleExpand,
   onContextMenu,
-  onPrefetchDirectory,
-  isExpanded,
-  isSelected,
 }) => {
-  const hasChildren = node.children && node.children.length > 0;
+  const { id, name, color, documentCount } = node.directory;
+  const isSelected = useSelector(selectSelectedDirectoryId) === id;
+  const hasChildren = node.children.length > 0;
+  const isExpanded = hasChildren && expandedDirectoryIds.has(id);
   const FolderIcon = isExpanded ? FolderOpen : Folder;
-  const childDirectoryIds = node.children.map((child) => child.directory.id);
 
   return (
     <div>
       <div
         className={cn(
-          'group flex items-center gap-2 py-1.5 px-2 rounded cursor-pointer hover:bg-muted/50 transition-colors',
+          'group flex items-center rounded hover:bg-muted/50 transition-colors',
           isSelected && 'bg-primary/10 hover:bg-primary/15',
-          level > 0 && 'ml-4'
         )}
-        onClick={() => onSelect(node.directory.id, node.directory.name)}
-        onContextMenu={(e) => onContextMenu(e, node.directory.id, node.directory.name)}
+        onContextMenu={(event) => onContextMenu(event, id, name)}
       >
-        {/* Expand/Collapse button */}
-        <button
-          onClick={(e) => {
-            e.stopPropagation();
-            if (hasChildren) {
-              onToggleExpand(node.directory.id, childDirectoryIds);
-            }
-          }}
-          className={cn(
-            'flex items-center justify-center w-4 h-4',
-            !hasChildren && 'opacity-0'
-          )}
-        >
-          {hasChildren && (
-            isExpanded ? (
-              <ChevronDown className="w-4 h-4 text-muted-foreground" />
+        {hasChildren ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="h-7 w-7 shrink-0 text-muted-foreground"
+            onClick={() => onToggleExpand(id)}
+            aria-expanded={isExpanded}
+            aria-label={`${isExpanded ? 'Collapse' : 'Expand'} ${name}`}
+          >
+            {isExpanded ? (
+              <ChevronDown className="w-4 h-4" aria-hidden="true" />
             ) : (
-              <ChevronRight className="w-4 h-4 text-muted-foreground" />
-            )
-          )}
-        </button>
-
-        {/* Folder icon with optional color */}
-        <FolderIcon
-          className={cn(
-            'w-4 h-4',
-            node.directory.color ? `text-${node.directory.color}-500` : 'text-muted-foreground'
-          )}
-        />
-
-        {/* Directory name */}
-        <span className={cn(
-          'flex-1 text-sm truncate',
-          isSelected && 'font-medium'
-        )}>
-          {node.directory.name}
-        </span>
-
-        {/* Document count badge */}
-        {node.directory.documentCount > 0 && (
-          <span className="text-xs text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
-            {node.directory.documentCount}
-          </span>
+              <ChevronRight className="w-4 h-4" aria-hidden="true" />
+            )}
+          </Button>
+        ) : (
+          <span className="w-7 shrink-0" />
         )}
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className={cn(
+            'min-w-0 flex-1 justify-start gap-2 px-1',
+            isSelected && 'font-medium',
+          )}
+          aria-current={isSelected ? 'page' : undefined}
+          onClick={() => onSelect(id, name)}
+        >
+          <FolderIcon
+            className={cn(
+              'w-4 h-4 shrink-0',
+              color ? `text-${color}-500` : 'text-muted-foreground',
+            )}
+            aria-hidden="true"
+          />
+          <span className="flex-1 truncate text-left">{name}</span>
+          {documentCount > 0 && (
+            <span className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+              {documentCount}
+              <span className="sr-only"> documents</span>
+            </span>
+          )}
+        </Button>
 
         {/* Action buttons (simplified for now - will add context menu later) */}
         <Button
+          type="button"
           variant="ghost"
           size="icon"
-          className="w-6 h-6 opacity-0 group-hover:opacity-100 transition-opacity"
-          onClick={(e: React.MouseEvent) => {
-            e.stopPropagation();
-            onContextMenu(e, node.directory.id, node.directory.name);
-          }}
+          className="w-6 h-6 shrink-0 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
+          aria-label={`Open ${name}`}
+          onClick={(event) => onContextMenu(event, id, name)}
         >
-          <MoreVertical className="w-4 h-4" />
+          <MoreVertical className="w-4 h-4" aria-hidden="true" />
         </Button>
       </div>
 
       {/* Render children if expanded */}
-      {isExpanded && hasChildren && (
-        <div>
-          {node.children.map((child: IDirectoryTreeNodeProps['node']) => (
-            <DirectoryTreeNodeWrapper
+      {isExpanded && (
+        <div className="ml-4">
+          {node.children.map((child) => (
+            <DirectoryTreeNode
               key={child.directory.id}
               node={child}
-              level={level + 1}
+              expandedDirectoryIds={expandedDirectoryIds}
               onSelect={onSelect}
               onToggleExpand={onToggleExpand}
               onContextMenu={onContextMenu}
-              onPrefetchDirectory={onPrefetchDirectory}
             />
           ))}
         </div>
@@ -129,71 +119,19 @@ const DirectoryTreeNode: React.FC<IDirectoryTreeNodeProps> = ({
   );
 };
 
-const DirectoryTreeNodeWrapper: React.FC<{
-  node: IDirectoryTreeNodeProps['node'];
-  level: number;
-  onSelect: IDirectoryTreeNodeProps['onSelect'];
-  onToggleExpand: IDirectoryTreeNodeProps['onToggleExpand'];
-  onContextMenu: IDirectoryTreeNodeProps['onContextMenu'];
-  onPrefetchDirectory: IDirectoryTreeNodeProps['onPrefetchDirectory'];
-}> = ({ node, level, onSelect, onToggleExpand, onContextMenu, onPrefetchDirectory }) => {
-  const selectedDirectoryId = useSelector(selectSelectedDirectoryId);
-  const expandedDirectoryIds = useSelector(selectExpandedDirectoryIds);
-
-  const isExpanded = expandedDirectoryIds.includes(node.directory.id);
-  const isSelected = selectedDirectoryId === node.directory.id;
-
-  return (
-    <DirectoryTreeNode
-      node={node}
-      level={level}
-      onSelect={onSelect}
-      onToggleExpand={onToggleExpand}
-      onContextMenu={onContextMenu}
-      onPrefetchDirectory={onPrefetchDirectory}
-      isExpanded={isExpanded}
-      isSelected={isSelected}
-    />
-  );
-};
-
 export const DirectoryTree: React.FC<IDirectoryTree> = ({
   className,
+  expandedDirectoryIds,
+  onToggleExpand,
   onSelectDirectory,
   onCreateDirectory,
 }) => {
   const dispatch = useDispatch();
-  const appDispatch = useAppDispatch();
   const selectedDirectoryId = useSelector(selectSelectedDirectoryId);
-  const expandedDirectoryIds = useSelector(selectExpandedDirectoryIds);
   const { data, isLoading, isFetching, error } = useGetDirectoryTreeQuery();
-
-  const debounceTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
-
-  const schedulePrefetch = useCallback(
-    (directoryId: string | null) => {
-      const key = directoryId ?? '__root__';
-      const existing = debounceTimersRef.current.get(key);
-      if (existing) {
-        clearTimeout(existing);
-      }
-
-      debounceTimersRef.current.set(
-        key,
-        setTimeout(() => {
-          prefetchDirectoryContents(appDispatch, directoryId);
-          debounceTimersRef.current.delete(key);
-        }, PREFETCH_DEBOUNCE_MS),
-      );
-    },
-    [appDispatch],
-  );
-
-  const handlePrefetchDirectory = useCallback(
-    (directoryId: string) => {
-      schedulePrefetch(directoryId);
-    },
-    [schedulePrefetch],
+  const expandedDirectories = useMemo(
+    () => new Set(expandedDirectoryIds),
+    [expandedDirectoryIds],
   );
 
   const handleSelect = (directoryId: string, directoryName: string) => {
@@ -204,11 +142,11 @@ export const DirectoryTree: React.FC<IDirectoryTree> = ({
     }
   };
 
-  const handleToggleExpand = (directoryId: string, childDirectoryIds: string[]) => {
-    dispatch(toggleExpandDirectory(directoryId));
-  };
-
-  const handleContextMenu = (e: React.MouseEvent, directoryId: string, directoryName: string) => {
+  const handleContextMenu = (
+    e: React.MouseEvent,
+    directoryId: string,
+    directoryName: string,
+  ) => {
     e.preventDefault();
     handleSelect(directoryId, directoryName);
   };
@@ -258,11 +196,15 @@ export const DirectoryTree: React.FC<IDirectoryTree> = ({
       )}
 
       {/* Root directory option */}
-      <div
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
         className={cn(
-          'flex items-center gap-2 py-1.5 px-2 rounded cursor-pointer hover:bg-muted/50 transition-colors mb-2',
-          !selectedDirectoryId && 'bg-primary/10 hover:bg-primary/15'
+          'mb-2 w-full justify-start gap-2 pl-7',
+          !selectedDirectoryId && 'bg-primary/10 hover:bg-primary/15',
         )}
+        aria-current={!selectedDirectoryId ? 'page' : undefined}
         onClick={() => {
           if (onSelectDirectory) {
             onSelectDirectory(null);
@@ -271,20 +213,19 @@ export const DirectoryTree: React.FC<IDirectoryTree> = ({
           }
         }}
       >
-        <Folder className="w-4 h-4 text-muted-foreground ml-4" />
-        <span className="flex-1 text-sm">Root</span>
-      </div>
+        <Folder className="w-4 h-4 text-muted-foreground" aria-hidden="true" />
+        Root
+      </Button>
 
       {/* Directory tree */}
       {data.tree.map((node) => (
-        <DirectoryTreeNodeWrapper
+        <DirectoryTreeNode
           key={node.directory.id}
           node={node}
-          level={0}
+          expandedDirectoryIds={expandedDirectories}
           onSelect={handleSelect}
-          onToggleExpand={handleToggleExpand}
+          onToggleExpand={onToggleExpand}
           onContextMenu={handleContextMenu}
-          onPrefetchDirectory={handlePrefetchDirectory}
         />
       ))}
 

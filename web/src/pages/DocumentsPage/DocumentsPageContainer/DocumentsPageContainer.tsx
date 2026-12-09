@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useId, useMemo, useState } from 'react';
 import { useSelector } from 'react-redux';
 import { useNavigate } from 'react-router-dom';
 import { useDocumentsPageContext } from '../context/hooks/useDocumentsPageContext';
@@ -24,6 +24,7 @@ import { EditDirectoryDialog } from './EditDirectoryDialog';
 import { DeleteDirectoryDialog } from './DeleteDirectoryDialog';
 import { MoveDirectoryDialog } from './MoveDirectoryDialog';
 import { SortableFolderGrid } from './SortableFolderGrid';
+import { LibraryDirectoryShortcuts } from './LibraryDirectoryShortcuts';
 import { useFolderOrderHandlers } from '../context/hooks/useFolderOrderHandlers';
 import { documentsPageStyles } from './DocumentsPageContainer.styles';
 import {
@@ -41,6 +42,8 @@ import {
   Globe,
   Upload,
   ArrowDownAZ,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from 'lucide-react';
 import {
   DocumentEnhanced,
@@ -65,7 +68,14 @@ import { buildDirectoryPathWithOptionalName } from '../../../utils/directoryUrl'
 
 export const DocumentsPageContainer = (): React.JSX.Element => {
   const navigate = useNavigate();
-  const { handlers } = useDocumentsPageContext();
+  const { handlers, treePreferences } = useDocumentsPageContext();
+  const {
+    isCollapsed,
+    expandedDirectoryIds,
+    handleToggleTree,
+    handleToggleDirectory,
+  } = treePreferences;
+  const directoryTreeId = useId();
 
   // Mobile state
   const isMobile = useIsMobile();
@@ -344,6 +354,8 @@ export const DocumentsPageContainer = (): React.JSX.Element => {
             <div className="fixed inset-y-0 left-0 w-64 bg-background border-r z-50 overflow-y-auto">
               <div className="p-4">
                 <DirectoryTree
+                  expandedDirectoryIds={expandedDirectoryIds}
+                  onToggleExpand={handleToggleDirectory}
                   onSelectDirectory={(id, name) => {
                     handlers.handleSelectDirectory(id, name);
                     setIsMobileSidebarOpen(false);
@@ -357,14 +369,59 @@ export const DocumentsPageContainer = (): React.JSX.Element => {
 
         {/* Desktop Sidebar - Directory Tree */}
         {!isMobile && (
-          <div className="w-64 border-r bg-background overflow-y-auto">
-            <div className="p-4">
-              <DirectoryTree
-                onSelectDirectory={handlers.handleSelectDirectory}
-                onCreateDirectory={handleCreateDirectory}
-              />
+          <aside
+            aria-label="Folder navigation"
+            className={cn(
+              'shrink-0 overflow-y-auto border-r bg-background',
+              isCollapsed ? 'w-12' : 'w-64',
+            )}
+          >
+            <div
+              className={cn(
+                'flex items-center gap-2 py-3',
+                isCollapsed ? 'justify-center' : 'justify-between px-4',
+              )}
+            >
+              {!isCollapsed && (
+                <h2 className="text-sm font-semibold">Folders</h2>
+              )}
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8 shrink-0 text-muted-foreground"
+                aria-label={
+                  isCollapsed ? 'Expand folder tree' : 'Collapse folder tree'
+                }
+                aria-expanded={!isCollapsed}
+                aria-controls={directoryTreeId}
+                title={
+                  isCollapsed ? 'Expand folder tree' : 'Collapse folder tree'
+                }
+                onClick={handleToggleTree}
+              >
+                {isCollapsed ? (
+                  <PanelLeftOpen size={16} aria-hidden="true" />
+                ) : (
+                  <PanelLeftClose size={16} aria-hidden="true" />
+                )}
+              </Button>
             </div>
-          </div>
+            <div
+              id={directoryTreeId}
+              hidden={isCollapsed}
+              className="px-4 pb-4"
+            >
+              {!isCollapsed && (
+                <DirectoryTree
+                  expandedDirectoryIds={expandedDirectoryIds}
+                  onToggleExpand={handleToggleDirectory}
+                  onSelectDirectory={handlers.handleSelectDirectory}
+                  onCreateDirectory={handleCreateDirectory}
+                />
+              )}
+            </div>
+          </aside>
         )}
 
         {/* Main Content Area */}
@@ -449,6 +506,13 @@ export const DocumentsPageContainer = (): React.JSX.Element => {
               </div>
               {showRootLoadingIndicator && <IndeterminateLinearProgress />}
             </div>
+
+            {isRoot && (
+              <LibraryDirectoryShortcuts
+                tree={treeData?.tree}
+                onSelectDirectory={handlers.handleSelectDirectory}
+              />
+            )}
 
             {/* Empty State */}
             {showEmptyState && (
