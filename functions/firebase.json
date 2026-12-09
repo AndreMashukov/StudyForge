@@ -1,7 +1,17 @@
 {
-  "functions": {
-    "source": ".",
-    "runtime": "nodejs22",
-    "region": "asia-east1"
-  }
+  "functions": [
+    {
+      "source": ".",
+      "codebase": "default",
+      "runtime": "nodejs22",
+      "ignore": ["node_modules", ".git", "support"],
+      "region": "asia-east1"
+    },
+    {
+      "source": "support",
+      "codebase": "support",
+      "runtime": "nodejs22",
+      "region": "asia-east1"
+    }
+  ]
 }

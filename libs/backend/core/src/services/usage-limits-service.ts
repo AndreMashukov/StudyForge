@@ -1,6 +1,8 @@
 import {
   ALL_GENERATION_KINDS,
   isGenerationKind,
+} from '@shared-types/generation-kind-metadata';
+import {
   buildUsagePeriodKey,
   buildUsagePeriodResetAt,
   calculateAgentLoopCredits,
@@ -8,15 +10,21 @@ import {
   DEFAULT_USAGE_CREDIT_COSTS,
   resolveLegacySetupQuotaDefaults,
   resolveLivePeriodAllowance,
-  type GenerationKind,
-  type IUsageFeaturePolicies,
-  type IUsageFeaturePolicy,
-  type IUsageLimitsSetup,
-  type IUsagePeriodSummary,
-  type IUserUsageSummary,
-  type UsageLimitEventType,
+} from '@shared-types/usage-limits';
+import type {
+  GenerationKind,
+  IUsageFeaturePolicies,
+  IUsageFeaturePolicy,
+  IUsageLimitsSetup,
+  IUsagePeriodSummary,
+  IUserUsageSummary,
+  UsageLimitEventType,
 } from '@shared-types';
-import { FieldValue, getFirestore, type Transaction } from 'firebase-admin/firestore';
+import {
+  FieldValue,
+  getFirestore,
+  type Transaction,
+} from 'firebase-admin/firestore';
 import * as functions from 'firebase-functions';
 import {
   buildPayAsYouGoSummary,
@@ -24,7 +32,7 @@ import {
   getBillingConfig,
   getUserBillingState,
   parseUserBillingState,
-} from './billing-service';
+} from './billing-state';
 import {
   evaluateFeatureAffordability,
   evaluateUsageLimitDecision,
@@ -526,7 +534,10 @@ export async function reserveUsageCredits(params: {
   maxCredits?: number;
   /** Make this action free; feature gates still apply. */
   waiver?: IUsageWaiver;
-  onReserve?: (transaction: Transaction, reservationId: string) => Promise<void>;
+  onReserve?: (
+    transaction: Transaction,
+    reservationId: string,
+  ) => Promise<void>;
 }): Promise<IUsageReservation> {
   const generationKind = resolveUsageGenerationKind(params.generationKind);
   const context = await resolveUserUsageContext(params.userId);

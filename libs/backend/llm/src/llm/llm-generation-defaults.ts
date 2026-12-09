@@ -6,7 +6,7 @@ import type {
 import {
   DEFAULT_LLM_GENERATION_SETTINGS,
   resolveLlmGenerationFlowRuntimeSettings,
-} from '@shared-types';
+} from '@shared-types/llm-generation-settings';
 import type { LlmTextConfig } from './types';
 
 export interface IApplyLlmGenerationDefaultsOptions {

@@ -368,7 +368,7 @@ _Avoid_: notification, new message
 ## Release
 
 **Release plan**:
-The checked set of actions for one push to production: which deploy targets ship, which functions are deployed, and which **Release operations** run. An LLM proposes it from deterministic change facts. Code rejects unknown names and adds back any function the import graph marks as affected.
+The checked set of actions for one push to production. It specifies which deploy targets ship, which functions deploy, and which **Release operations** run. An LLM proposes additions to the deterministic plan, which includes functions with changed compiled code or deployment configuration.
 _Avoid_: deploy script, AI deploy, pipeline decision
 
 **Release operation**:

@@ -7,7 +7,11 @@ function list(items: string[], empty = '_none_'): string {
   return items.length > 0 ? items.map((item) => `- ${item}`).join('\n') : empty;
 }
 
-export function renderPlanMarkdown(plan: IReleasePlan, options: { preview: boolean; runUrl?: string | null }): string {
+export function renderPlanMarkdown(plan: IReleasePlan, options: {
+  preview: boolean;
+  runUrl?: string | null;
+  comparison?: { compiled: number; imports: number };
+}): string {
   const title = options.preview ? 'Release plan (preview)' : 'Release plan';
   const rules = [
     plan.rules.firestoreRules && 'firestore:rules',
@@ -16,7 +20,7 @@ export function renderPlanMarkdown(plan: IReleasePlan, options: { preview: boole
   ].filter((value): value is string => typeof value === 'string');
 
   const functionLines = plan.functions.map(
-    (entry) => `\`${entry.name}\` _(${entry.sources.join(', ')})_ — ${entry.reasons[0] ?? ''}${entry.reasons.length > 1 ? ` (+${entry.reasons.length - 1} more)` : ''}`,
+    (entry) => `\`${entry.codebase}:${entry.name}\` _(${entry.sources.join(', ')})_ — ${entry.reasons[0] ?? ''}${entry.reasons.length > 1 ? ` (+${entry.reasons.length - 1} more)` : ''}`,
   );
   const iamLines = plan.iamGrants.map(
     (grant) => `\`${grant.role}\` on ${grant.resourceType} \`${grant.resource}\` → \`${grant.member}\` _(${grant.source})_ — ${grant.reason}`,
@@ -45,6 +49,10 @@ export function renderPlanMarkdown(plan: IReleasePlan, options: { preview: boole
   if (plan.manualActions.length > 0) sections.push(`**Manual action needed:**\n${list(plan.manualActions)}`);
   if (plan.warnings.length > 0) sections.push(`**Warnings:**\n${list(plan.warnings)}`);
   if (options.preview) {
+    if (options.comparison) {
+      const { compiled, imports } = options.comparison;
+      sections.push(`The compiled-function comparison selected ${compiled} functions. The previous import graph would have selected ${imports}. These counts exclude model additions and checks for missing deployed functions.`);
+    }
     sections.push('_The merge-time plan is recomputed from the last successful release and may differ._');
   }
   if (options.runUrl) sections.push(`[Workflow run](${options.runUrl})`);

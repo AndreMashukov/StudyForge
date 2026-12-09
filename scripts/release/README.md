@@ -22,8 +22,8 @@ facts.ts  ── deterministic ──►  facts.json  ──►  plan.ts ──�
    ├ changed files since last successful release    ├ LLM proposal (MiniMax M3.1 Flash,
    ├ web? nx affected `web` / firebase.json hosting │   @anthropic-ai/sdk → /v1/messages, no tools)
    ├ rules/indexes? file changed                    ├ validateProposal(): allowlists, known names
-   ├ per-function import closure (esbuild metafile) │   invalid → errors fed back (3 tries) → still invalid = FAIL
-   │   ignoring type-only edits                     └ mergePlan(): deterministic floor ∪ LLM additions
+   ├ per-function compiled JavaScript and codebase  │   invalid → errors fed back (3 tries) → still invalid = FAIL
+   │   compared against the release base            └ mergePlan(): deterministic floor ∪ LLM additions
    ├ deployed functions, secrets (gcloud)
    └ Migration ledger + script phase tags
 ```
@@ -32,8 +32,8 @@ facts.ts  ── deterministic ──►  facts.json  ──►  plan.ts ──�
 |---|---|
 | Deploy web / rules / indexes | Code |
 | Publish and re-index Platform agent knowledge | Code checks whether `docs/workspace-agent-knowledge-base.md` changed and gives the LLM the result for its summary. |
-| Functions: import-graph hits, new exports, force-all | Code (the floor; the LLM can't remove from it) |
-| Extra functions the graph can't see | LLM (must be real exports) |
+| Functions with changed code, new exports, codebase moves, broader deploys after package or toolchain changes | Code |
+| Functions affected through stored data or messages | LLM, limited to existing exports |
 | Public `run.invoker` for new callable/HTTPS functions (not for HTTPS functions whose `invoker` option is non-public) | Code |
 | Other IAM | LLM, limited to `run.invoker`→function, `cloudtasks.enqueuer`→task queue, `pubsub.publisher`→topic, granted to this project's SAs or its Google service agents. Never `allUsers`. |
 | Which migrations run | LLM, only from pending scripts that carry a `@release-phase` tag |
@@ -48,13 +48,19 @@ Each step runs only if the previous one succeeded. There's no automatic rollback
 
 1. Rules and indexes. Index builds aren't awaited, and indexes are never deleted.
 2. `pre-functions` migrations: dry-run, then `--write`, then the ledger entry.
-3. Functions, always as an explicit `--only functions:a,functions:b` list.
+3. Functions, using explicit selectors such as `--only functions:default:healthCheck,functions:support:supportCommandCdc`.
 4. IAM grants.
 5. `post-functions` migrations.
 6. Platform agent knowledge, when `docs/workspace-agent-knowledge-base.md` changed. The release publishes the Markdown to Firestore and waits for `indexPlatformAgentKnowledgeDocument` to index that revision.
 7. Web (Hosting).
 
 Set the `RELEASE_WORKSPACE_KNOWLEDGE_DOCUMENT_ID` Actions secret in the `production` environment to the ID of the original document in `platformAgentKnowledgeDocuments`. The release updates that record in place and fails if the configured document is missing. It uses the document's existing publisher to resolve the embedding route. The optional `RELEASE_WORKSPACE_KNOWLEDGE_USER_ID` secret selects a different publisher, whose Firestore user group needs an `agentKnowledgeEmbedding` route.
+
+## Functions codebases
+
+The default codebase builds from `functions/src/index.ts`. The support codebase builds the six Support CDC triggers from `functions/support/src/index.ts` and uses its own runtime package and lockfile. The release compares JavaScript for each exported function at the base and head, including the initialization code from its entry point. PR previews show the previous file-level graph count alongside the comparison.
+
+Changes to runtime dependencies or deployment configuration select the affected codebase. Changes to shared build inputs still select all codebases. If comparison fails, the planner selects every function in the affected codebase. A change in codebase selects the existing function for an update, including when its JavaScript is identical.
 
 ## First-time setup
 
@@ -71,7 +77,7 @@ The seed refuses to run twice, and refuses while `scripts/migrations/` has uncom
 
 ```bash
 yarn nx run functions:build
-yarn tsx scripts/release/facts.ts --base origin/main --head HEAD --out .release/facts.json --offline
+yarn tsx scripts/release/facts.ts --base origin/main --head HEAD --out .release/facts.json --offline --preview
 ANTHROPIC_API_KEY=… yarn tsx scripts/release/plan.ts --facts .release/facts.json --out .release/plan.json --summary .release/plan.md --preview
 yarn release:test && yarn release:typecheck
 ```

@@ -5,10 +5,23 @@
     "rules": "firestore.rules",
     "indexes": "firestore.indexes.json"
   },
-  "functions": {
-    "source": "functions",
-    "runtime": "nodejs22"
-  },
+  "functions": [
+    {
+      "source": "functions",
+      "codebase": "default",
+      "runtime": "nodejs22",
+      "ignore": [
+        "node_modules",
+        ".git",
+        "support"
+      ]
+    },
+    {
+      "source": "functions/support",
+      "codebase": "support",
+      "runtime": "nodejs22"
+    }
+  ],
   "storage": {
     "rules": "storage.rules"
   },

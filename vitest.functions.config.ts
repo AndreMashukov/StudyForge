@@ -5,16 +5,23 @@ export default defineConfig({
   test: {
     // Own folder: parallel CI test runs from the repo root must not share coverage/.tmp.
     coverage: { reportsDirectory: 'coverage/functions' },
-    include: ['functions/src/**/*.spec.ts'],
+    include: ['functions/src/**/*.spec.ts', 'functions/support/src/**/*.spec.ts'],
   },
   resolve: {
     dedupe: ['firebase-admin'],
-    alias: {
-      '@study-forge/backend-core': path.resolve(__dirname, 'libs/backend/core/src'),
-      '@shared-types': path.resolve(
-        __dirname,
-        'libs/shared-types/src/index.ts',
-      ),
-    },
+    alias: [
+      {
+        find: '@study-forge/backend-core',
+        replacement: path.resolve(__dirname, 'libs/backend/core/src'),
+      },
+      {
+        find: /^@shared-types\/(.+)$/,
+        replacement: path.resolve(__dirname, 'libs/shared-types/src/$1'),
+      },
+      {
+        find: '@shared-types',
+        replacement: path.resolve(__dirname, 'libs/shared-types/src/index.ts'),
+      },
+    ],
   },
 });

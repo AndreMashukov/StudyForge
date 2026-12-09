@@ -91,7 +91,7 @@ async function main(): Promise<void> {
       .parse(await signIn.json());
 
     const { accountSnapshotPayload } = await import(
-      '../src/triggers/support-cdc'
+      '../support/src/support-cdc'
     );
     const now = new Date();
     const current = buildUsagePeriodKey(now);

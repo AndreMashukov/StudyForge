@@ -8,10 +8,8 @@ import type {
   DocumentQuestionContext,
   DocumentReviseContext,
 } from '@shared-types';
-import {
-  DEFAULT_LLM_GENERATION_SETTINGS,
-  resolveDocumentContentFormat,
-} from '@shared-types';
+import { resolveDocumentContentFormat } from '@shared-types';
+import { DEFAULT_LLM_GENERATION_SETTINGS } from '@shared-types/llm-generation-settings';
 import {
   GeminiService,
   JsonSanitizer,

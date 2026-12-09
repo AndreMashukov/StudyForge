@@ -9,10 +9,12 @@ import {
   IFileContent,
   QuestionKnowledgeMetadata,
   resolveDocumentContentFormat,
-  DEFAULT_LLM_GENERATION_SETTINGS,
-  resolveLlmGenerationProfileSettings,
   type LlmGenerationProfileId,
 } from '@shared-types';
+import {
+  DEFAULT_LLM_GENERATION_SETTINGS,
+  resolveLlmGenerationProfileSettings,
+} from '@shared-types/llm-generation-settings';
 import { JsonSanitizer } from './json-sanitizer';
 import {
   QuizPromptBuilder,

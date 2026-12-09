@@ -3,7 +3,7 @@ import {
   stripRedactedThinking,
 } from './llm-response-text-utils';
 import type { ILlmGenerationRuntimeSettings } from '@shared-types';
-import { DEFAULT_LLM_GENERATION_SETTINGS } from '@shared-types';
+import { DEFAULT_LLM_GENERATION_SETTINGS } from '@shared-types/llm-generation-settings';
 import {
   normalizeGeminiUsageMetadata,
   normalizeOpenAiCompatibleUsage,

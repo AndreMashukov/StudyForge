@@ -13,9 +13,10 @@ export type TriggerKind = (typeof TRIGGER_KINDS)[number];
 
 export interface IFunctionExport {
   name: string;
+  codebase: string;
   trigger: TriggerKind;
   eventType: string | null;
-  /** Module specifier in functions/src/index.ts, or 'index' for inline exports, or null if unmapped. */
+  /** Module specifier in the codebase's entry point, 'index' for inline exports, or null if unmapped. */
   module: string | null;
   secrets: string[];
   /** HTTPS functions' `invoker` option (e.g. ['private']); null when unset. Callables are always public. */
@@ -53,7 +54,9 @@ export interface IReleaseFacts {
     exports: IFunctionExport[];
     forceAll: { value: boolean; reasons: string[] };
     graphAffected: IGraphHit[];
-    /** Changed files in some function's closure whose compiled JS is identical (ignored by the graph). */
+    /** Legacy module-level count, collected for PR previews. */
+    importGraphAffectedCount?: number;
+    /** TypeScript files relevant to the backend with identical per-file JavaScript. */
     typeOnlyChanges: string[];
     deletedFunctions: string[];
     missingSecrets: string[];
@@ -109,6 +112,7 @@ export type FunctionSource = 'all' | 'graph' | 'new' | 'llm';
 
 export interface IPlannedFunction {
   name: string;
+  codebase: string;
   sources: FunctionSource[];
   reasons: string[];
 }

@@ -20,7 +20,12 @@
     },
     "build": {
       "executor": "nx:run-commands",
-      "outputs": ["{workspaceRoot}/functions/lib/src/index.js"],
+      "outputs": [
+        "{projectRoot}/lib/src/index.js",
+        "{projectRoot}/lib/src/index.js.map",
+        "{projectRoot}/support/lib/src/index.js",
+        "{projectRoot}/support/lib/src/index.js.map"
+      ],
       "options": {
         "command": "node functions/esbuild.config.mjs"
       }
@@ -44,6 +49,7 @@
       "options": {
         "lintFilePatterns": [
           "functions/src/**/*.{ts,tsx}",
+          "functions/support/src/**/*.{ts,tsx}",
           "libs/backend/**/*.{ts,tsx}"
         ]
       }
@@ -78,6 +84,7 @@
     }
   },
   "implicitDependencies": [
+    "@study-forge/functions-support",
     "shared-types",
     "core",
     "llm",

@@ -103,8 +103,9 @@ export function validateProposal(raw: unknown, facts: IReleaseFacts): ProposalVa
   return errors.length > 0 ? { ok: false, errors } : { ok: true, proposal };
 }
 
-function addFunction(map: Map<string, IPlannedFunction>, name: string, source: FunctionSource, reason: string): void {
-  const existing = map.get(name) ?? { name, sources: [], reasons: [] };
+function addFunction(map: Map<string, IPlannedFunction>, entry: IFunctionExport, source: FunctionSource, reason: string): void {
+  const { name, codebase } = entry;
+  const existing = map.get(name) ?? { name, codebase, sources: [], reasons: [] };
   if (!existing.sources.includes(source)) existing.sources.push(source);
   existing.reasons.push(reason);
   map.set(name, existing);
@@ -121,17 +122,21 @@ export function mergePlan(facts: IReleaseFacts, proposal: LlmProposal | null, mo
 
   if (facts.functions.forceAll.value) {
     for (const entry of facts.functions.exports) {
-      addFunction(functions, entry.name, 'all', facts.functions.forceAll.reasons.join('; '));
+      addFunction(functions, entry, 'all', facts.functions.forceAll.reasons.join('; '));
     }
   }
   for (const hit of facts.functions.graphAffected) {
-    for (const reason of hit.reasons) addFunction(functions, hit.name, 'graph', reason);
+    const entry = exportsByName.get(hit.name);
+    if (!entry) throw new Error(`Release facts select unknown function ${hit.name}`);
+    for (const reason of hit.reasons) addFunction(functions, entry, 'graph', reason);
   }
   for (const entry of facts.functions.exports) {
-    if (entry.deployed === false) addFunction(functions, entry.name, 'new', 'not deployed yet');
+    if (entry.deployed === false) addFunction(functions, entry, 'new', 'not deployed yet');
   }
   for (const extra of proposal?.extraFunctions ?? []) {
-    addFunction(functions, extra.name, 'llm', extra.reason);
+    const entry = exportsByName.get(extra.name);
+    if (!entry) throw new Error(`Release proposal selects unknown function ${extra.name}`);
+    addFunction(functions, entry, 'llm', extra.reason);
   }
   const plannedFunctions = [...functions.values()].sort((a, b) => a.name.localeCompare(b.name));
 

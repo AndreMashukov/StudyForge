@@ -1,4 +1,4 @@
-import { buildUsagePeriodKey } from '@shared-types';
+import { buildUsagePeriodKey } from '@shared-types/usage-limits';
 import { GoogleAuth } from 'google-auth-library';
 import { getFirestore } from 'firebase-admin/firestore';
 import { logger } from 'firebase-functions';

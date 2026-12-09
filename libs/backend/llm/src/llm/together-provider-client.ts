@@ -1,5 +1,5 @@
 import * as functions from 'firebase-functions';
-import { DEFAULT_LLM_GENERATION_SETTINGS } from '@shared-types';
+import { DEFAULT_LLM_GENERATION_SETTINGS } from '@shared-types/llm-generation-settings';
 import { buildImageMegapixelUsage } from '@study-forge/backend-core/services/provider-cost';
 import type { LlmProviderClient } from './llm-provider-client';
 import {

@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
+import { DEFAULT_LLM_GENERATION_FLOWS } from '@shared-types';
 import {
-  DEFAULT_LLM_GENERATION_FLOWS,
   DEFAULT_LLM_GENERATION_PROFILES,
   DEFAULT_LLM_GENERATION_SETTINGS,
-} from '@shared-types';
+} from '@shared-types/llm-generation-settings';
 
 // Generation settings are code only (ADR 022). If this module ever reads
 // Firestore again, every call below throws.

@@ -5,7 +5,7 @@
  * Library reads and non-generation mutations are handled client-side via Firestore.
  */
 
-import './global-options';
+import '@study-forge/backend-core/lib/firebase-global-options';
 import { applyLangSmithProcessDefaults } from '@study-forge/backend-core/services/langsmith-tracing';
 
 applyLangSmithProcessDefaults();
@@ -132,15 +132,6 @@ export {
   syncMatchQuizSearchRecord,
   syncChatSearchRecord,
 } from './triggers/library-search-records';
-
-export {
-  accountSnapshotFromBilling,
-  accountSnapshotFromUsage,
-  accountSnapshotFromUser,
-  supportCommandCdc,
-  supportLeanProject,
-  supportTicketLeanProject,
-} from './triggers/support-cdc';
 
 export {
   retryAgentLibraryChanges,

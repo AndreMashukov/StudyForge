@@ -1,23 +1,19 @@
 /**
  * Deterministic function facts:
  * - which exports the bundle actually registers (by loading it, like the Firebase CLI does),
- * - which source module each export comes from (by parsing functions/src/index.ts),
- * - the import closure of each module (esbuild metafile).
- *
- * All functions ship in one esbuild bundle, so the bundle hash can't tell which function
- * changed. The closure of the module an export comes from can.
+ * - where each export is declared and what the entry point runs before it,
+ * - which files the legacy module-level comparison used to select deployments.
  */
 import { existsSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import * as esbuild from 'esbuild';
 import ts from 'typescript';
 import { z } from 'zod';
-import { FUNCTIONS_BUNDLE, PROJECT_ID } from './config';
+import { readCodebases, type IFunctionCodebase } from './codebases';
+import { PROJECT_ID } from './config';
 import { run } from './exec';
 import type { TriggerKind } from './schema';
-
-const FUNCTIONS_SRC = 'functions/src';
 
 // ---------------------------------------------------------------------------
 // index.ts parsing (pure)
@@ -30,10 +26,12 @@ export interface IIndexModules {
   reExportBindings: Map<string, string>;
   /** names declared directly in index.ts (`export const x = …`) */
   inlineExports: string[];
+  inlineDeclarations: Map<string, string>;
   /** non-export import statements: run for every function before any endpoint module */
   preambleImports: string[];
   /** `export * from` specifiers — their export names are unknown statically */
   starModules: string[];
+  unsupportedExports: boolean;
 }
 
 export function parseIndexModules(source: string): IIndexModules {
@@ -41,8 +39,11 @@ export function parseIndexModules(source: string): IIndexModules {
   const reExports = new Map<string, string>();
   const reExportBindings = new Map<string, string>();
   const inlineExports: string[] = [];
+  const inlineDeclarations = new Map<string, string>();
   const preambleImports: string[] = [];
   const starModules: string[] = [];
+  let unsupportedExports = false;
+  const setupStatements: ts.Statement[] = [];
 
   for (const statement of file.statements) {
     if (ts.isImportDeclaration(statement)) {
@@ -50,35 +51,59 @@ export function parseIndexModules(source: string): IIndexModules {
       continue;
     }
 
-    if (ts.isExportDeclaration(statement) && statement.moduleSpecifier && ts.isStringLiteral(statement.moduleSpecifier)) {
+    if (ts.isExportDeclaration(statement)) {
+      if (statement.isTypeOnly) continue;
+      if (!statement.moduleSpecifier || !ts.isStringLiteral(statement.moduleSpecifier)) {
+        unsupportedExports = true;
+        continue;
+      }
       const specifier = statement.moduleSpecifier.text;
       const clause = statement.exportClause;
       if (!clause) {
         starModules.push(specifier);
       } else if (ts.isNamedExports(clause)) {
         for (const element of clause.elements) {
+          if (element.isTypeOnly) continue;
           reExports.set(element.name.text, specifier);
           reExportBindings.set(element.name.text, (element.propertyName ?? element.name).text);
         }
+      } else {
+        unsupportedExports = true;
       }
       continue;
     }
 
+    if (ts.isExportAssignment(statement)) unsupportedExports = true;
     const isExported =
       ts.canHaveModifiers(statement) &&
       (ts.getModifiers(statement) ?? []).some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword);
-    if (!isExported) continue;
-
-    if (ts.isVariableStatement(statement)) {
-      for (const declaration of statement.declarationList.declarations) {
-        if (ts.isIdentifier(declaration.name)) inlineExports.push(declaration.name.text);
-      }
-    } else if (ts.isFunctionDeclaration(statement) && statement.name) {
-      inlineExports.push(statement.name.text);
+    if (!isExported) {
+      setupStatements.push(statement);
+      continue;
     }
+    if (ts.isInterfaceDeclaration(statement) || ts.isTypeAliasDeclaration(statement)) continue;
+
+    const declaration = ts.isVariableStatement(statement) && statement.declarationList.declarations.length === 1
+      ? statement.declarationList.declarations[0]?.name
+      : ts.isFunctionDeclaration(statement) ? statement.name : undefined;
+    if (!declaration || !ts.isIdentifier(declaration) ||
+        (ts.getModifiers(statement) ?? []).some((modifier) => modifier.kind === ts.SyntaxKind.DefaultKeyword)) {
+      unsupportedExports = true;
+      continue;
+    }
+    inlineExports.push(declaration.text);
+    inlineDeclarations.set(declaration.text, statement.getText(file));
   }
 
-  return { reExports, reExportBindings, inlineExports, preambleImports, starModules };
+  // A projected entry point keeps one inline declaration. Shared initialization
+  // must be independent of declarations that the projection leaves behind.
+  function referencesInlineExport(node: ts.Node): boolean {
+    return (ts.isIdentifier(node) && inlineDeclarations.has(node.text)) ||
+      (ts.forEachChild(node, (child) => referencesInlineExport(child) || undefined) ?? false);
+  }
+  unsupportedExports ||= inlineExports.length > 1 || setupStatements.some(referencesInlineExport);
+
+  return { reExports, reExportBindings, inlineExports, inlineDeclarations, preambleImports, starModules, unsupportedExports };
 }
 
 /**
@@ -117,6 +142,7 @@ export function remappedExports(before: IIndexModules, after: IIndexModules): st
 
 export interface IDiscoveredExport {
   name: string;
+  codebase: string;
   trigger: TriggerKind;
   eventType: string | null;
   secrets: string[];
@@ -164,12 +190,20 @@ function triggerKind(keys: string[]): TriggerKind {
 
 /** Requires a fresh `nx run functions:build` and installed functions/node_modules. */
 export function discoverExports(): IDiscoveredExport[] {
-  const bundle = resolve(FUNCTIONS_BUNDLE);
-  if (!existsSync(bundle)) {
-    throw new Error(`${FUNCTIONS_BUNDLE} not found — build functions first`);
+  const exports = readCodebases().flatMap(discoverCodebaseExports).sort((a, b) => a.name.localeCompare(b.name));
+  if (new Set(exports.map((entry) => entry.name)).size !== exports.length) {
+    throw new Error('A function is exported by more than one Firebase codebase');
   }
-  const result = run('node', ['-e', DISCOVERY_SCRIPT, bundle], {
-    cwd: resolve('functions'),
+  return exports;
+}
+
+function discoverCodebaseExports(codebase: IFunctionCodebase): IDiscoveredExport[] {
+  const bundle = resolve(codebase.bundle);
+  if (!existsSync(bundle)) {
+    throw new Error(`${codebase.bundle} not found — build functions first`);
+  }
+  const result = run(process.execPath, ['-e', DISCOVERY_SCRIPT, bundle], {
+    cwd: resolve(codebase.source),
     env: {
       ...process.env,
       GCLOUD_PROJECT: PROJECT_ID,
@@ -185,6 +219,7 @@ export function discoverExports(): IDiscoveredExport[] {
     .parse(JSON.parse(line.slice(DISCOVERY_MARKER.length)))
     .map((entry) => ({
       name: entry.name,
+      codebase: codebase.name,
       trigger: triggerKind(entry.triggerKeys),
       eventType: entry.eventType,
       secrets: [...new Set(entry.secrets)].sort(),
@@ -230,15 +265,15 @@ export async function runtimeChanged(path: string, before: string | null, after:
 // Import closures (esbuild metafile)
 // ---------------------------------------------------------------------------
 
-function resolveModuleFile(specifier: string): string {
-  const base = join(FUNCTIONS_SRC, specifier);
+function resolveModuleFile(sourceDir: string, specifier: string): string {
+  const base = join(sourceDir, specifier);
   const candidates = [`${base}.ts`, `${base}.tsx`, join(base, 'index.ts'), `${base}.js`, base];
   const found = candidates.find((candidate) => existsSync(candidate) && !candidate.endsWith('/'));
   if (!found) throw new Error(`Cannot resolve functions module ${specifier}`);
   return found;
 }
 
-async function loadExternals(): Promise<string[]> {
+export async function loadExternals(): Promise<string[]> {
   const loaded: unknown = await import(pathToFileURL(resolve('functions/esbuild.externals.mjs')).href);
   const parsed = z.object({ externalPackages: z.array(z.string()) }).parse(loaded);
   return parsed.externalPackages;
@@ -255,7 +290,8 @@ export interface IClosures {
   preamble: Set<string>;
 }
 
-export async function buildClosures(index: IIndexModules): Promise<IClosures> {
+export async function buildClosures(index: IIndexModules, entry: string): Promise<IClosures> {
+  const sourceDir = dirname(entry);
   const external = await loadExternals();
   const common: esbuild.BuildOptions = {
     absWorkingDir: process.cwd(),
@@ -273,7 +309,7 @@ export async function buildClosures(index: IIndexModules): Promise<IClosures> {
   const specifiers = [...new Set([...index.reExports.values(), ...index.starModules])];
   const entryPoints: Record<string, string> = {};
   specifiers.forEach((specifier, i) => {
-    entryPoints[`m${i}`] = `./${resolveModuleFile(specifier)}`;
+    entryPoints[`m${i}`] = `./${resolveModuleFile(sourceDir, specifier)}`;
   });
 
   const modules = new Map<string, Set<string>>();
@@ -291,7 +327,7 @@ export async function buildClosures(index: IIndexModules): Promise<IClosures> {
     ...common,
     stdin: {
       contents: index.preambleImports.join('\n'),
-      resolveDir: resolve(FUNCTIONS_SRC),
+      resolveDir: resolve(sourceDir),
       sourcefile: '__release_preamble__.ts',
       loader: 'ts',
     },

@@ -20,8 +20,6 @@ export const LLM_MAX_TOKENS = 16_000;
 /** Extra warnings are dropped, not rejected — they're informational and shouldn't fail a release. */
 export const LLM_MAX_WARNINGS = 5;
 
-export const FUNCTIONS_ENTRY = 'functions/src/index.ts';
-export const FUNCTIONS_BUNDLE = 'functions/lib/src/index.js';
 export const MIGRATIONS_DIR = 'scripts/migrations';
 export const WORKSPACE_AGENT_KNOWLEDGE_PATH = 'docs/workspace-agent-knowledge-base.md';
 
@@ -30,17 +28,13 @@ export const LEDGER_COLLECTION = '_releaseMigrations';
 export const LEDGER_META_DOC = '_releaseMeta/migrationLedger';
 
 /**
- * Any change here can alter every function in the single esbuild bundle,
- * so the import graph can't narrow it down: deploy all functions.
+ * These files can change the toolchain or bundled dependencies across codebases.
+ * The source comparison uses the same installed toolchain on both sides.
  */
 export const FORCE_ALL_FUNCTION_PATHS = [
   'package.json',
   'yarn.lock',
   'tsconfig.base.json',
-  'functions/package.json',
-  'functions/yarn.lock',
-  'functions/package-lock.json',
-  'functions/tsconfig.json',
   'functions/esbuild.config.mjs',
   'functions/esbuild.externals.mjs',
 ];

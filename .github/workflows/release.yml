@@ -130,6 +130,10 @@ jobs:
         run: yarn install --frozen-lockfile --ignore-engines
         working-directory: functions
 
+      - if: steps.scope.outputs.mobile_only == 'false'
+        run: yarn install --frozen-lockfile --ignore-engines
+        working-directory: functions/support
+
       - name: Check release pipeline code
         if: steps.scope.outputs.mobile_only == 'false'
         run: yarn release:typecheck && yarn release:test
@@ -152,7 +156,8 @@ jobs:
         if: steps.scope.outputs.mobile_only == 'false'
         env:
           DEPLOY_ALL: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_all && '--deploy-all' || '' }}
-        run: yarn tsx scripts/release/facts.ts --base "$NX_BASE" --head "$NX_HEAD" --out .release/facts.json $DEPLOY_ALL
+          PREVIEW: ${{ github.event_name == 'pull_request' && '--preview' || '' }}
+        run: yarn tsx scripts/release/facts.ts --base "$NX_BASE" --head "$NX_HEAD" --out .release/facts.json $DEPLOY_ALL $PREVIEW
 
       - name: Plan release (MiniMax)
         if: steps.scope.outputs.mobile_only == 'false'
@@ -214,6 +219,9 @@ jobs:
 
       - run: yarn install --frozen-lockfile --ignore-engines
         working-directory: functions
+
+      - run: yarn install --frozen-lockfile --ignore-engines
+        working-directory: functions/support
 
       - uses: actions/download-artifact@v4
         with:

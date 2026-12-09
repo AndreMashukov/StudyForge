@@ -1,0 +1,15 @@
+{
+  "name": "@study-forge/functions-support",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "functions/support/src",
+  "projectType": "application",
+  "tags": ["type:app", "scope:backend"],
+  "targets": {
+    "lint": {
+      "executor": "@nx/eslint:lint",
+      "options": {
+        "lintFilePatterns": ["functions/support/src/**/*.ts"]
+      }
+    }
+  }
+}

@@ -7,7 +7,7 @@ import {
   buildProviderCostContext,
   runWithProviderCostContext,
 } from '@study-forge/backend-core/services/provider-cost';
-import { getBillingConfig } from '@study-forge/backend-core/services/billing-service';
+import { getBillingConfig } from '@study-forge/backend-core/services/billing-state';
 import {
   commitUsageReservation,
   refundUsageReservation,

@@ -9,7 +9,7 @@ import { workspaceAgentKnowledgeFacts } from './workspace-agent-knowledge';
 const PROJECT = 'study-forge-202604';
 
 function fn(name: string, overrides: Partial<IFunctionExport> = {}): IFunctionExport {
-  return { name, trigger: 'callable', eventType: null, module: './endpoints/x', secrets: [], invoker: null, deployed: true, ...overrides };
+  return { name, codebase: 'default', trigger: 'callable', eventType: null, module: './endpoints/x', secrets: [], invoker: null, deployed: true, ...overrides };
 }
 
 function facts(overrides: Partial<IReleaseFacts> = {}): IReleaseFacts {
@@ -260,6 +260,20 @@ describe('mergePlan', () => {
     expect(plan.functions.map((entry) => entry.name)).toContain('generateQuiz');
   });
 
+  it('keeps a moved function in its new codebase without granting new endpoint IAM', () => {
+    const base = facts();
+    const plan = mergePlan({
+      ...base,
+      functions: {
+        ...base.functions,
+        exports: [fn('supportCommandCdc', { codebase: 'support', trigger: 'event' })],
+        graphAffected: [{ name: 'supportCommandCdc', reasons: ['Firebase codebase changed from default to support'] }],
+      },
+    }, emptyProposal, 'model');
+    expect(plan.functions).toEqual([expect.objectContaining({ name: 'supportCommandCdc', codebase: 'support', sources: ['graph'] })]);
+    expect(plan.iamGrants).toEqual([]);
+  });
+
   it('takes the migration phase from the script tag, never from the LLM', () => {
     const plan = mergePlan(facts(), { ...emptyProposal, migrations: [{ script: 'backfill-new.ts', reason: 'backs new field' }] }, 'model');
     expect(plan.migrations).toEqual([{ script: 'backfill-new.ts', phase: 'post-functions', reason: 'backs new field' }]);
@@ -315,7 +329,7 @@ describe('mergePlan', () => {
 
 describe('newRetryWorkers', () => {
   it('selects only newly deployed retry-enabled workers', () => {
-    const planned = (name: string, source: 'new' | 'graph') => ({ name, sources: [source], reasons: [] });
+    const planned = (name: string, source: 'new' | 'graph') => ({ name, codebase: 'default', sources: [source], reasons: [] });
     const selected = newRetryWorkers([
       planned('runAgentLibraryChanges', 'graph'),
       planned('retryAgentLibraryChanges', 'new'),

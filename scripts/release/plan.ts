@@ -47,7 +47,13 @@ async function main(): Promise<void> {
   }
 
   writeFileSync(out, `${JSON.stringify(plan, null, 2)}\n`);
-  writeFileSync(summaryPath, renderPlanMarkdown(plan, { preview, runUrl: runUrl() }));
+  const imports = facts.functions.importGraphAffectedCount;
+  const compiled = facts.functions.forceAll.value ? facts.functions.exports.length : facts.functions.graphAffected.length;
+  writeFileSync(summaryPath, renderPlanMarkdown(plan, {
+    preview,
+    runUrl: runUrl(),
+    comparison: imports === undefined ? undefined : { compiled, imports },
+  }));
   console.log(readFileSync(summaryPath, 'utf8'));
 
   if (!preview && plan.blockers.length > 0) {

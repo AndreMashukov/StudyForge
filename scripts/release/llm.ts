@@ -22,7 +22,7 @@ const SYSTEM_PROMPT = `You are the release planner for StudyForge, a Firebase ap
 
 Code has already decided, deterministically, and you cannot change:
 - whether the web app deploys, and whether Firestore rules / indexes / storage rules deploy;
-- the floor set of functions to deploy (import-graph hits, new exports, force-all);
+- the floor set of functions to deploy (compiled code changes, codebase moves, new exports, and broader deployment when required);
 - the public run.invoker grant for every new callable/HTTPS function (never propose "allUsers" yourself);
 - whether to publish and re-index Platform agent knowledge in Firestore. When workspaceAgentKnowledge.status is "publish", mention the planned publication and re-indexing in the summary.
 
@@ -36,7 +36,7 @@ Your job is only to propose additions, as one JSON object:
 }
 
 Rules:
-- extraFunctions: only exported functions NOT already in the floor whose behaviour changes in ways an import graph cannot see (e.g. a Firestore document shape or path they read changed elsewhere, a Pub/Sub message contract changed by a publisher). Usually empty.
+- extraFunctions: only exported functions whose behaviour changes through a separate runtime dependency such as a Firestore path, stored data shape or Pub/Sub contract. Pick only functions outside the floor. Usually empty.
 - iamGrants: only when the diff creates a new caller relationship (a function now enqueues to a task queue, publishes to a topic, or invokes another function as a service account). Allowed role → resourceType pairs: ${Object.entries(LLM_IAM_ALLOWLIST)
   .map(([role, type]) => `${role} → ${type}`)
   .join(', ')}. Members: only "serviceAccount:<full email>" where the email is copied exactly from functions.runtimeServiceAccounts. Never write a placeholder or partial member; if you cannot name the exact member, write a warning instead of a grant. A function running as the same runtime service account as an existing caller of the same kind (e.g. another function already enqueues to a task queue) already has the permission at project level — propose nothing. Never propose project-level roles; put those in warnings instead. Usually empty.
@@ -65,6 +65,7 @@ function factsForPrompt(facts: IReleaseFacts): string {
       typeOnlyChanges: facts.functions.typeOnlyChanges,
       exports: facts.functions.exports.map((entry) => ({
         name: entry.name,
+        codebase: entry.codebase,
         trigger: entry.trigger,
         eventType: entry.eventType,
         module: entry.module,

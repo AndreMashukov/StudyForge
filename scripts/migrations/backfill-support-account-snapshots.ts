@@ -17,7 +17,7 @@ import {
 import {
   readAccountSnapshot,
   type IAccountSnapshotEvent,
-} from '../../functions/src/triggers/account-snapshot';
+} from '../../functions/support/src/account-snapshot';
 import { buildUsagePeriodKey } from '../../libs/shared-types/src/usage-limits';
 
 const PAGE_SIZE = 500;

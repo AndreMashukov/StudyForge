@@ -14,6 +14,7 @@
 import { spawn } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { functionSelector } from './codebases';
 import { MIGRATIONS_DIR, PROJECT_ID, REGION } from './config';
 import { readArg, requireArg, runOrThrow } from './exec';
 import { isApplied, recordApplied } from './migrations';
@@ -144,18 +145,23 @@ async function runMigrations(plan: IReleasePlan): Promise<void> {
 
 async function deployFunctions(plan: IReleasePlan): Promise<void> {
   if (plan.functions.length === 0) return;
+  const built = new Map(discoverExports().map((entry) => [entry.name, entry]));
+  for (const entry of plan.functions) {
+    if (built.get(entry.name)?.codebase !== entry.codebase) {
+      throw new Error(`The built Firebase codebases do not match the Release plan for ${entry.name}.`);
+    }
+  }
   const retryWorkers = newRetryWorkers(plan.functions);
   if (retryWorkers.length > 0) {
     // Firebase requires --force when a new event handler enables retries.
     // Limit it to the built workers so other functions retain their normal safeguards.
-    const built = discoverExports();
     for (const worker of retryWorkers) {
-      if (!built.some((entry) => entry.name === worker.name && entry.trigger === 'event')) {
+      if (built.get(worker.name)?.trigger !== 'event') {
         throw new Error(`The retry-enabled worker ${worker.name} is missing from the built functions bundle.`);
       }
     }
     await firebaseDeploy(
-      retryWorkers.map((entry) => `functions:${assertFunctionName(entry.name)}`),
+      retryWorkers.map((entry) => functionSelector(entry.name, entry.codebase)),
       `release ${plan.head.slice(0, 7)} retry workers`,
       true,
     );
@@ -163,7 +169,7 @@ async function deployFunctions(plan: IReleasePlan): Promise<void> {
   // Always an explicit list: `--only functions` would try to delete functions missing from source.
   const only = plan.functions
     .filter((entry) => !retryWorkers.includes(entry))
-    .map((entry) => `functions:${assertFunctionName(entry.name)}`);
+    .map((entry) => functionSelector(entry.name, entry.codebase));
   if (only.length === 0) return;
   await firebaseDeploy(only, `release ${plan.head.slice(0, 7)} functions`);
 }

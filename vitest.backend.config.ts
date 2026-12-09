@@ -3,48 +3,52 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   resolve: {
-    alias: {
-      '@shared-types': path.resolve(
-        __dirname,
-        'libs/shared-types/src/index.ts',
-      ),
-      '@study-forge/backend-core': path.resolve(
-        __dirname,
-        'libs/backend/core/src',
-      ),
-      '@study-forge/backend-directories': path.resolve(
-        __dirname,
-        'libs/backend/directories/src',
-      ),
-      '@study-forge/backend-documents': path.resolve(
-        __dirname,
-        'libs/backend/documents/src',
-      ),
-      '@study-forge/backend-generation': path.resolve(
-        __dirname,
-        'libs/backend/generation/src',
-      ),
-      '@study-forge/backend-artifacts': path.resolve(
-        __dirname,
-        'libs/backend/artifacts/src',
-      ),
-      '@study-forge/backend-agent': path.resolve(
-        __dirname,
-        'libs/backend/agent/src',
-      ),
-      '@study-forge/backend-llm': path.resolve(
-        __dirname,
-        'libs/backend/llm/src',
-      ),
-      '@google/adk': path.resolve(
-        __dirname,
-        'functions/node_modules/@google/adk',
-      ),
-      '@google/genai': path.resolve(
-        __dirname,
-        'functions/node_modules/@google/genai',
-      ),
-    },
+    alias: [
+      {
+        find: /^@shared-types\/(.+)$/,
+        replacement: path.resolve(__dirname, 'libs/shared-types/src/$1'),
+      },
+      {
+        find: '@shared-types',
+        replacement: path.resolve(__dirname, 'libs/shared-types/src/index.ts'),
+      },
+      {
+        find: '@study-forge/backend-core',
+        replacement: path.resolve(__dirname, 'libs/backend/core/src'),
+      },
+      {
+        find: '@study-forge/backend-directories',
+        replacement: path.resolve(__dirname, 'libs/backend/directories/src'),
+      },
+      {
+        find: '@study-forge/backend-documents',
+        replacement: path.resolve(__dirname, 'libs/backend/documents/src'),
+      },
+      {
+        find: '@study-forge/backend-generation',
+        replacement: path.resolve(__dirname, 'libs/backend/generation/src'),
+      },
+      {
+        find: '@study-forge/backend-artifacts',
+        replacement: path.resolve(__dirname, 'libs/backend/artifacts/src'),
+      },
+      {
+        find: '@study-forge/backend-agent',
+        replacement: path.resolve(__dirname, 'libs/backend/agent/src'),
+      },
+      {
+        find: '@study-forge/backend-llm',
+        replacement: path.resolve(__dirname, 'libs/backend/llm/src'),
+      },
+      {
+        find: '@google/adk',
+        replacement: path.resolve(__dirname, 'functions/node_modules/@google/adk'),
+      },
+      {
+        find: '@google/genai',
+        replacement: path.resolve(__dirname, 'functions/node_modules/@google/genai'),
+      },
+    ],
   },
   test: {
     // Own folder: parallel CI test runs from the repo root must not share coverage/.tmp.

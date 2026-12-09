@@ -1,0 +1,13 @@
+{
+  "name": "@study-forge/functions-support",
+  "private": true,
+  "main": "lib/src/index.js",
+  "engines": {
+    "node": "22"
+  },
+  "dependencies": {
+    "firebase-admin": "13.6.0",
+    "firebase-functions": "6.4.0",
+    "google-auth-library": "9.15.1"
+  }
+}

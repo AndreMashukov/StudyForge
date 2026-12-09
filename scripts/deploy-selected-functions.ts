@@ -1,4 +1,6 @@
 import { spawnSync } from 'node:child_process';
+import { functionSelector } from './release/codebases';
+import { discoverExports } from './release/function-graph';
 
 const DEFAULT_PROJECT = 'study-forge-202604';
 
@@ -24,24 +26,21 @@ function readBooleanOption(name: string): boolean {
   return process.argv.includes(`--${name}`) || readOption(name) === 'true';
 }
 
-function normalizeFunctionName(name: string): string {
-  const trimmed = name.trim();
-  return trimmed.startsWith('functions:') ? trimmed : `functions:${trimmed}`;
-}
-
 function readDeployOptions(): IDeployOptions {
   const rawFunctions = readOption('functions');
-  const functions = rawFunctions
-    ?.split(',')
-    .map(normalizeFunctionName)
-    .filter((name) => name !== 'functions:') ?? [];
+  const names = rawFunctions?.split(',').map((name) => name.trim().replace(/^functions:/, '')).filter(Boolean) ?? [];
 
-  if (functions.length === 0) {
+  if (names.length === 0) {
     throw new Error(
       'Provide at least one function: nx run functions:deploy-selected --functions=createApiKey,listApiKeys'
     );
   }
 
+  const codebases = new Map(discoverExports().map(({ name, codebase }) => [name, codebase]));
+  const functions = names.map((name) => {
+    const codebase = codebases.get(name);
+    return codebase ? functionSelector(name, codebase) : `functions:${name}`;
+  });
   return {
     functions,
     project: readOption('firebase-project') || readOption('firebaseProject') || readOption('project') || DEFAULT_PROJECT,

@@ -1,22 +1,18 @@
 import { randomUUID } from 'node:crypto';
 import {
-  buildUsagePeriodKey,
-  calculateRemainingOverageCapCents,
-  DEFAULT_PAYG_MONTHLY_CAP_CENTS,
-  DEFAULT_PRICE_PER_CREDIT_CENTS,
   isSubscriptionStatus,
-  parseScheduledSubscriptionChange,
   roundInvoiceAmountCents,
-  type BillingStatus,
-  type IBillingConfig,
-  type ICreateBillingPortalSessionRequest,
-  type ICreateBillingPortalSessionResponse,
-  type IScheduledSubscriptionChange,
-  type ISubscriptionPlanSummary,
-  type IUpdatePayAsYouGoSettingsRequest,
-  type IUsagePayAsYouGoSummary,
-  type IUserBillingState,
-  type SubscriptionStatus,
+} from '@shared-types/billing';
+import { buildUsagePeriodKey } from '@shared-types/usage-limits';
+import type {
+  BillingStatus,
+  ICreateBillingPortalSessionRequest,
+  ICreateBillingPortalSessionResponse,
+  IScheduledSubscriptionChange,
+  ISubscriptionPlanSummary,
+  IUpdatePayAsYouGoSettingsRequest,
+  IUserBillingState,
+  SubscriptionStatus,
 } from '@shared-types';
 import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 import { logger } from 'firebase-functions';
@@ -31,44 +27,30 @@ import {
   scheduledCancellationAt,
   stripeObjectId,
 } from './stripe-subscription-portal';
-import type { IUsageBillingContext } from './usage-limits-logic';
+import {
+  billingStateRef,
+  getBillingConfig,
+  getUserBillingState,
+  parseOptionalNonEmptyString,
+  parseUserBillingState,
+  shouldAssignPaidPlan,
+} from './billing-state';
+
+export {
+  billingStateRef,
+  buildPayAsYouGoSummary,
+  buildUsageBillingContext,
+  getBillingConfig,
+  getUserBillingState,
+  parseUserBillingState,
+} from './billing-state';
 
 const USERS_COLLECTION = 'users';
-const BILLING_CONFIG_COLLECTION = 'billingConfig';
-const BILLING_CONFIG_DOC_ID = 'global';
-const BILLING_STATE_DOC_ID = 'current';
 const USAGE_LIMITS_SETUPS_COLLECTION = 'usageLimitsSetups';
 const USER_GROUPS_COLLECTION = 'userGroups';
 
-export function billingStateRef(userId: string) {
-  return getFirestore()
-    .collection(USERS_COLLECTION)
-    .doc(userId)
-    .collection('billing')
-    .doc(BILLING_STATE_DOC_ID);
-}
-
-function billingConfigRef() {
-  return getFirestore()
-    .collection(BILLING_CONFIG_COLLECTION)
-    .doc(BILLING_CONFIG_DOC_ID);
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
-}
-
-function parseBillingStatus(value: unknown): BillingStatus {
-  if (
-    value === 'none' ||
-    value === 'payment_method_required' ||
-    value === 'active' ||
-    value === 'past_due' ||
-    value === 'disabled'
-  ) {
-    return value;
-  }
-  return 'none';
 }
 
 function parseOptionalPositiveInteger(value: unknown): number | undefined {
@@ -78,89 +60,6 @@ function parseOptionalPositiveInteger(value: unknown): number | undefined {
     value >= 0
     ? value
     : undefined;
-}
-
-function parseOptionalNonEmptyString(value: unknown): string | undefined {
-  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
-}
-
-function parseStoredPricePerCreditCents(
-  data: FirebaseFirestore.DocumentData | undefined,
-): number | undefined {
-  const record = data ?? {};
-  return typeof record.pricePerCreditCents === 'number' &&
-    record.pricePerCreditCents > 0
-    ? record.pricePerCreditCents
-    : undefined;
-}
-
-export function parseUserBillingState(
-  data: FirebaseFirestore.DocumentData | undefined,
-  options?: { defaultPricePerCreditCents?: number },
-): IUserBillingState {
-  const record = data ?? {};
-  const storedPrice = parseStoredPricePerCreditCents(record);
-  const subscriptionStatus = isSubscriptionStatus(record.subscriptionStatus)
-    ? record.subscriptionStatus
-    : 'none';
-  const subscriptionCurrentPeriodEnd = parseOptionalNonEmptyString(
-    record.subscriptionCurrentPeriodEnd,
-  );
-  const legacyCancellation: IScheduledSubscriptionChange | undefined =
-    record.cancelAtPeriodEnd === true &&
-    subscriptionCurrentPeriodEnd &&
-    shouldAssignPaidPlan(subscriptionStatus)
-      ? {
-          kind: 'cancellation',
-          effectiveAt: subscriptionCurrentPeriodEnd,
-          destinationPlanName: 'Free',
-        }
-      : undefined;
-
-  return {
-    stripeCustomerId:
-      typeof record.stripeCustomerId === 'string'
-        ? record.stripeCustomerId
-        : undefined,
-    stripeSubscriptionId:
-      typeof record.stripeSubscriptionId === 'string'
-        ? record.stripeSubscriptionId
-        : undefined,
-    stripePriceId:
-      typeof record.stripePriceId === 'string'
-        ? record.stripePriceId
-        : undefined,
-    defaultPaymentMethodId:
-      typeof record.defaultPaymentMethodId === 'string'
-        ? record.defaultPaymentMethodId
-        : undefined,
-    payAsYouGoEnabled: record.payAsYouGoEnabled === true,
-    monthlyCapCents:
-      typeof record.monthlyCapCents === 'number' && record.monthlyCapCents > 0
-        ? record.monthlyCapCents
-        : DEFAULT_PAYG_MONTHLY_CAP_CENTS,
-    pricePerCreditCents:
-      storedPrice ??
-      options?.defaultPricePerCreditCents ??
-      DEFAULT_PRICE_PER_CREDIT_CENTS,
-    billingStatus: parseBillingStatus(record.billingStatus),
-    subscriptionStatus,
-    subscriptionUsageLimitsSetupId:
-      typeof record.subscriptionUsageLimitsSetupId === 'string'
-        ? record.subscriptionUsageLimitsSetupId
-        : undefined,
-    subscriptionUserGroupId:
-      typeof record.subscriptionUserGroupId === 'string'
-        ? record.subscriptionUserGroupId
-        : undefined,
-    subscriptionCurrentPeriodEnd,
-    cancelAtPeriodEnd: record.cancelAtPeriodEnd === true,
-    scheduledSubscriptionChange:
-      parseScheduledSubscriptionChange(record.scheduledSubscriptionChange) ??
-      legacyCancellation,
-    updatedAt:
-      typeof record.updatedAt === 'string' ? record.updatedAt : undefined,
-  };
 }
 
 interface IBillingStateWrite {
@@ -188,20 +87,6 @@ function buildBillingStateWrite(
     Object.entries(fields).filter(([, value]) => value !== undefined),
   );
   return { ...write, updatedAt: new Date().toISOString() };
-}
-
-export async function getBillingConfig(): Promise<IBillingConfig> {
-  const snapshot = await billingConfigRef().get();
-  const data = snapshot.data() ?? {};
-  const pricePerCreditCents =
-    typeof data.pricePerCreditCents === 'number' && data.pricePerCreditCents > 0
-      ? data.pricePerCreditCents
-      : DEFAULT_PRICE_PER_CREDIT_CENTS;
-
-  return {
-    pricePerCreditCents,
-    updatedAt: typeof data.updatedAt === 'string' ? data.updatedAt : undefined,
-  };
 }
 
 function parseSubscriptionPlan(
@@ -357,79 +242,6 @@ async function getDefaultRegistrationGroupId(): Promise<string> {
   }
 
   return group.id;
-}
-
-export async function getUserBillingState(
-  userId: string,
-): Promise<IUserBillingState> {
-  const config = await getBillingConfig();
-  const snapshot = await billingStateRef(userId).get();
-  return parseUserBillingState(snapshot.data(), {
-    defaultPricePerCreditCents: config.pricePerCreditCents,
-  });
-}
-
-export function buildUsageBillingContext(
-  billing: IUserBillingState,
-  periodData: FirebaseFirestore.DocumentData,
-): IUsageBillingContext {
-  const overageAmountCents =
-    typeof periodData.overageAmountCents === 'number'
-      ? periodData.overageAmountCents
-      : 0;
-  const reservedOverageAmountCents =
-    typeof periodData.reservedOverageAmountCents === 'number'
-      ? periodData.reservedOverageAmountCents
-      : 0;
-  const cancellation = billing.scheduledSubscriptionChange;
-  const cancellationTookEffect =
-    cancellation?.kind === 'cancellation' &&
-    Date.parse(cancellation.effectiveAt) <= Date.now();
-
-  return {
-    payAsYouGoEnabled:
-      billing.payAsYouGoEnabled &&
-      billing.billingStatus === 'active' &&
-      !cancellationTookEffect,
-    hasPaymentMethod: Boolean(billing.defaultPaymentMethodId),
-    monthlyCapCents: billing.monthlyCapCents,
-    pricePerCreditCents: billing.pricePerCreditCents,
-    overageAmountCents,
-    reservedOverageAmountCents,
-  };
-}
-
-export function buildPayAsYouGoSummary(
-  billing: IUserBillingState,
-  periodData: FirebaseFirestore.DocumentData,
-): IUsagePayAsYouGoSummary {
-  const overageAmountCents =
-    typeof periodData.overageAmountCents === 'number' ? periodData.overageAmountCents : 0;
-  const reservedOverageAmountCents =
-    typeof periodData.reservedOverageAmountCents === 'number'
-      ? periodData.reservedOverageAmountCents
-      : 0;
-  const spentOverageCredits =
-    typeof periodData.spentOverageCredits === 'number' ? periodData.spentOverageCredits : 0;
-  const reservedOverageCredits =
-    typeof periodData.reservedOverageCredits === 'number' ? periodData.reservedOverageCredits : 0;
-
-  return {
-    enabled: billing.payAsYouGoEnabled && billing.billingStatus === 'active',
-    monthlyCapCents: billing.monthlyCapCents,
-    remainingCapCents: calculateRemainingOverageCapCents({
-      monthlyCapCents: billing.monthlyCapCents,
-      overageAmountCents,
-      reservedOverageAmountCents,
-    }),
-    spentOverageAmountCents: overageAmountCents,
-    reservedOverageAmountCents,
-    spentOverageCredits,
-    reservedOverageCredits,
-    pricePerCreditCents: billing.pricePerCreditCents,
-    billingStatus: billing.billingStatus,
-    hasPaymentMethod: Boolean(billing.defaultPaymentMethodId),
-  };
 }
 
 export class BillingError extends Error {
@@ -1168,10 +980,6 @@ function mapStripeSubscriptionStatus(
 ): SubscriptionStatus {
   if (status === 'incomplete_expired') return 'canceled';
   return isSubscriptionStatus(status) ? status : 'none';
-}
-
-function shouldAssignPaidPlan(status: SubscriptionStatus): boolean {
-  return status === 'active' || status === 'trialing' || status === 'past_due';
 }
 
 function isSameBillingSnapshot(
