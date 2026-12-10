@@ -1,5 +1,5 @@
 import React from 'react';
-import { Check, Crown } from 'lucide-react';
+import { AlertTriangle, Check, Crown } from 'lucide-react';
 import {
   Card,
   CardContent,
@@ -179,7 +179,21 @@ export const SubscriptionPlansCard: React.FC<ISubscriptionPlansCardProps> = ({
                       per day
                     </li>
                   </ul>
-                  <div className="mt-5">
+                  <div className="mt-5 space-y-2">
+                    {isCurrent && scheduledChange ? (
+                      <p className="flex items-start gap-2 text-sm font-medium text-amber-800 dark:text-amber-300">
+                        <AlertTriangle
+                          className="mt-0.5 h-4 w-4 shrink-0"
+                          aria-hidden
+                        />
+                        <span>
+                          Switches to {scheduledChange.destinationPlanName} on{' '}
+                          <time dateTime={scheduledChange.effectiveAt}>
+                            {formatDateWithOptions(scheduledChange.effectiveAt)}
+                          </time>
+                        </span>
+                      </p>
+                    ) : null}
                     {canCancelSubscription && (plan.isFreePlan || isCurrent) ? (
                       <div className="space-y-2">
                         <Button
