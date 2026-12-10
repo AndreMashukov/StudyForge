@@ -1,5 +1,8 @@
 import { initializeApp, getApps } from 'firebase/app';
-import { getAuth, connectAuthEmulator } from 'firebase/auth';
+import ReactNativeAsyncStorage from '@react-native-async-storage/async-storage';
+import { connectAuthEmulator, getAuth, initializeAuth } from 'firebase/auth';
+// firebase/auth only ships web typings; the RN persistence helper lives in @firebase/auth.
+import { getReactNativePersistence } from '@firebase/auth';
 import { getFirestore, connectFirestoreEmulator } from 'firebase/firestore';
 import { getFunctions, connectFunctionsEmulator } from 'firebase/functions';
 import { getStorage, connectStorageEmulator } from 'firebase/storage';
@@ -18,7 +21,18 @@ const app =
 
 initializeMobileAppCheck(app);
 
-export const auth = getAuth(app);
+function createAuth() {
+  try {
+    return initializeAuth(app, {
+      persistence: getReactNativePersistence(ReactNativeAsyncStorage),
+    });
+  } catch {
+    // Hot reload re-runs this module after Auth is already initialised.
+    return getAuth(app);
+  }
+}
+
+export const auth = createAuth();
 export const db = getFirestore(app);
 export const functions = getFunctions(app, FIREBASE_FUNCTIONS_REGION);
 export const storage = getStorage(app);

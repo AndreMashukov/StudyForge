@@ -15,6 +15,8 @@ const DEFAULT_TOKEN_TTL_MS = 55 * 60 * 1000;
 
 let appCheckReadyPromise: Promise<void> | undefined;
 let appCheckInitialized = false;
+let jsAppCheckInitialized = false;
+let registeredJsApp: FirebaseApp | undefined;
 let nativeAppCheckInstance: Awaited<
   ReturnType<typeof initializeNativeAppCheck>
 > | null = null;
@@ -78,6 +80,7 @@ export function initializeMobileAppCheck(jsApp: FirebaseApp): void {
   if (useFirebaseEmulator() || appCheckInitialized) {
     return;
   }
+  registeredJsApp = jsApp;
   appCheckInitialized = true;
 
   appCheckReadyPromise = (async () => {
@@ -87,18 +90,22 @@ export function initializeMobileAppCheck(jsApp: FirebaseApp): void {
     });
     nativeAppCheckInstance = nativeAppCheck;
 
-    initializeJsAppCheck(jsApp, {
-      provider: new CustomProvider({
-        getToken: async () => {
-          const { token } = await getToken(nativeAppCheck, false);
-          return {
-            token,
-            expireTimeMillis: resolveExpireTimeMillis(token),
-          };
-        },
-      }),
-      isTokenAutoRefreshEnabled: true,
-    });
+    // The JS SDK allows one App Check per app, so a retry must not initialise it twice.
+    if (!jsAppCheckInitialized) {
+      initializeJsAppCheck(jsApp, {
+        provider: new CustomProvider({
+          getToken: async () => {
+            const { token } = await getToken(nativeAppCheck, false);
+            return {
+              token,
+              expireTimeMillis: resolveExpireTimeMillis(token),
+            };
+          },
+        }),
+        isTokenAutoRefreshEnabled: true,
+      });
+      jsAppCheckInitialized = true;
+    }
 
     const debugToken = resolveAppCheckDebugToken();
     console.log(
@@ -113,7 +120,9 @@ export function initializeMobileAppCheck(jsApp: FirebaseApp): void {
     }
     console.log('✅ App Check token ready');
   })().catch((error: unknown) => {
+    // Drop the rejected promise so the next call retries instead of failing forever.
     appCheckInitialized = false;
+    appCheckReadyPromise = undefined;
     const message = error instanceof Error ? error.message : String(error);
     console.error(
       '🔥 App Check token fetch failed. For __DEV__: register a debug token in Firebase Console → App Check → StudyForge Capture (Android/iOS) → Manage debug tokens, then set NX_PUBLIC_FIREBASE_APPCHECK_DEBUG_TOKEN in .env.local (or register the UUID from `adb logcat | grep DebugAppCheckProvider`).',
@@ -124,6 +133,9 @@ export function initializeMobileAppCheck(jsApp: FirebaseApp): void {
 }
 
 export async function waitForAppCheckReady(): Promise<void> {
+  if (!appCheckReadyPromise && registeredJsApp) {
+    initializeMobileAppCheck(registeredJsApp);
+  }
   if (appCheckReadyPromise) {
     await appCheckReadyPromise;
   }
