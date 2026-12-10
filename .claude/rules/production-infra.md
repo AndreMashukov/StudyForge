@@ -24,7 +24,7 @@ Production deploys via GitHub Actions on push to `main` — see `scripts/release
 |--------|---------|
 | `ANTHROPIC_API_KEY` (secret) | Release planner LLM (MiniMax) |
 | `ANTHROPIC_BASE_URL` (optional variable) | Release planner endpoint; defaults to `https://api.minimax.io/anthropic` |
-| `ANTHROPIC_MODEL` (optional variable) | Release planner model; defaults to `MiniMax-M3.1-Flash` |
+| `ANTHROPIC_MODEL` (optional variable) | Release planner model; defaults to `MiniMax-M4` |
 | `GCP_WIF_PROVIDER` (variable) | Workload Identity Federation provider — from `scripts/release/setup-release-identity.sh` |
 | `GCP_RELEASE_SA` (variable) | Deploy service account (main only) |
 | `GCP_RELEASE_PREVIEW_SA` (variable) | Read-only planner service account (PR previews + plan job) |
