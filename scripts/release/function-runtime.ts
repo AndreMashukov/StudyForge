@@ -23,16 +23,20 @@ function codebaseSources(root: string): ICodebaseSource[] {
   });
 }
 
-export async function withSourceAt<T>(revision: string, work: (root: string) => Promise<T>): Promise<T> {
+async function withSourceAt<T>(
+  revision: string,
+  checkout: string,
+  work: (root: string) => Promise<T>,
+): Promise<T> {
   const directory = mkdtempSync(join(tmpdir(), 'studyforge-release-'));
   try {
     const archive = join(directory, 'source.tar');
-    runOrThrow('git', ['archive', '--format=tar', '--output', archive, revision]);
+    runOrThrow('git', ['archive', '--format=tar', '--output', archive, revision], { cwd: checkout });
     runOrThrow('tar', ['-xf', archive, '-C', directory]);
     // Dependency and toolchain changes have a separate deploy rule. Both sides of
     // the source comparison deliberately resolve the same installed packages.
     for (const dependencyDirectory of ['node_modules', 'functions/node_modules']) {
-      const target = resolve(dependencyDirectory);
+      const target = resolve(checkout, dependencyDirectory);
       const link = join(directory, dependencyDirectory);
       if (existsSync(target) && existsSync(dirname(link))) symlinkSync(target, link, 'dir');
     }
@@ -40,6 +44,22 @@ export async function withSourceAt<T>(revision: string, work: (root: string) => 
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
+}
+
+export function compareFunctionRevisions(
+  base: string,
+  head: string,
+  discovered: IDiscoveredExport[],
+  changedFiles: string[],
+  checkout = process.cwd(),
+): Promise<IGraphHit[]> {
+  // esbuild includes paths to bundled CommonJS modules in generated wrappers.
+  // Both snapshots must have the same layout relative to their shared dependencies.
+  return withSourceAt(base, checkout, (baseRoot) =>
+    withSourceAt(head, checkout, (headRoot) =>
+      compareFunctionRuntime(baseRoot, headRoot, discovered, changedFiles),
+    ),
+  );
 }
 
 async function fingerprintFunctions(

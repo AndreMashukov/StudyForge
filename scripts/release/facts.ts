@@ -30,7 +30,7 @@ import {
   type IDiscoveredExport,
   type IIndexModules,
 } from './function-graph';
-import { compareFunctionRuntime, withSourceAt } from './function-runtime';
+import { compareFunctionRevisions } from './function-runtime';
 import { changedFiles, diffExcerpt, fileAt } from './git';
 import { listMigrationScripts, readLedger, readMigration } from './migrations';
 import type { IFunctionExport, IGraphHit, IPendingMigration, IReleaseFacts } from './schema';
@@ -157,7 +157,7 @@ async function main(): Promise<void> {
   let graphAffected: IGraphHit[] = [];
   if (!deployAll && changed.length > 0) {
     try {
-      graphAffected = await withSourceAt(baseSha, (root) => compareFunctionRuntime(root, process.cwd(), discovered, changed));
+      graphAffected = await compareFunctionRevisions(baseSha, headSha, discovered, changed);
     } catch (error) {
       const message = error instanceof Error ? error.message.split('\n')[0] : String(error);
       forceAllReasons.push(`Could not compare functions against the release base: ${message}`);

@@ -3,8 +3,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { functionSelector } from './codebases';
+import { runOrThrow } from './exec';
 import type { IDiscoveredExport } from './function-graph';
-import { compareFunctionRuntime } from './function-runtime';
+import { compareFunctionRevisions, compareFunctionRuntime } from './function-runtime';
 
 const defaultName = 'default';
 const supportName = 'support';
@@ -135,4 +136,31 @@ describe('compareFunctionRuntime', () => {
     }, true), discovered(true), [entry]);
     expect(result).toEqual([{ name: 'billing', reasons: [expect.stringContaining('Could not compare compiled functions in codebase default')] }]);
   });
+});
+
+it('ignores CommonJS wrapper path differences when comparing a web-only release', async () => {
+  const checkout = fixture({
+    '.gitignore': '/node_modules/\n',
+    'node_modules/release-example/index.js': 'module.exports = { value: 1 };',
+    'functions/src/startup.ts': "import example from 'release-example'; console.info(example.value);",
+    'web/example.ts': 'export const label = "before";',
+  });
+  const git = (...args: string[]) => runOrThrow('git', args, { cwd: checkout }).trim();
+  const commit = (label: string) => {
+    git('add', '.');
+    const tree = git('write-tree');
+    return git(
+      '-c', 'user.name=Release tests',
+      '-c', 'user.email=release-test@example.test',
+      '-c', 'commit.gpgSign=false',
+      'commit-tree', tree, '-m', label,
+    );
+  };
+  git('init', '--quiet');
+  const base = commit('before');
+  const webFile = 'web/example.ts';
+  writeFileSync(join(checkout, webFile), 'export const label = "after";');
+  const head = commit('after');
+
+  expect(await compareFunctionRevisions(base, head, discovered(), [webFile], checkout)).toEqual([]);
 });
