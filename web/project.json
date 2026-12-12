@@ -6,6 +6,14 @@
   "tags": ["type:app", "scope:web"],
   "// targets": "to see all targets run: nx show project web --web",
   "targets": {
+    "build": {
+      "inputs": [
+        "default",
+        "^default",
+        { "externalDependencies": ["vite"] },
+        { "env": "NX_PUBLIC_DOCUMENT_VOICE_ENABLED" }
+      ]
+    },
     "dev": {
       "executor": "nx:run-commands",
       "cache": false,
