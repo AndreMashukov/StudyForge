@@ -18,6 +18,7 @@ export interface IResolveProviderRateSnapshotParams {
   providerKind: LlmProviderKind;
   model: string;
   units: IProviderUsageUnits;
+  occurredAt?: string;
 }
 
 function asNonNegativeFinite(value: unknown): number | undefined {
@@ -64,6 +65,7 @@ function parseRateCatalogEntry(
     cachedInputUsdPer1M: asNonNegativeFinite(data.cachedInputUsdPer1M),
     imageUsdPerMegapixel: asNonNegativeFinite(data.imageUsdPerMegapixel),
     defaultSteps,
+    effectiveFrom: typeof data.effectiveFrom === 'string' ? data.effectiveFrom : undefined,
     updatedAt: typeof data.updatedAt === 'string' ? data.updatedAt : undefined,
     source: typeof data.source === 'string' ? data.source : undefined,
   };
@@ -89,7 +91,17 @@ export async function resolveProviderRateSnapshot(
   params: IResolveProviderRateSnapshotParams,
 ): Promise<IProviderRateSnapshot | null> {
   const meter = inferProviderCostMeter(params.units);
-  const docId = buildRateCatalogDocId(params.providerKind, params.model);
+  const fallback = lookupFallbackRate(
+    params.providerKind,
+    params.model,
+    meter,
+    params.occurredAt,
+  );
+  const docId = buildRateCatalogDocId(
+    params.providerKind,
+    params.model,
+    fallback?.effectiveFrom,
+  );
 
   try {
     const doc = await getFirestore()
@@ -102,7 +114,8 @@ export async function resolveProviderRateSnapshot(
         parsed &&
         parsed.providerKind === params.providerKind &&
         parsed.model === params.model &&
-        parsed.meter === meter
+        parsed.meter === meter &&
+        parsed.effectiveFrom === fallback?.effectiveFrom
       ) {
         return toRateSnapshot(parsed, 'firestore_catalog');
       }
@@ -111,7 +124,6 @@ export async function resolveProviderRateSnapshot(
     // Fall through to checked-in catalog.
   }
 
-  const fallback = lookupFallbackRate(params.providerKind, params.model, meter);
   if (!fallback) {
     return null;
   }

@@ -1,7 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import * as providerCost from '@study-forge/backend-core/services/provider-cost';
 import {
   buildToolChatProviderBodyExtras,
   buildToolChatRequestBody,
+  callToolChatCompletions,
   extractAssistantMessage,
   normalizeMessagesForWire,
   parseWireToolCall,
@@ -78,6 +80,7 @@ describe('buildToolChatRequestBody', () => {
     expect(body.tools).toBeUndefined();
     expect(body.tool_choice).toBeUndefined();
     expect(body.model).toBe(togetherRoute.model);
+    expect(body.stream_options).toBeUndefined();
   });
 
   it('includes tools and tool_choice auto when tools are provided', () => {
@@ -100,6 +103,45 @@ describe('buildToolChatRequestBody', () => {
 
     expect(body.tool_choice).toBe('auto');
     expect(body.tools).toHaveLength(1);
+    expect(body.stream_options).toEqual({ include_usage: true });
+  });
+});
+
+describe('streamed Together tool chat', () => {
+  it('records a usage-only frame at EOF and preserves the assistant reply', async () => {
+    const response = new Response(
+      [
+        'data: {"choices":[{"delta":{"content":"hello"},"finish_reason":"stop"}]}',
+        'data: {"choices":[],"usage":{"prompt_tokens":100,"completion_tokens":10,"total_tokens":110}}',
+      ].join('\n\n'),
+    );
+    const record = vi
+      .spyOn(providerCost, 'recordLlmProviderResult')
+      .mockResolvedValue(undefined);
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response));
+
+    try {
+      const reply = await callToolChatCompletions({
+        route: togetherRoute,
+        apiKey: 'test-key',
+        messages: [{ role: 'user', content: 'hello' }],
+        tools: [],
+      });
+
+      expect(reply.content).toBe('hello');
+      expect(record).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          providerKind: 'together',
+          callRole: 'agent_step',
+          usage: { inputTokens: 100, outputTokens: 10, totalTokens: 110 },
+          finishReason: 'stop',
+          status: 'ok',
+        }),
+      );
+    } finally {
+      record.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
 });
 

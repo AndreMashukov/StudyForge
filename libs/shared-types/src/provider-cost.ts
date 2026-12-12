@@ -126,6 +126,8 @@ export interface IProviderRateCatalogEntry {
   cachedInputUsdPer1M?: number;
   imageUsdPerMegapixel?: number;
   defaultSteps?: number;
+  /** UTC date on which this rate takes effect. */
+  effectiveFrom?: string;
   updatedAt?: string;
   source?: string;
 }

@@ -57,7 +57,7 @@ function readModelId(entry: Record<string, unknown>): string {
 }
 
 function rateKey(entry: IProviderRateCatalogEntry): string {
-  return `${entry.providerKind}::${entry.model}::${entry.meter}`;
+  return `${entry.providerKind}::${entry.model}::${entry.meter}::${entry.effectiveFrom ?? ''}`;
 }
 
 function withCatalogDocId(
@@ -65,7 +65,7 @@ function withCatalogDocId(
 ): IProviderRateCatalogEntry {
   return {
     ...entry,
-    id: buildRateCatalogDocId(entry.providerKind, entry.model),
+    id: buildRateCatalogDocId(entry.providerKind, entry.model, entry.effectiveFrom),
   };
 }
 

@@ -3,6 +3,7 @@ import type {
   IProviderCostBucket,
   IProviderRateCatalogEntry,
 } from '@shared-types';
+import { GEMINI_TTS_PRICING_URL } from '@shared-types';
 import {
   Card,
   CardContent,
@@ -101,6 +102,7 @@ function RateCatalogTable(props: { entries: IProviderRateCatalogEntry[] }) {
             <th className="py-2 pr-4 font-medium">Input / 1M</th>
             <th className="py-2 pr-4 font-medium">Output / 1M</th>
             <th className="py-2 pr-4 font-medium">Cached / 1M</th>
+            <th className="py-2 pr-4 font-medium">Effective from (UTC)</th>
             <th className="py-2 pr-4 font-medium">Source</th>
           </tr>
         </thead>
@@ -122,7 +124,16 @@ function RateCatalogTable(props: { entries: IProviderRateCatalogEntry[] }) {
                 {formatRate(entry.cachedInputUsdPer1M)}
               </td>
               <td className="py-2 pr-4 text-muted-foreground">
-                {entry.source ?? 'N/A'}
+                {entry.effectiveFrom ?? '—'}
+              </td>
+              <td className="py-2 pr-4 text-muted-foreground">
+                {entry.source === GEMINI_TTS_PRICING_URL ? (
+                  <a className="underline" href={GEMINI_TTS_PRICING_URL}>
+                    Google standard
+                  </a>
+                ) : (
+                  entry.source ?? 'N/A'
+                )}
               </td>
             </tr>
           ))}

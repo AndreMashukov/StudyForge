@@ -161,17 +161,18 @@ export async function recordProviderCall(
     return;
   }
 
+  const now = new Date().toISOString();
   const usage: IProviderUsageUnits = params.usage ?? {};
   const rateSnapshot = await resolveProviderRateSnapshot({
     providerKind: params.providerKind,
     model: params.model,
     units: usage,
+    occurredAt: now,
   });
 
   const costUsd =
     rateSnapshot !== null ? calculateProviderCostUsd({ units: usage, rate: rateSnapshot }) : null;
   const costKnown = costUsd !== null;
-  const now = new Date().toISOString();
   const callSequence = nextProviderCallSequence();
   const status =
     params.status === 'ok' && params.finishReason
