@@ -5,6 +5,12 @@ export default defineConfig({
   resolve: {
     alias: [
       {
+        find: '@study-forge/ui',
+        replacement: fileURLToPath(
+          new URL('../libs/ui/src/index.ts', import.meta.url),
+        ),
+      },
+      {
         find: '@shared-types',
         replacement: fileURLToPath(
           new URL('../libs/shared-types/src/index.ts', import.meta.url),
@@ -31,6 +37,7 @@ export default defineConfig({
       'src/components/AgentPanel/**/*.spec.tsx',
       'src/pages/HomePage/**/*.spec.ts',
       'src/pages/DocumentsPage/libraryNavigation.spec.tsx',
+      'src/pages/DocumentViewerPage/**/*.spec.tsx',
       'src/services/dashboardArtifacts.spec.ts',
       'src/services/statistics*.spec.ts',
       'src/services/studyTimeTracker.spec.ts',

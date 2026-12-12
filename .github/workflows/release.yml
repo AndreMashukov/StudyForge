@@ -245,6 +245,7 @@ jobs:
           NX_PUBLIC_FIREBASE_APP_ID: ${{ secrets.NX_PUBLIC_FIREBASE_APP_ID }}
           NX_PUBLIC_GEMINI_API_KEY: ${{ secrets.NX_PUBLIC_GEMINI_API_KEY }}
           NX_PUBLIC_FIREBASE_APPCHECK_SITE_KEY: ${{ secrets.NX_PUBLIC_FIREBASE_APPCHECK_SITE_KEY }}
+          NX_PUBLIC_DOCUMENT_VOICE_ENABLED: ${{ vars.NX_PUBLIC_DOCUMENT_VOICE_ENABLED }}
 
       # Deploy identity — WIF trust only accepts refs/heads/main.
       - uses: google-github-actions/auth@v2

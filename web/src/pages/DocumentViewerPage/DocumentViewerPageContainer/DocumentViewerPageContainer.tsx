@@ -39,6 +39,7 @@ import {
   ICreateArtifactModalOpenState,
 } from '../../../components/CreateArtifactModal';
 import { useToast } from '../../../components/Toast';
+import { DocumentVoiceStudy } from './DocumentVoiceStudy/DocumentVoiceStudy';
 
 // Recursive component to render nested TOC items
 const TocItemComponent: React.FC<{
@@ -233,6 +234,17 @@ export const DocumentViewerPageContainer = () => {
                 )}
               </div>
               <div className="flex min-w-0 flex-wrap items-center gap-2">
+                {import.meta.env.NX_PUBLIC_DOCUMENT_VOICE_ENABLED === 'true' &&
+                  documentApi.data.id === documentId &&
+                  (!documentApi.data.generationStatus ||
+                    documentApi.data.generationStatus === 'completed') &&
+                  Boolean(contentApi.data?.content.trim()) && (
+                    <DocumentVoiceStudy
+                      key={documentId}
+                      documentId={documentId}
+                      title={documentApi.data.title}
+                    />
+                  )}
                 {/* TOC Toggle */}
                 {tocItems.length > 0 && (
                   <Button
