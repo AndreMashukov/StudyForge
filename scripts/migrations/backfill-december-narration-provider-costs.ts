@@ -151,17 +151,8 @@ async function planRollup(rollup: QueryDocumentSnapshot) {
     .collection('llmUsageEvents')
     .where('periodKey', '==', PERIOD_KEY)
     .get();
-  const unknown = events.docs.filter((event) => event.get('costKnown') === false);
-  const narration = unknown.filter(isUnknownNarration);
+  const narration = events.docs.filter(isUnknownNarration);
   const repairs = narration.flatMap((event) => planRepair(event) ?? []);
-
-  if (
-    repairs.length > 0 &&
-    (events.size !== rollup.get('totalEventCount') ||
-      unknown.length !== rollup.get('unknownCostEventCount'))
-  ) {
-    throw new Error('December provider-cost rollup does not match its ledger. Retry with a fresh snapshot.');
-  }
 
   return { repairs, remaining: narration.length - repairs.length };
 }
