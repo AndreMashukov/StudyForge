@@ -15,15 +15,15 @@ import { spawn } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { functionSelector } from './codebases';
-import { MIGRATIONS_DIR, PROJECT_ID, REGION } from './config';
+import { FIREBASE_CLI, MIGRATIONS_DIR, PROJECT_ID, REGION } from './config';
 import { readArg, requireArg, runOrThrow } from './exec';
+import { publishHosting } from './hosting';
 import { isApplied, recordApplied } from './migrations';
 import { newRetryWorkers, TASK_QUEUE_PATTERN, TOPIC_PATTERN } from './plan-core';
 import { MIGRATION_PHASES, type IReleasePlan, type MigrationPhase } from './schema';
 import { publishWorkspaceAgentKnowledge } from './workspace-agent-knowledge';
 import { discoverExports } from './function-graph';
 
-const FIREBASE = './node_modules/.bin/firebase';
 const TSX = './node_modules/.bin/tsx';
 const FUNCTION_NAME = /^[A-Za-z][A-Za-z0-9_]{0,62}$/;
 const SCRIPT_NAME = /^[A-Za-z0-9._-]+\.(ts|mjs|js)$/;
@@ -70,7 +70,7 @@ async function firebaseDeploy(only: string[], message: string, force = false): P
   const args = ['deploy', '--only', only.join(','), '--project', PROJECT_ID, '--non-interactive', '--message', message];
   if (force) args.push('--force');
   console.log(`$ firebase ${args.join(' ')}`);
-  const { status } = await runStreaming(FIREBASE, args);
+  const { status } = await runStreaming(FIREBASE_CLI, args);
   if (status !== 0) throw new Error(`firebase deploy --only ${only.join(',')} failed (${status})`);
 }
 
@@ -195,11 +195,6 @@ function grantIam(plan: IReleasePlan): void {
   }
 }
 
-async function deployHosting(plan: IReleasePlan): Promise<void> {
-  if (!plan.web.deploy) return;
-  await firebaseDeploy(['hosting'], `release ${plan.head.slice(0, 7)} web`);
-}
-
 async function main(): Promise<void> {
   const step = process.argv[2];
   const plan = loadPlan();
@@ -220,7 +215,7 @@ async function main(): Promise<void> {
       }
       return;
     case 'hosting':
-      return deployHosting(plan);
+      return publishHosting(plan, (message) => firebaseDeploy(['hosting'], message));
     default:
       throw new Error(`Unknown step "${step}". Use outputs|rules|migrations|functions|iam|workspace-agent-knowledge|hosting.`);
   }

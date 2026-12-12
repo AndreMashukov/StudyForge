@@ -11,6 +11,10 @@ export default defineConfig({
     dedupe: ['firebase-admin'],
     alias: [
       {
+        find: '@study-forge/provider-pricing',
+        replacement: path.resolve(__dirname, 'libs/provider-pricing/src/index.ts'),
+      },
+      {
         find: '@study-forge/backend-core',
         replacement: path.resolve(__dirname, 'libs/backend/core/src'),
       },

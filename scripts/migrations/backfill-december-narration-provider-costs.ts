@@ -16,8 +16,8 @@ import {
   calculateProviderCostUsd,
   GEMINI_3_8_FLASH_LITE_TTS_MODEL,
   lookupFallbackRate,
-  type IProviderRateSnapshot,
-} from '../../libs/shared-types/src/index';
+} from '../../libs/provider-pricing/src/index';
+import type { IProviderRateSnapshot } from '../../libs/shared-types/src/index';
 
 const PERIOD_KEY = '2026-12';
 const PROVIDER = 'gemini';

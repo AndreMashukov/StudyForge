@@ -1,5 +1,4 @@
 import {
-  calculateProviderCostUsd,
   isAgentLoopBillableCallRole,
   type GenerationKind,
   type IProviderCostBucket,
@@ -8,6 +7,7 @@ import {
   type LlmModality,
   type ProviderCostCallStatus,
 } from '@shared-types';
+import { calculateProviderCostUsd } from '@study-forge/provider-pricing';
 import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 import * as functions from 'firebase-functions';
 import {

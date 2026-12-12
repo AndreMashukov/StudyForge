@@ -4,7 +4,7 @@ import type { IProviderRateCatalogEntry } from '@shared-types';
 import {
   buildRateCatalogDocId,
   FALLBACK_PROVIDER_RATE_CATALOG,
-} from '@shared-types';
+} from '@study-forge/provider-pricing';
 import { requireAdminSession } from '../auth/session';
 import { getAdminFirestore } from '../firebase/admin';
 

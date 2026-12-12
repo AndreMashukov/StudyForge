@@ -13,6 +13,7 @@ export function renderPlanMarkdown(plan: IReleasePlan, options: {
   comparison?: { compiled: number; imports: number };
 }): string {
   const title = options.preview ? 'Release plan (preview)' : 'Release plan';
+  const webAction = plan.mode === 'deploy-all' ? 'deploy' : 'build and compare with live Hosting';
   const rules = [
     plan.rules.firestoreRules && 'firestore:rules',
     plan.rules.firestoreIndexes && 'firestore:indexes',
@@ -35,7 +36,7 @@ export function renderPlanMarkdown(plan: IReleasePlan, options: {
   if (plan.blockers.length > 0) sections.push(`#### ⛔ Blockers — nothing will deploy\n${list(plan.blockers)}`);
   if (plan.llmSummary) sections.push(`> ${plan.llmSummary.replace(/\n/g, '\n> ')}`);
   sections.push(
-    `**Web:** ${plan.web.deploy ? `deploy — ${plan.web.reasons.join('; ')}` : 'skip'}`,
+    `**Web:** ${plan.web.deploy ? `${webAction} — ${plan.web.reasons.join('; ')}` : 'skip'}`,
     `**Rules / indexes:** ${rules.length > 0 ? rules.map((rule) => `\`${rule}\``).join(', ') : 'skip'}`,
     plan.functions.length > 12
       ? `**Functions (${plan.functions.length}):**\n<details><summary>show all</summary>\n\n${list(functionLines)}\n\n</details>`

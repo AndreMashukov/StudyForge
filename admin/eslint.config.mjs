@@ -32,7 +32,11 @@ export default [
             },
             {
               sourceTag: 'scope:backend',
-              onlyDependOnLibsWithTags: ['scope:backend', 'scope:shared'],
+              onlyDependOnLibsWithTags: ['scope:backend', 'scope:server', 'scope:shared'],
+            },
+            {
+              sourceTag: 'scope:server',
+              onlyDependOnLibsWithTags: ['scope:shared'],
             },
             {
               sourceTag: 'scope:web',
@@ -40,7 +44,7 @@ export default [
             },
             {
               sourceTag: 'scope:admin',
-              onlyDependOnLibsWithTags: ['scope:shared', 'scope:ui'],
+              onlyDependOnLibsWithTags: ['scope:server', 'scope:shared', 'scope:ui'],
             },
             {
               sourceTag: 'scope:mobile-capture',
