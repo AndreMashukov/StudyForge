@@ -30,6 +30,7 @@ import {
   type IDiscoveredExport,
   type IIndexModules,
 } from './function-graph';
+import { onlyAddsTypeScriptAliases } from './function-build-config';
 import { compareFunctionRevisions } from './function-runtime';
 import { changedFiles, diffExcerpt, fileAt } from './git';
 import { listMigrationScripts, readLedger, readMigration } from './migrations';
@@ -153,6 +154,13 @@ async function main(): Promise<void> {
   if (deployAll) forceAllReasons.push('deploy_all');
   for (const path of FORCE_ALL_FUNCTION_PATHS) {
     if (changedSet.has(path)) forceAllReasons.push(`${path} changed (affects the whole bundle)`);
+  }
+  const typeScriptConfig = 'tsconfig.base.json';
+  if (
+    changedSet.has(typeScriptConfig) &&
+    !onlyAddsTypeScriptAliases(fileAt(baseSha, typeScriptConfig), fileAt(headSha, typeScriptConfig))
+  ) {
+    forceAllReasons.push(`${typeScriptConfig} changed (affects the whole bundle)`);
   }
   let graphAffected: IGraphHit[] = [];
   if (!deployAll && changed.length > 0) {

@@ -22,7 +22,6 @@ import type {
 } from '@shared-types';
 import {
   ALL_LLM_MODALITIES,
-  buildProviderRateCatalogForSync,
   getProviderSupportedModalities,
   normalizeSupportedModalities,
   PRIMARY_GEMINI_CONNECTION_ID,
@@ -30,6 +29,7 @@ import {
   PRIMARY_OPENROUTER_CONNECTION_ID,
   PRIMARY_TOGETHER_CONNECTION_ID,
 } from '@shared-types';
+import { buildProviderRateCatalogForSync } from '@study-forge/provider-pricing';
 import { requireAdminSession } from '../auth/session';
 import { getAdminFirestore } from '../firebase/admin';
 import {

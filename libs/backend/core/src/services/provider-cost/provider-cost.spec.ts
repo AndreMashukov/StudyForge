@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   calculateProviderCostUsd,
   inferProviderCostMeter,
-  type IProviderRateSnapshot,
-} from '@shared-types';
+} from '@study-forge/provider-pricing';
+import type { IProviderRateSnapshot } from '@shared-types';
 import {
   normalizeGeminiUsageMetadata,
   normalizeOpenAiCompatibleUsage,

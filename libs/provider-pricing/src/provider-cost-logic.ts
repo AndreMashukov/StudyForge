@@ -2,7 +2,7 @@ import type {
   IProviderRateSnapshot,
   IProviderUsageUnits,
   ProviderCostMeter,
-} from './provider-cost';
+} from '@shared-types';
 
 function asFinite(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0

@@ -5,6 +5,10 @@ export default defineConfig({
   resolve: {
     alias: [
       {
+        find: '@study-forge/provider-pricing',
+        replacement: path.resolve(__dirname, 'libs/provider-pricing/src/index.ts'),
+      },
+      {
         find: /^@shared-types\/(.+)$/,
         replacement: path.resolve(__dirname, 'libs/shared-types/src/$1'),
       },
@@ -57,6 +61,7 @@ export default defineConfig({
     include: [
       'libs/backend/**/*.spec.ts',
       'libs/shared-types/**/*.spec.ts',
+      'libs/provider-pricing/**/*.spec.ts',
       'libs/client-data/**/*.spec.ts',
       'admin/src/**/*.spec.ts',
     ],

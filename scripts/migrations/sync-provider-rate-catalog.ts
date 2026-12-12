@@ -24,8 +24,10 @@ import {
   buildProviderRateCatalogForSync,
   buildRateCatalogDocId,
   FALLBACK_PROVIDER_RATE_CATALOG,
-  type IProviderRateCatalogEntry,
-  type LlmProviderKind,
+} from '../../libs/provider-pricing/src/index';
+import type {
+  IProviderRateCatalogEntry,
+  LlmProviderKind,
 } from '../../libs/shared-types/src/index';
 
 config({ path: path.join(process.cwd(), '.env.local') });

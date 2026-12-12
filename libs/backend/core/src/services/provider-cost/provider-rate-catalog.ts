@@ -9,7 +9,7 @@ import {
   inferProviderCostMeter,
   lookupFallbackRate,
   parseProviderPricingFromTogetherModel,
-} from '@shared-types';
+} from '@study-forge/provider-pricing';
 import { getFirestore } from 'firebase-admin/firestore';
 
 const RATE_CATALOG_COLLECTION = 'providerRateCatalog';

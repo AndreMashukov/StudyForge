@@ -1,0 +1,15 @@
+{
+  "name": "provider-pricing",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "libs/provider-pricing/src",
+  "projectType": "library",
+  "targets": {
+    "test": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "vitest run --config vitest.backend.config.ts libs/provider-pricing/src"
+      }
+    }
+  },
+  "tags": ["type:lib", "scope:server"]
+}

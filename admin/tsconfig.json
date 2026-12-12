@@ -4,6 +4,7 @@
     "jsx": "preserve",
     "baseUrl": ".",
     "paths": {
+      "@study-forge/provider-pricing": ["../libs/provider-pricing/src/index.ts"],
       "@admin/*": ["./src/*"],
       "@shared-types": ["../libs/shared-types/src/index.ts"],
       "@study-forge/ui": ["../libs/ui/src/index.ts"]

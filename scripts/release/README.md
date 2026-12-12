@@ -30,7 +30,7 @@ facts.ts  ── deterministic ──►  facts.json  ──►  plan.ts ──�
 
 | Decision | Who decides |
 |---|---|
-| Deploy web / rules / indexes | Code |
+| Build and publish web / deploy rules and indexes | Code |
 | Publish and re-index Platform agent knowledge | Code checks whether `docs/workspace-agent-knowledge-base.md` changed and gives the LLM the result for its summary. |
 | Functions with changed code, new exports, codebase moves, broader deploys after package or toolchain changes | Code |
 | Functions affected through stored data or messages | LLM, limited to existing exports |
@@ -52,7 +52,7 @@ Each step runs only if the previous one succeeded. There's no automatic rollback
 4. IAM grants.
 5. `post-functions` migrations.
 6. Platform agent knowledge, when `docs/workspace-agent-knowledge-base.md` changed. The release publishes the Markdown to Firestore and waits for `indexPlatformAgentKnowledgeDocument` to index that revision.
-7. Web (Hosting).
+7. Web (Hosting). Nx marks whether to build the web app. The deploy job compares the built upload files and Hosting configuration with a fingerprint stored in the live release message. If both match, it records a skip without publishing a new version. Missing fingerprints, unsupported Hosting configurations, and `deploy_all` retain normal publishing. Changes to rewrites or headers change the fingerprint even when the files match.
 
 Set the `RELEASE_WORKSPACE_KNOWLEDGE_DOCUMENT_ID` Actions secret in the `production` environment to the ID of the original document in `platformAgentKnowledgeDocuments`. The release updates that record in place and fails if the configured document is missing. It uses the document's existing publisher to resolve the embedding route. The optional `RELEASE_WORKSPACE_KNOWLEDGE_USER_ID` secret selects a different publisher, whose Firestore user group needs an `agentKnowledgeEmbedding` route.
 
@@ -60,7 +60,7 @@ Set the `RELEASE_WORKSPACE_KNOWLEDGE_DOCUMENT_ID` Actions secret in the `product
 
 The default codebase builds from `functions/src/index.ts`. The support codebase builds the six Support CDC triggers from `functions/support/src/index.ts` and uses its own runtime package and lockfile. The release compares JavaScript for each exported function at the base and head, including the initialization code from its entry point. PR previews show the previous file-level graph count alongside the comparison.
 
-Changes to runtime dependencies or deployment configuration select the affected codebase. Changes to shared build inputs still select all codebases. If comparison fails, the planner selects every function in the affected codebase. A change in codebase selects the existing function for an update, including when its JavaScript is identical.
+Changes to runtime dependencies or deployment configuration select the affected codebase. Changes to shared build inputs still select all codebases. Adding exact TypeScript aliases with no overlap with existing aliases uses the compiled comparison. If comparison fails, the planner selects every function in the affected codebase. A change in codebase selects the existing function for an update, including when its JavaScript is identical.
 
 ## First-time setup
 

@@ -2,7 +2,7 @@ import type {
   IProviderRateCatalogEntry,
   LlmProviderKind,
   ProviderCostMeter,
-} from './provider-cost';
+} from '@shared-types';
 
 export const GEMINI_3_8_FLASH_LITE_TTS_MODEL = 'gemini-3.8-flash-lite-tts';
 
@@ -11,17 +11,26 @@ export const GEMINI_TTS_PRICING_URL =
 
 /** Checked-in fallback rates (USD). Together values from GET /v1/models, Aug 2026. */
 export const FALLBACK_PROVIDER_RATE_CATALOG: IProviderRateCatalogEntry[] = [
-  ...[
-    { effectiveFrom: '2026-09-22', inputUsdPer1M: 0.5, outputUsdPer1M: 6 },
-    { effectiveFrom: '2027-01-01', inputUsdPer1M: 1, outputUsdPer1M: 12 },
-  ].map((rates): IProviderRateCatalogEntry => ({
-    ...rates,
-    id: buildRateCatalogDocId('gemini', GEMINI_3_8_FLASH_LITE_TTS_MODEL, rates.effectiveFrom),
+  {
+    id: `gemini__${GEMINI_3_8_FLASH_LITE_TTS_MODEL}__2026-09-22`,
     providerKind: 'gemini',
     model: GEMINI_3_8_FLASH_LITE_TTS_MODEL,
     meter: 'token',
     source: GEMINI_TTS_PRICING_URL,
-  })),
+    effectiveFrom: '2026-09-22',
+    inputUsdPer1M: 0.5,
+    outputUsdPer1M: 6,
+  },
+  {
+    id: `gemini__${GEMINI_3_8_FLASH_LITE_TTS_MODEL}__2027-01-01`,
+    providerKind: 'gemini',
+    model: GEMINI_3_8_FLASH_LITE_TTS_MODEL,
+    meter: 'token',
+    source: GEMINI_TTS_PRICING_URL,
+    effectiveFrom: '2027-01-01',
+    inputUsdPer1M: 1,
+    outputUsdPer1M: 12,
+  },
   {
     id: 'together-minimax-m3',
     providerKind: 'together',

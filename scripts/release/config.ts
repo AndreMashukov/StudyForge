@@ -20,6 +20,8 @@ export const LLM_MAX_TOKENS = 16_000;
 /** Extra warnings are dropped, not rejected — they're informational and shouldn't fail a release. */
 export const LLM_MAX_WARNINGS = 5;
 
+export const FIREBASE_CLI = './node_modules/.bin/firebase';
+
 export const MIGRATIONS_DIR = 'scripts/migrations';
 export const WORKSPACE_AGENT_KNOWLEDGE_PATH = 'docs/workspace-agent-knowledge-base.md';
 
@@ -34,7 +36,6 @@ export const LEDGER_META_DOC = '_releaseMeta/migrationLedger';
 export const FORCE_ALL_FUNCTION_PATHS = [
   'package.json',
   'yarn.lock',
-  'tsconfig.base.json',
   'functions/esbuild.config.mjs',
   'functions/esbuild.externals.mjs',
 ];

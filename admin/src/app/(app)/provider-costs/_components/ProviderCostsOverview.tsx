@@ -3,7 +3,7 @@ import type {
   IProviderCostBucket,
   IProviderRateCatalogEntry,
 } from '@shared-types';
-import { GEMINI_TTS_PRICING_URL } from '@shared-types';
+import { GEMINI_TTS_PRICING_URL } from '@study-forge/provider-pricing';
 import {
   Card,
   CardContent,

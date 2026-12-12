@@ -2,7 +2,7 @@ import type {
   IProviderRateCatalogEntry,
   LlmProviderKind,
   ProviderCostMeter,
-} from './provider-cost';
+} from '@shared-types';
 import {
   buildRateCatalogDocId,
   FALLBACK_PROVIDER_RATE_CATALOG,
