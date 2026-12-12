@@ -9,7 +9,7 @@ export const PROJECT_NUMBER = process.env.RELEASE_PROJECT_NUMBER || '85332710292
 
 /** MiniMax serves the Anthropic Messages API at {baseURL}/v1/messages. */
 export const LLM_BASE_URL = process.env.ANTHROPIC_BASE_URL || 'https://api.minimax.io/anthropic';
-export const LLM_MODEL = process.env.ANTHROPIC_MODEL || 'MiniMax-M4';
+export const LLM_MODEL = process.env.ANTHROPIC_MODEL || 'MiniMax-M3.1-Flash';
 export const LLM_TIMEOUT_MS = 90_000;
 /** Bound the full stream so all three attempts fit within the plan job's 20-minute limit. */
 export const LLM_STREAM_TIMEOUT_MS = 240_000;

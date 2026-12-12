@@ -13,7 +13,7 @@ Functions were deployed by hand, and CI only deployed Hosting. All functions shi
 `.github/workflows/release.yml` builds a **Release plan** in two halves:
 
 - **Deterministic facts** include Nx affected for web, rule and index changes, and a comparison of each function's esbuild output between release revisions. The comparison includes shared startup code. Code also checks deployment settings, codebase membership, deployed functions, secrets, and the **Migration ledger**.
-- **LLM proposal**: MiniMax M4 directly on MiniMax, called through `@anthropic-ai/sdk` against MiniMax's Anthropic-compatible `/anthropic/v1/messages`. The key, base URL, and model use `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL`, and `ANTHROPIC_MODEL`. It is one call with no tools, and it may only *add*: extra functions, allowlisted resource-level IAM grants, and which tagged pending migrations to run.
+- **LLM proposal**: MiniMax M3.1 Flash directly on MiniMax, called through `@anthropic-ai/sdk` against MiniMax's Anthropic-compatible `/anthropic/v1/messages`. The key, base URL, and model use `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL`, and `ANTHROPIC_MODEL`. It is one call with no tools, and it may only *add*: extra functions, allowlisted resource-level IAM grants, and which tagged pending migrations to run.
 
 Code validates the proposal against allowlists and merges it with the deterministic floor. The result runs **unattended** in this order. Rules and indexes start first, followed by pre-functions migrations, functions, IAM, post-functions migrations, Platform agent knowledge publishing and indexing, and web. The plan schedules knowledge publishing when `docs/workspace-agent-knowledge-base.md` changes.
 

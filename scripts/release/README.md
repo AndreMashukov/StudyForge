@@ -19,7 +19,7 @@ successful release, so earlier unreleased changes still count. An explicit
 ```
 facts.ts  ── deterministic ──►  facts.json  ──►  plan.ts ──►  plan.json / plan.md
    │                                                │
-   ├ changed files since last successful release    ├ LLM proposal (MiniMax M4,
+   ├ changed files since last successful release    ├ LLM proposal (MiniMax M3.1 Flash,
    ├ web? nx affected `web` / firebase.json hosting │   @anthropic-ai/sdk → /v1/messages, no tools)
    ├ rules/indexes? file changed                    ├ validateProposal(): allowlists, known names
    ├ per-function compiled JavaScript and codebase  │   invalid → errors fed back (3 tries) → still invalid = FAIL
@@ -65,8 +65,8 @@ Changes to runtime dependencies or deployment configuration select the affected 
 ## First-time setup
 
 1. `scripts/release/setup-release-identity.sh` (as a project owner). It creates the WIF pool and both service accounts, then prints the `gh variable set` commands.
-2. `gh secret set ANTHROPIC_API_KEY` and enter the MiniMax key at the prompt. Optional repository variables: `gh variable set ANTHROPIC_BASE_URL --body "https://api.minimax.io/anthropic"` and `gh variable set ANTHROPIC_MODEL --body "MiniMax-M4"`.
-3. `ANTHROPIC_API_KEY=… yarn release:smoke-llm`. This confirms `MiniMax-M4` answers on MiniMax's `/anthropic/v1/messages`. Set `ANTHROPIC_BASE_URL` and `ANTHROPIC_MODEL` locally to test custom values. These match the workflow's repository variables; when unset, the defaults are `https://api.minimax.io/anthropic` and `MiniMax-M4`. See [MiniMax's Anthropic SDK guide](https://platform.minimax.io/docs/api-reference/text-anthropic-api).
+2. `gh secret set ANTHROPIC_API_KEY` and enter the MiniMax key at the prompt. Optional repository variables: `gh variable set ANTHROPIC_BASE_URL --body "https://api.minimax.io/anthropic"` and `gh variable set ANTHROPIC_MODEL --body "MiniMax-M3.1-Flash"`.
+3. `ANTHROPIC_API_KEY=… yarn release:smoke-llm`. This confirms `MiniMax-M3.1-Flash` answers on MiniMax's `/anthropic/v1/messages`. Set `ANTHROPIC_BASE_URL` and `ANTHROPIC_MODEL` locally to test custom values. These match the workflow's repository variables; when unset, the defaults are `https://api.minimax.io/anthropic` and `MiniMax-M3.1-Flash`. See [MiniMax's Anthropic SDK guide](https://platform.minimax.io/docs/api-reference/text-anthropic-api).
 4. `firebase functions:artifacts:setpolicy --project study-forge-202604 --location asia-east1 --days 7`
 5. `gcloud auth application-default login && yarn release:seed-ledger --write`
 6. Run **Release** manually with `deploy_all=true`. With no earlier successful run there's no base to diff from, so ship everything once. (A push-triggered plan with no successful run on record fails rather than guessing a base.)
