@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  GEMINI_3_8_FLASH_LITE_TTS_MODEL,
+  lookupFallbackRate,
+} from './provider-rate-fallbacks';
+import {
   buildProviderRateCatalogForSync,
   extractRateCatalogEntriesFromProviderPayload,
   parseProviderPricingFromOpenRouterModel,
@@ -102,5 +106,29 @@ describe('provider-rate-catalog-parse', () => {
         models: [{ name: 'models/gemini-pro-latest' }],
       }),
     ).toEqual([]);
+  });
+});
+
+describe('Gemini narration pricing', () => {
+  const model = GEMINI_3_8_FLASH_LITE_TTS_MODEL;
+
+  it('keeps both published rates in distinct sync documents', () => {
+    const entries = buildProviderRateCatalogForSync('gemini', {}).filter(
+      (entry) => entry.model === model,
+    );
+
+    expect(entries.map((entry) => entry.id)).toEqual([
+      `gemini__${model}__2026-09-22`,
+      `gemini__${model}__2027-01-01`,
+    ]);
+  });
+
+  it('prices calls by their UTC event date', () => {
+    expect(
+      lookupFallbackRate('gemini', model, 'token', '2026-12-31T23:59:59.999Z'),
+    ).toMatchObject({ inputUsdPer1M: 0.5, outputUsdPer1M: 6 });
+    expect(
+      lookupFallbackRate('gemini', model, 'token', '2027-01-01T00:00:00.000Z'),
+    ).toMatchObject({ inputUsdPer1M: 1, outputUsdPer1M: 12 });
   });
 });

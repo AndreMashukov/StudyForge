@@ -234,10 +234,10 @@ function mergeCatalogs(
   const merged = new Map<string, IProviderRateCatalogEntry>();
   for (const catalog of catalogs) {
     for (const entry of catalog) {
-      const key = `${entry.providerKind}::${entry.model}::${entry.meter}`;
+      const key = `${entry.providerKind}::${entry.model}::${entry.meter}::${entry.effectiveFrom ?? ''}`;
       merged.set(key, {
         ...entry,
-        id: buildRateCatalogDocId(entry.providerKind, entry.model),
+        id: buildRateCatalogDocId(entry.providerKind, entry.model, entry.effectiveFrom),
       });
     }
   }
@@ -257,7 +257,7 @@ async function writeCatalog(
   for (const chunk of chunkEntries(entries, FIRESTORE_BATCH_LIMIT)) {
     const batch = db.batch();
     for (const entry of chunk) {
-      const docId = buildRateCatalogDocId(entry.providerKind, entry.model);
+      const docId = entry.id;
       batch.set(
         db.collection(RATE_CATALOG_COLLECTION).doc(docId),
         omitUndefined({
@@ -270,6 +270,7 @@ async function writeCatalog(
           cachedInputUsdPer1M: entry.cachedInputUsdPer1M,
           imageUsdPerMegapixel: entry.imageUsdPerMegapixel,
           defaultSteps: entry.defaultSteps,
+          effectiveFrom: entry.effectiveFrom,
           source: entry.source,
           updatedAt: now,
         }),

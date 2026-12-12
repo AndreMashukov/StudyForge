@@ -1,7 +1,10 @@
 import 'server-only';
 
 import type { IProviderRateCatalogEntry } from '@shared-types';
-import { buildRateCatalogDocId } from '@shared-types';
+import {
+  buildRateCatalogDocId,
+  FALLBACK_PROVIDER_RATE_CATALOG,
+} from '@shared-types';
 import { requireAdminSession } from '../auth/session';
 import { getAdminFirestore } from '../firebase/admin';
 
@@ -66,6 +69,7 @@ function parseRateCatalogEntry(
     cachedInputUsdPer1M: asNonNegativeFinite(data.cachedInputUsdPer1M),
     imageUsdPerMegapixel: asNonNegativeFinite(data.imageUsdPerMegapixel),
     defaultSteps: asPositiveFinite(data.defaultSteps),
+    effectiveFrom: typeof data.effectiveFrom === 'string' ? data.effectiveFrom : undefined,
     updatedAt: typeof data.updatedAt === 'string' ? data.updatedAt : undefined,
     source: typeof data.source === 'string' ? data.source : undefined,
   };
@@ -92,7 +96,7 @@ export async function persistProviderRateCatalog(
   for (const chunk of chunkEntries(entries, FIRESTORE_BATCH_LIMIT)) {
     const batch = db.batch();
     for (const entry of chunk) {
-      const docId = buildRateCatalogDocId(entry.providerKind, entry.model);
+      const docId = buildRateCatalogDocId(entry.providerKind, entry.model, entry.effectiveFrom);
       batch.set(
         db.collection(RATE_CATALOG_COLLECTION).doc(docId),
         omitUndefined({
@@ -105,6 +109,7 @@ export async function persistProviderRateCatalog(
           cachedInputUsdPer1M: entry.cachedInputUsdPer1M,
           imageUsdPerMegapixel: entry.imageUsdPerMegapixel,
           defaultSteps: entry.defaultSteps,
+          effectiveFrom: entry.effectiveFrom,
           source: entry.source,
           updatedAt: now,
         }),
@@ -125,21 +130,28 @@ export async function readProviderRateCatalog(): Promise<
     .collection(RATE_CATALOG_COLLECTION)
     .get();
 
-  const entries: IProviderRateCatalogEntry[] = [];
+  const entries = new Map(
+    FALLBACK_PROVIDER_RATE_CATALOG.filter((entry) => entry.effectiveFrom).map(
+      (entry) => [entry.id, entry],
+    ),
+  );
   for (const doc of snapshot.docs) {
     if (!isRecord(doc.data())) {
       continue;
     }
     const parsed = parseRateCatalogEntry(doc.id, doc.data());
     if (parsed) {
-      entries.push(parsed);
+      entries.set(doc.id, parsed);
     }
   }
 
-  return entries.sort((left, right) => {
+  return Array.from(entries.values()).sort((left, right) => {
     if (left.providerKind !== right.providerKind) {
       return left.providerKind.localeCompare(right.providerKind);
     }
-    return left.model.localeCompare(right.model);
+    return (
+      left.model.localeCompare(right.model) ||
+      (left.effectiveFrom ?? '').localeCompare(right.effectiveFrom ?? '')
+    );
   });
 }

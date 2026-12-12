@@ -360,6 +360,10 @@ export function buildToolChatRequestBody(input: {
     ...buildToolChatProviderBodyExtras(input.route, input.settings),
   };
 
+  if (input.stream && input.route.providerType === 'together') {
+    body.stream_options = { include_usage: true };
+  }
+
   if (input.tools.length > 0) {
     body.tools = input.tools;
     body.tool_choice = 'auto';
@@ -565,13 +569,9 @@ async function executeStreamToolChat(input: {
   try {
     while (true) {
       const { done, value } = await reader.read();
-      if (done) {
-        break;
-      }
-
-      buffer += decoder.decode(value, { stream: true });
+      buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
       const lines = buffer.split('\n');
-      buffer = lines.pop() ?? '';
+      buffer = done ? '' : (lines.pop() ?? '');
 
       for (const line of lines) {
         const trimmed = line.trim();
@@ -590,22 +590,15 @@ async function executeStreamToolChat(input: {
           continue;
         }
 
-        if (
-          !isRecord(payload) ||
-          !Array.isArray(payload.choices) ||
-          payload.choices.length === 0
-        ) {
-          if (isRecord(payload) && payload.usage !== undefined) {
-            streamUsage = payload.usage;
-          }
+        if (!isRecord(payload)) {
           continue;
         }
 
-        if (isRecord(payload) && payload.usage !== undefined) {
+        if (isRecord(payload.usage)) {
           streamUsage = payload.usage;
         }
 
-        const choice = payload.choices[0];
+        const choice = Array.isArray(payload.choices) ? payload.choices[0] : undefined;
         if (!isRecord(choice)) {
           continue;
         }
@@ -661,6 +654,10 @@ async function executeStreamToolChat(input: {
             toolCallAccumulator.set(index, entry);
           }
         }
+      }
+
+      if (done) {
+        break;
       }
     }
   } finally {
