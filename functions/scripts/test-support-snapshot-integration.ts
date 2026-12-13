@@ -290,7 +290,7 @@ async function main(): Promise<void> {
         payload: {
           category: 'billing',
           query:
-            'I upgraded from Standard to Pro. Was I charged for the overage?',
+            'I upgraded from Standard to Pro. Was I charged for the overage? How many included credits do I have left?',
         },
       },
       new Date('2026-12-13T04:40:00.000Z'),
@@ -318,10 +318,19 @@ async function main(): Promise<void> {
     assert.deepEqual(billingTicket.suggested_citations, [
       'Plan changes and pay-as-you-go',
     ]);
+    assert.ok(
+      billingTicket.suggested_reply?.startsWith('Dear StudyForge member,\n\n'),
+    );
+    assert.ok(
+      billingTicket.suggested_reply?.endsWith(
+        'Kind regards,\nStudyForge Support',
+      ),
+    );
     for (const fact of [
       '2,596 pay-as-you-go credits',
       '$64.90',
-      'pending',
+      'we haven’t charged',
+      'expect to bill it on January 1',
       '6,000 included credits remaining',
     ]) {
       assert.ok(
