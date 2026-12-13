@@ -342,8 +342,12 @@ An end to the paid subscription at the current billing period's end, after which
 _Avoid_: account deletion, immediate downgrade
 
 **Pay-as-you-go**:
-Optional overage billing after included monthly credits are exhausted, billed separately from the subscription with a monthly cap.
+Optional overage billing after included monthly credits are exhausted, billed separately from the subscription with a monthly cap. A plan upgrade increases the included allowance for new usage when the change takes effect. Previously accrued overage stays payable for its original usage month.
 _Avoid_: PAYG (in user-facing copy), usage billing (when meaning overage only)
+
+**Billing evidence**:
+A staff-only record of what StudyForge knew about a learner's confirmed plan upgrade, credit usage, and overage collection when a **Support ticket** was filed.
+_Avoid_: Stripe receipt, live billing status
 
 ## Integrations
 

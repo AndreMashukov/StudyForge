@@ -9,6 +9,10 @@ import { buildUsagePeriodKey } from '@shared-types';
 
 const ticketSchema = z.object({
   staff_context: z.object({
+    billing_evidence: z
+      .object({ v: z.literal(1), current_period_key: z.string() })
+      .nullable()
+      .optional(),
     snapshot_missing: z.boolean(),
     snapshot: z
       .object({
@@ -22,6 +26,8 @@ const ticketSchema = z.object({
     copilot_error: z.string().nullable(),
   }),
   suggested_reply: z.string().nullable(),
+  suggested_citations: z.array(z.string()),
+  messages: z.array(z.object({ author_type: z.string() })),
   progress: z
     .object({
       steps: z.array(z.object({ id: z.string(), detail: z.string() })),
@@ -90,7 +96,7 @@ async function main(): Promise<void> {
       .object({ idToken: z.string() })
       .parse(await signIn.json());
 
-    const { accountSnapshotPayload } = await import(
+    const { accountSnapshotPayload, commandSubmittedPayload } = await import(
       '../support/src/support-cdc'
     );
     const now = new Date();
@@ -174,7 +180,7 @@ async function main(): Promise<void> {
         .collection('usagePeriods')
         .doc(current)
         .set({ spentCredits: 12 });
-      const event = await accountSnapshotPayload(uid);
+      const event = await accountSnapshotPayload(uid, db);
       assert.ok(event);
       assert.equal(event.period_key, current);
       assert.equal(event.spent_credits, 12);
@@ -248,8 +254,86 @@ async function main(): Promise<void> {
     assert.equal(missing.staff_context.snapshot_missing, true);
     assert.equal(missing.staff_context.snapshot, null);
     console.log(`PASS missing: ${review.missing}`);
+
+    const billingTicketId = randomUUID();
+    const billingUserId = `snapshot-local-billing-${billingTicketId}`;
+    const billingUser = db.collection('users').doc(billingUserId);
+    await Promise.all([
+      billingUser.set({ userGroupId: 'snapshot-local-billing-pro' }),
+      db.collection('userGroups').doc('snapshot-local-billing-pro').set({
+        usageLimitsSetupId: 'snapshot-local-billing-pro',
+      }),
+      db.collection('usageLimitsSetups').doc('snapshot-local-billing-pro').set({
+        monthlyCreditAllowance: 8000,
+      }),
+      billingUser
+        .collection('usagePeriods')
+        .doc('2026-12')
+        .set({
+          spentCredits: 2000,
+          spentOverageCredits: 2596,
+          overageAmountCents: 6490,
+          lastConfirmedUpgrade: {
+            from_plan: 'Standard',
+            to_plan: 'Pro',
+            effective_at: '2026-12-13T04:38:45.000Z',
+            pre_upgrade_overage_credits: 2596,
+            pre_upgrade_overage_cents: 6490,
+          },
+        }),
+    ]);
+    const billingCommand = await commandSubmittedPayload(
+      billingTicketId,
+      {
+        type: 'CreateTicket',
+        userId: billingUserId,
+        payload: {
+          category: 'billing',
+          query:
+            'I upgraded from Standard to Pro. Was I charged for the overage?',
+        },
+      },
+      new Date('2026-12-13T04:40:00.000Z'),
+      db,
+    );
+    await deliver(billingCommand);
+    await deliver(billingCommand);
+    const billingResponse = await fetch(
+      new URL(`/api/tickets/${billingTicketId}`, base),
+      {
+        headers: { Authorization: `Bearer ${idToken}` },
+      },
+    );
+    assert.equal(billingResponse.status, 200);
+    const billingTicket = ticketSchema.parse(await billingResponse.json());
+    assert.equal(
+      billingTicket.staff_context.billing_evidence?.current_period_key,
+      '2026-12',
+    );
+    assert.equal(billingTicket.staff_context.copilot_error, null);
+    assert.deepEqual(
+      billingTicket.messages.map((message) => message.author_type),
+      ['user'],
+    );
+    assert.deepEqual(billingTicket.suggested_citations, [
+      'Plan changes and pay-as-you-go',
+    ]);
+    for (const fact of [
+      '2,596 pay-as-you-go credits',
+      '$64.90',
+      'pending',
+      '6,000 included credits remaining',
+    ]) {
+      assert.ok(
+        billingTicket.suggested_reply?.includes(fact),
+        `Missing from billing draft: ${fact}`,
+      );
+    }
+    review.billing = new URL(`/staff/tickets/${billingTicketId}`, base).href;
+    console.log('PASS billing evidence → cited private draft');
+
     const unauthorized = await fetch(
-      new URL(`/api/tickets/${randomUUID()}`, base),
+      new URL(`/api/tickets/${billingTicketId}`, base),
     );
     assert.equal(unauthorized.status, 401);
     await writeFile(

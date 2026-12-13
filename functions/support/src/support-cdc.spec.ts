@@ -1,10 +1,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildUsagePeriodKey } from '@shared-types';
-import { accountSnapshotPayload, projectTicketUpdated } from './support-cdc';
+import {
+  accountSnapshotPayload,
+  commandSubmittedPayload,
+  projectTicketUpdated,
+} from './support-cdc';
 
 const readPaths: string[] = [];
 let usageReadTime: Date | undefined;
 const ticketDocs = new Map<string, Record<string, unknown>>();
+const evidenceDocs = new Map<string, Record<string, unknown>>();
+let failEvidenceRead = false;
 
 function docRef(path: string) {
   return {
@@ -30,9 +36,15 @@ function collectionRef(path: string) {
 }
 
 const ticketTransaction = {
-  get: async (ref: { path: string }) => ({
-    data: () => ticketDocs.get(ref.path),
-  }),
+  get: async (ref: { path: string }) => {
+    if (failEvidenceRead) throw new Error('Fixture billing read failed');
+    const data = evidenceDocs.get(ref.path) ?? ticketDocs.get(ref.path);
+    return {
+      exists: data !== undefined,
+      data: () => data,
+      get: (key: string) => data?.[key],
+    };
+  },
   set: (
     ref: { path: string },
     data: Record<string, unknown>,
@@ -53,6 +65,128 @@ vi.mock('firebase-admin/firestore', () => ({
     ) => update(ticketTransaction),
   }),
 }));
+
+describe('commandSubmittedPayload billing evidence', () => {
+  afterEach(() => {
+    evidenceDocs.clear();
+    failEvidenceRead = false;
+  });
+
+  it('attaches the two UTC months for the owner with verified upgrade and collection data', async () => {
+    evidenceDocs.set('users/u1', { userGroupId: 'pro' });
+    evidenceDocs.set('userGroups/pro', { usageLimitsSetupId: 'pro' });
+    evidenceDocs.set('usageLimitsSetups/pro', { monthlyCreditAllowance: 8000 });
+    const upgrade = {
+      from_plan: 'Standard',
+      to_plan: 'Pro',
+      effective_at: '2026-12-13T04:38:45.000Z',
+      pre_upgrade_overage_credits: 2596,
+      pre_upgrade_overage_cents: 6490,
+    };
+    evidenceDocs.set('users/u1/usagePeriods/2026-12', {
+      allowance: 2000,
+      spentCredits: 2000,
+      spentOverageCredits: 2596,
+      overageAmountCents: 6490,
+      lastConfirmedUpgrade: upgrade,
+    });
+    const command = {
+      type: 'CreateTicket',
+      userId: 'u1',
+      billing_evidence: { v: 99 },
+      payload: {
+        category: 'billing',
+        query: 'Did my upgrade clear the overage?',
+      },
+    };
+    const before = await commandSubmittedPayload(
+      'ticket',
+      command,
+      new Date('2026-12-13T04:40:00.000Z'),
+    );
+    expect(before).toMatchObject({
+      user_id: 'u1',
+      billing_evidence: {
+        v: 1,
+        status: 'available',
+        current_period_key: '2026-12',
+        periods: [
+          {
+            period_key: '2026-12',
+            included_allowance: 8000,
+            included_credits_used: 2000,
+            included_credits_remaining: 6000,
+            overage_credits: 2596,
+            accrued_cents: 6490,
+            collected_cents: 0,
+            collection_status: 'outstanding',
+            upgrade,
+          },
+        ],
+      },
+    });
+
+    evidenceDocs.set('users/u1/usagePeriods/2026-12', {
+      ...evidenceDocs.get('users/u1/usagePeriods/2026-12'),
+      invoicedOverageAmountCents: 6490,
+    });
+    evidenceDocs.set('users/u1/usagePeriods/2027-01', {
+      overageAmountCents: 2.5,
+      pendingOverageInvoice: {
+        id: 'private-attempt',
+        invoiceId: 'private-invoice',
+      },
+    });
+    const after = await commandSubmittedPayload(
+      'ticket',
+      command,
+      new Date('2027-01-02T10:40:00.000Z'),
+    );
+    expect(after).toMatchObject({
+      billing_evidence: {
+        current_period_key: '2027-01',
+        periods: [
+          {
+            period_key: '2027-01',
+            accrued_cents: 3,
+            collection_status: 'in_progress',
+          },
+          {
+            period_key: '2026-12',
+            included_credits_remaining: null,
+            collected_cents: 6490,
+            collection_status: 'collected',
+            upgrade,
+          },
+        ],
+      },
+    });
+    expect(JSON.stringify(after)).not.toContain('private-invoice');
+  });
+
+  it('publishes the ticket when a billing read fails and skips the read for bug tickets', async () => {
+    failEvidenceRead = true;
+    const command = { type: 'CreateTicket', userId: 'u1' };
+    const now = new Date('2026-12-13T04:40:00.000Z');
+    await expect(
+      commandSubmittedPayload(
+        'ticket',
+        { ...command, payload: { category: 'billing' } },
+        now,
+      ),
+    ).resolves.toMatchObject({
+      event_type: 'command.submitted',
+      billing_evidence: { status: 'unavailable', periods: [] },
+    });
+    await expect(
+      commandSubmittedPayload(
+        'ticket',
+        { ...command, payload: { category: 'bug' } },
+        now,
+      ),
+    ).resolves.not.toHaveProperty('billing_evidence');
+  });
+});
 
 describe('accountSnapshotPayload', () => {
   afterEach(() => {

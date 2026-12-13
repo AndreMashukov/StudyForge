@@ -1,5 +1,5 @@
 import Stripe from 'stripe';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   createBillingCheckoutSession,
   handleStripeBillingWebhook,
@@ -47,6 +47,7 @@ interface ITestReference {
   parent: { doc: (name: string) => ITestReference };
   collection: (name: string) => { doc: (id: string) => ITestReference };
   get: () => Promise<ReturnType<typeof snapshot>>;
+  firestore: { collection: typeof collection };
 }
 
 const docs = new Map<string, TestFields>();
@@ -62,7 +63,24 @@ function snapshot(path: string) {
 }
 
 function collection(path: string) {
-  return { doc: (id: string) => ref(`${path}/${id}`) };
+  return {
+    doc: (id: string) => ref(`${path}/${id}`),
+    where: (field: string, _operation: '==', value: unknown) => ({
+      limit: (size: number) => ({
+        get: async () => {
+          const matches = [...docs.entries()]
+            .filter(([key, data]) =>
+              key.startsWith(`${path}/`) &&
+              !key.slice(path.length + 1).includes('/') &&
+              data[field] === value,
+            )
+            .slice(0, size)
+            .map(([key]) => snapshot(key));
+          return { size: matches.length, empty: !matches.length, docs: matches };
+        },
+      }),
+    }),
+  };
 }
 
 function ref(path: string): ITestReference {
@@ -72,18 +90,21 @@ function ref(path: string): ITestReference {
     parent: collection(path.slice(0, path.lastIndexOf('/'))),
     collection: (name) => collection(`${path}/${name}`),
     get: async () => snapshot(path),
+    firestore: { collection },
   };
 }
 
 const transaction = {
   get: (doc: ITestReference) => doc.get(),
-  set: (doc: ITestReference, fields: TestFields) => docs.set(doc.path, fields),
+  set: (doc: ITestReference, fields: TestFields, options?: { merge: boolean }) =>
+    docs.set(doc.path, options?.merge ? { ...docs.get(doc.path), ...fields } : fields),
   update: (doc: ITestReference, fields: TestFields) =>
     docs.set(doc.path, { ...docs.get(doc.path), ...fields }),
   delete: (doc: ITestReference) => docs.delete(doc.path),
 };
 
 vi.mock('firebase-admin/firestore', () => ({
+  FieldValue: { delete: () => Symbol('delete') },
   getFirestore: () => ({
     collection,
     runTransaction: <T>(run: (tx: typeof transaction) => Promise<T>) =>
@@ -106,6 +127,8 @@ beforeEach(() => {
   docs.clear();
   docs.set(billingPath, billing);
 });
+
+afterEach(() => vi.useRealTimers());
 
 async function deliverInvoice(
   type: 'invoice.payment_failed' | 'invoice.paid',
@@ -172,6 +195,50 @@ describe('standalone overage invoices', () => {
     expect(retrieveSubscription).toHaveBeenCalledWith('sub_previous');
     expect(docs.get(billingPath)).toEqual(billing);
   });
+});
+
+it('preserves the pre-upgrade balance when Stripe redelivers the activation', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-12-13T04:38:45.000Z'));
+  const periodPath = 'users/learner/usagePeriods/2026-12';
+  docs.set('users/learner', { userGroupId: 'standard' });
+  docs.set('userGroups/standard', { usageLimitsSetupId: 'standard' });
+  docs.set('usageLimitsSetups/standard', { name: 'Standard', monthlyCreditAllowance: 2000 });
+  docs.set('userGroups/pro', { usageLimitsSetupId: 'pro' });
+  docs.set('usageLimitsSetups/pro', {
+    name: 'Pro',
+    monthlyCreditAllowance: 8000,
+    monthlyPriceCents: 2900,
+    stripePriceId: 'price_pro',
+    storageLimitBytes: 1000,
+    dailySlideDeckLimit: 25,
+  });
+  docs.set(periodPath, { spentCredits: 2000, spentOverageCredits: 2596, overageAmountCents: 6490 });
+  retrieveSubscription.mockResolvedValue({
+    id: 'sub_pro',
+    customer: 'cus_current',
+    metadata: { userId: 'learner' },
+    items: { data: [{ price: { id: 'price_pro' } }] },
+    status: 'active',
+  });
+  const invoice = { parent: { subscription_details: { subscription: 'sub_pro' } } };
+  await deliverInvoice('invoice.paid', invoice);
+
+  const upgrade = {
+    from_plan: 'Standard',
+    to_plan: 'Pro',
+    effective_at: '2026-12-13T04:38:45.000Z',
+    pre_upgrade_overage_credits: 2596,
+    pre_upgrade_overage_cents: 6490,
+  };
+  expect(docs.get('users/learner')?.userGroupId).toBe('pro');
+  expect(docs.get(periodPath)).toMatchObject({ spentCredits: 2000, lastConfirmedUpgrade: upgrade });
+
+  vi.setSystemTime(new Date('2026-12-13T04:39:45.000Z'));
+  docs.set(periodPath, { ...docs.get(periodPath), spentOverageCredits: 2600 });
+  await deliverInvoice('invoice.paid', invoice);
+  expect(docs.get(periodPath)).toMatchObject({ spentOverageCredits: 2600, lastConfirmedUpgrade: upgrade });
+  expect(docs.get(periodPath)).not.toHaveProperty('hasMultipleConfirmedUpgrades');
 });
 
 function checkout(priceId: string) {

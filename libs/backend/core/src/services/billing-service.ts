@@ -4,6 +4,7 @@ import {
   roundInvoiceAmountCents,
 } from '@shared-types/billing';
 import { buildUsagePeriodKey } from '@shared-types/usage-limits';
+import type { ISupportConfirmedUpgrade } from '@shared-types/support-billing';
 import type {
   BillingStatus,
   ICreateBillingPortalSessionRequest,
@@ -1103,6 +1104,59 @@ async function resolvePaidSubscriptionPlan(
   return invoice?.status === 'paid' ? nextPlan : undefined;
 }
 
+async function recordConfirmedUpgrade(
+  transaction: FirebaseFirestore.Transaction,
+  userRef: FirebaseFirestore.DocumentReference,
+  previousSetupId: string | undefined,
+  nextPlan: ISubscriptionPlanSummary,
+  effectiveAt: Date,
+): Promise<void> {
+  const db = userRef.firestore;
+  let setupId = previousSetupId;
+  if (!setupId) {
+    const user = await transaction.get(userRef);
+    const groupId = parseOptionalNonEmptyString(user.get('userGroupId'));
+    if (!groupId) return;
+    const group = await transaction.get(db.collection(USER_GROUPS_COLLECTION).doc(groupId));
+    setupId = parseOptionalNonEmptyString(group.get('usageLimitsSetupId'));
+  }
+  if (!setupId || setupId === nextPlan.usageLimitsSetupId) return;
+
+  const previousSetup = await transaction.get(
+    db.collection(USAGE_LIMITS_SETUPS_COLLECTION).doc(setupId),
+  );
+  const previousName = parseOptionalNonEmptyString(previousSetup.get('name'));
+  const previousPrice = parseOptionalPositiveInteger(previousSetup.get('monthlyPriceCents'));
+  const previousAllowance = parseOptionalPositiveInteger(
+    previousSetup.get('monthlyCreditAllowance'),
+  );
+  const isUpgrade =
+    previousPrice !== undefined
+      ? nextPlan.monthlyPriceCents > previousPrice
+      : previousAllowance !== undefined &&
+        nextPlan.monthlyCreditAllowance > previousAllowance;
+  if (!previousName || !isUpgrade) return;
+
+  const periodRef = userRef.collection('usagePeriods').doc(buildUsagePeriodKey(effectiveAt));
+  const period = await transaction.get(periodRef);
+  const overageCents = period.get('overageAmountCents');
+  const upgrade: ISupportConfirmedUpgrade = {
+    from_plan: previousName,
+    to_plan: nextPlan.name,
+    effective_at: effectiveAt.toISOString(),
+    pre_upgrade_overage_credits: parseOptionalPositiveInteger(period.get('spentOverageCredits')) ?? 0,
+    pre_upgrade_overage_cents: typeof overageCents === 'number' ? roundInvoiceAmountCents(overageCents) : 0,
+  };
+  transaction.set(
+    periodRef,
+    {
+      lastConfirmedUpgrade: upgrade,
+      ...(period.get('lastConfirmedUpgrade') ? { hasMultipleConfirmedUpgrades: true } : {}),
+    },
+    { merge: true },
+  );
+}
+
 async function syncUserSubscription(
   stripe: Stripe,
   subscriptionId: string,
@@ -1197,13 +1251,24 @@ async function syncUserSubscription(
     const saved = await db.runTransaction(async (transaction) => {
       if (!isSameBillingSnapshot(before, await transaction.get(ref)))
         return false;
-      transaction.set(ref, write, { merge: true });
+      const effectiveAt = new Date();
+      if (plan && group && status === 'active') {
+        await recordConfirmedUpgrade(
+          transaction,
+          userRef,
+          billing.subscriptionUsageLimitsSetupId,
+          plan,
+          effectiveAt,
+        );
+      }
+      const updatedAt = effectiveAt.toISOString();
+      transaction.set(ref, { ...write, updatedAt }, { merge: true });
       if (group) {
         transaction.set(
           userRef,
           {
             userGroupId: group,
-            updatedAt: write.updatedAt,
+            updatedAt,
             updatedBy: 'stripe-billing',
           },
           { merge: true },

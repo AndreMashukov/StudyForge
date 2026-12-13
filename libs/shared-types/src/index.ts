@@ -2423,6 +2423,11 @@ export {
   roundInvoiceAmountCents,
 } from './billing';
 export type {
+  ISupportBillingEvidence,
+  ISupportBillingPeriod,
+  ISupportConfirmedUpgrade,
+} from './support-billing';
+export type {
   IAdminProviderCostPeriod,
   ILlmUsageEvent,
   IProviderCostBucket,

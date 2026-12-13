@@ -1,10 +1,11 @@
 import { buildUsagePeriodKey } from '@shared-types/usage-limits';
 import { GoogleAuth } from 'google-auth-library';
-import { getFirestore } from 'firebase-admin/firestore';
+import { getFirestore, type Firestore } from 'firebase-admin/firestore';
 import { logger } from 'firebase-functions';
 import { onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { onMessagePublished } from 'firebase-functions/v2/pubsub';
 import { readAccountSnapshot, stringField } from './account-snapshot';
+import { readBillingEvidence, unavailableBillingEvidence } from './billing-evidence';
 
 const SUPPORT_EVENTS_TOPIC = 'support-events';
 
@@ -16,17 +17,33 @@ function asObject(value: unknown): JsonMap {
     : {};
 }
 
-function commandSubmittedPayload(commandId: string, data: JsonMap): JsonMap {
-  return {
+export async function commandSubmittedPayload(
+  commandId: string,
+  data: JsonMap,
+  now = new Date(),
+  db?: Firestore,
+): Promise<JsonMap> {
+  const payload = asObject(data.payload);
+  const userId = String(data.userId ?? '');
+  const event: JsonMap = {
     v: 1,
     event_type: 'command.submitted',
     write_id: String(data.write_id ?? ''),
     command_id: commandId,
     type: String(data.type ?? ''),
-    user_id: String(data.userId ?? ''),
+    user_id: userId,
     user_email: String(data.userEmail ?? ''),
-    payload: asObject(data.payload),
+    payload,
   };
+  if (event.type === 'CreateTicket' && payload.category === 'billing' && userId) {
+    try {
+      event.billing_evidence = await readBillingEvidence(db ?? getFirestore(), userId, now);
+    } catch {
+      logger.warn('Support billing evidence unavailable for ticket', commandId);
+      event.billing_evidence = unavailableBillingEvidence(now);
+    }
+  }
+  return event;
 }
 
 async function publishSupportEvent(payload: JsonMap): Promise<void> {
@@ -100,10 +117,11 @@ export function userGroupChanged(
 
 export async function accountSnapshotPayload(
   userId: string,
+  db = getFirestore(),
 ): Promise<JsonMap | null> {
   const now = new Date();
   const snapshot = await readAccountSnapshot(
-    getFirestore(),
+    db,
     userId,
     now,
     buildUsagePeriodKey(now),
@@ -197,7 +215,7 @@ export const supportCommandCdc = onDocumentWritten(
     if (event.data?.before?.exists) {
       return;
     }
-    const payload = commandSubmittedPayload(commandId, data);
+    const payload = await commandSubmittedPayload(commandId, data);
     await publishSupportEvent(payload);
     logger.info('support-cdc published command.submitted', commandId);
   },

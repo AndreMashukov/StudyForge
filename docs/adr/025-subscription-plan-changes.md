@@ -14,6 +14,7 @@ StudyForge maps Stripe prices to paid usage limits setups. Sending an existing s
 - Use Stripe-hosted cancellation and upgrade confirmation. Use Stripe-hosted downgrade confirmation only for price pairs verified in that Stripe account and mode. Other downgrades are confirmed in StudyForge and scheduled on the existing subscription with Stripe Subscription Schedules. Learners undo scheduled changes directly from the Usage page.
 - Checkout is for new subscriptions. StudyForge keeps one open Checkout session per learner and checks for a recoverable subscription before creating or reusing it. Stripe's single-subscription setting provides an extra check at Checkout.
 - Subscription cancellation moves the learner to Free and ends new pay-as-you-go usage. The monthly overage job still settles usage incurred on the paid plan, including usage recorded after a reservation finishes.
+- Confirmed upgrades grant the higher allowance for new usage and preserve accrued pay-as-you-go charges in their original UTC usage month. Billing ticket drafts use account facts recorded by StudyForge at ticket creation so staff can distinguish the subscription change from separate overage collection.
 
 ## Release verification
 
