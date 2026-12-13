@@ -7,7 +7,7 @@
     "test": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "vitest run --config vitest.backend.config.ts libs/provider-pricing/src"
+        "command": "vitest run --config vitest.provider-pricing.config.ts"
       }
     }
   },
