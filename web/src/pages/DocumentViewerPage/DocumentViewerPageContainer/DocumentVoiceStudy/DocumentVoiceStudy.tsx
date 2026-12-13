@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useRef, useState, type RefObject } from 'react';
 import { Mic, MicOff, PhoneOff } from 'lucide-react';
+import { DOCUMENT_VOICE_QUIZ_LENGTH } from '@shared-types';
 import { Button } from '../../../../components/ui/Button';
 import {
   Dialog,
@@ -12,25 +13,46 @@ import {
 } from '../../../../components/ui/Dialog';
 import { Spinner } from '../../../../components/ui/Spinner';
 import { useDocumentVoiceStudy } from './useDocumentVoiceStudy';
+import { VoiceQuizRecap } from './VoiceQuizRecap';
 
 interface IDocumentVoiceStudy {
   documentId: string;
   title: string;
+  contentRef?: RefObject<HTMLDivElement | null>;
 }
 
 export const DocumentVoiceStudy = ({
   documentId,
   title,
+  contentRef,
 }: IDocumentVoiceStudy) => {
   const [open, setOpen] = useState(false);
+  const reviewTarget = useRef<HTMLElement | null>(null);
   const voice = useDocumentVoiceStudy(documentId);
   const isConnecting = voice.status === 'connecting';
   const isConnected = voice.status === 'connected';
+  const quizAnswers = voice.quizAnswers ?? [];
+  const quizComplete = quizAnswers.length === DOCUMENT_VOICE_QUIZ_LENGTH;
 
   const handleOpenChange = (nextOpen: boolean) => {
     setOpen(nextOpen);
     if (nextOpen) void voice.handleStart();
     else voice.handleEnd();
+  };
+
+  const handleReviewSection = (section: HTMLElement) => {
+    reviewTarget.current = section;
+    handleOpenChange(false);
+  };
+
+  const handleCloseAutoFocus = (event: Event) => {
+    const section = reviewTarget.current;
+    reviewTarget.current = null;
+    if (!section?.isConnected) return;
+    event.preventDefault();
+    section.tabIndex = -1;
+    section.focus({ preventScroll: true });
+    section.scrollIntoView({ block: 'center' });
   };
 
   return (
@@ -41,7 +63,11 @@ export const DocumentVoiceStudy = ({
           Talk
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-w-md gap-5" aria-label="Voice Study">
+      <DialogContent
+        className="max-h-[calc(100dvh-2rem)] max-w-md gap-5 overflow-y-auto"
+        aria-label="Voice Study"
+        onCloseAutoFocus={handleCloseAutoFocus}
+      >
         <DialogHeader className="pr-5">
           <DialogTitle>Voice Study</DialogTitle>
           <DialogDescription className="break-words">{title}</DialogDescription>
@@ -68,7 +94,7 @@ export const DocumentVoiceStudy = ({
                     : 'Conversation ended'}
             </div>
           )}
-          {isConnected && !voice.caption ? (
+          {isConnected && !voice.caption && !voice.quizAnswers ? (
             <p className="text-sm text-muted-foreground">
               Ask about this document in English, or say “Quiz me.”
             </p>
@@ -77,6 +103,20 @@ export const DocumentVoiceStudy = ({
             <p className="text-sm text-muted-foreground">
               Voice Study can cover the beginning of this long document.
             </p>
+          ) : null}
+          {voice.quizAnswers ? (
+            <div aria-live="polite" className="space-y-1 text-sm">
+              <p className="font-medium">
+                {quizComplete
+                  ? 'Quiz complete'
+                  : `${quizAnswers.length} of ${DOCUMENT_VOICE_QUIZ_LENGTH} quiz questions complete`}
+              </p>
+              {isConnected && !quizComplete ? (
+                <p className="text-muted-foreground">
+                  Answer aloud, or ask for a hint or another try.
+                </p>
+              ) : null}
+            </div>
           ) : null}
           {voice.caption ? (
             <div
@@ -90,12 +130,30 @@ export const DocumentVoiceStudy = ({
               <p className="break-words">{voice.caption.transcript}</p>
             </div>
           ) : null}
+          {quizAnswers.length > 0 &&
+          (quizComplete || voice.status === 'ended') ? (
+            <VoiceQuizRecap
+              answers={quizAnswers}
+              documentContent={contentRef?.current ?? null}
+              endsCall={isConnected}
+              onReviewSection={handleReviewSection}
+            />
+          ) : null}
           <p className="text-xs text-muted-foreground">
             Vapi processes your microphone audio and document text during the
             conversation.
           </p>
         </div>
         <DialogFooter className="gap-2">
+          {isConnected && voice.quizEnabled && !voice.quizAnswers ? (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={voice.handleStartQuiz}
+            >
+              Quiz me
+            </Button>
+          ) : null}
           {isConnected ? (
             <Button
               type="button"

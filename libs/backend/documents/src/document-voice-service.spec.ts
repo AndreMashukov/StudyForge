@@ -86,6 +86,7 @@ it('creates a web call with a signed token and only text from the verified docum
     callId,
     joinUrl,
     partialDocument: false,
+    quizEnabled: true,
   });
   expect(mocks.getContent).toHaveBeenCalledWith(
     'learner',
@@ -118,7 +119,38 @@ it('creates a web call with a signed token and only text from the verified docum
   );
   expect(JSON.parse(String(init?.body))).toMatchObject({
     roomDeleteOnUserLeaveEnabled: true,
-    assistant: { artifactPlan: { recordingEnabled: false } },
+    assistant: {
+      artifactPlan: {
+        recordingEnabled: false,
+        transcriptPlan: { enabled: false },
+      },
+      clientMessages: expect.arrayContaining(['tool-calls']),
+      monitorPlan: {
+        listenEnabled: false,
+        controlEnabled: true,
+        controlAuthenticationEnabled: true,
+      },
+      model: {
+        tools: [
+          {
+            type: 'function',
+            async: true,
+            function: { name: 'startVoiceQuiz' },
+          },
+          {
+            type: 'function',
+            async: true,
+            function: {
+              name: 'recordVoiceQuizProgress',
+              parameters: {
+                required: ['answers'],
+                properties: { answers: { type: 'array', maxItems: 3 } },
+              },
+            },
+          },
+        ],
+      },
+    },
     assistantOverrides: {
       variableValues: {
         studySource: JSON.stringify({

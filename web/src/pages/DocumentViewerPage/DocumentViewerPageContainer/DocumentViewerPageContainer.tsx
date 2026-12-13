@@ -243,6 +243,7 @@ export const DocumentViewerPageContainer = () => {
                       key={documentId}
                       documentId={documentId}
                       title={documentApi.data.title}
+                      contentRef={contentRef}
                     />
                   )}
                 {/* TOC Toggle */}

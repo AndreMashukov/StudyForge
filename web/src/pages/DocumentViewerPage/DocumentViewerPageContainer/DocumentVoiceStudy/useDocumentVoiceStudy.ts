@@ -1,17 +1,29 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type Vapi from '@vapi-ai/web';
+import type { DocumentVoiceQuizAnswer } from '@shared-types';
 import { useStartDocumentVoiceMutation } from '../../../../store/api/DocumentVoice/DocumentVoiceApi';
+import { readVoiceQuizEvents } from './voiceQuizEvents';
 
 type VoiceStatus = 'idle' | 'connecting' | 'connected' | 'ended';
 
+const OFFLINE_GRACE_MS = 5000;
+
 interface IVoiceCall {
+  joined: boolean;
   microphone?: MediaStreamTrack;
   client?: Vapi;
+  offlineTimer?: number;
 }
 
 interface IVoiceCaption {
   role: 'user' | 'assistant';
   transcript: string;
+}
+
+function clearOfflineTimer(call: IVoiceCall | null) {
+  if (call?.offlineTimer === undefined) return;
+  window.clearTimeout(call.offlineTimer);
+  call.offlineTimer = undefined;
 }
 
 function readFinalCaption(message: unknown): IVoiceCaption | null {
@@ -66,11 +78,16 @@ export function useDocumentVoiceStudy(documentId: string) {
   const [muted, setMuted] = useState(false);
   const [caption, setCaption] = useState<IVoiceCaption | null>(null);
   const [partialDocument, setPartialDocument] = useState(false);
+  const [quizEnabled, setQuizEnabled] = useState(false);
+  const [quizAnswers, setQuizAnswers] = useState<
+    DocumentVoiceQuizAnswer[] | null
+  >(null);
   const [error, setError] = useState<string | null>(null);
 
   const releaseCall = useCallback(() => {
     const call = activeCall.current;
     activeCall.current = null;
+    clearOfflineTimer(call);
     call?.microphone?.stop();
     void call?.client?.stop().catch(() => undefined);
   }, []);
@@ -82,18 +99,41 @@ export function useDocumentVoiceStudy(documentId: string) {
     setStatus('ended');
   }, [releaseCall]);
 
+  const handleConnectionLost = useCallback(() => {
+    if (!activeCall.current) return;
+    handleEnd();
+    setError('The voice connection was interrupted. Try again.');
+  }, [handleEnd]);
+
   useEffect(() => {
+    const handleOffline = () => {
+      const call = activeCall.current;
+      if (!call?.joined || call.offlineTimer !== undefined) return;
+
+      call.offlineTimer = window.setTimeout(() => {
+        call.offlineTimer = undefined;
+        if (activeCall.current === call) handleConnectionLost();
+      }, OFFLINE_GRACE_MS);
+    };
+    const handleOnline = () => clearOfflineTimer(activeCall.current);
+
     window.addEventListener('pagehide', handleEnd);
+    window.addEventListener('offline', handleOffline);
+    window.addEventListener('online', handleOnline);
     return () => {
       window.removeEventListener('pagehide', handleEnd);
+      window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('online', handleOnline);
       releaseCall();
     };
-  }, [handleEnd, releaseCall]);
+  }, [handleConnectionLost, handleEnd, releaseCall]);
 
   const handleStart = async () => {
     if (activeCall.current) return;
     setCaption(null);
     setPartialDocument(false);
+    setQuizEnabled(false);
+    setQuizAnswers(null);
     setError(null);
 
     if (!navigator.mediaDevices?.getUserMedia) {
@@ -102,7 +142,7 @@ export function useDocumentVoiceStudy(documentId: string) {
       return;
     }
 
-    const call: IVoiceCall = {};
+    const call: IVoiceCall = { joined: false };
     activeCall.current = call;
     const isCurrent = () => activeCall.current === call;
     setStatus('connecting');
@@ -133,9 +173,20 @@ export function useDocumentVoiceStudy(documentId: string) {
         audioSource: microphone,
       });
       call.client = client;
+      let endedDuringJoin = false;
+      // The room can be joined before the assistant's media is ready for commands.
+      client.on('audio', () => {
+        if (isCurrent()) setQuizEnabled(session.quizEnabled === true);
+      });
       client.on('call-end', () => {
         if (!isCurrent()) return;
+        if (!call.joined) {
+          // Failed joins can emit call-end during SDK cleanup before the error is thrown.
+          endedDuringJoin = true;
+          return;
+        }
         activeCall.current = null;
+        clearOfflineTimer(call);
         microphone.stop();
         setSpeaking(false);
         setMuted(false);
@@ -151,11 +202,23 @@ export function useDocumentVoiceStudy(documentId: string) {
         if (!isCurrent()) return;
         const nextCaption = readFinalCaption(message);
         if (nextCaption) setCaption(nextCaption);
+        for (const { answers } of readVoiceQuizEvents(message)) {
+          setQuizAnswers((current) => {
+            const previous = current ?? [];
+            const additions = answers.filter((answer) =>
+              previous.every(
+                (item) => item.questionNumber !== answer.questionNumber,
+              ),
+            );
+            if (!additions.length) return previous;
+            return [...previous, ...additions].sort(
+              (left, right) => left.questionNumber - right.questionNumber,
+            );
+          });
+        }
       });
       client.on('error', () => {
-        if (!isCurrent()) return;
-        handleEnd();
-        setError('The voice connection was interrupted. Try again.');
+        if (isCurrent() && call.joined) handleConnectionLost();
       });
 
       await client.reconnect(
@@ -169,6 +232,8 @@ export function useDocumentVoiceStudy(documentId: string) {
         { clientSideNoiseCancellationEnabled: false },
       );
       if (isCurrent()) {
+        if (endedDuringJoin) throw new Error('Voice room closed during setup');
+        call.joined = true;
         setStatus('connected');
       } else {
         // A late join can finish after the learner closes the dialog.
@@ -189,15 +254,34 @@ export function useDocumentVoiceStudy(documentId: string) {
     setMuted(nextMuted);
   };
 
+  const handleStartQuiz = () => {
+    const client = activeCall.current?.client;
+    if (!client || status !== 'connected' || !quizEnabled || quizAnswers)
+      return;
+    try {
+      client.send({
+        type: 'add-message',
+        message: { role: 'user', content: 'Quiz me.' },
+        triggerResponseEnabled: true,
+      });
+      setQuizAnswers((current) => current ?? []);
+    } catch {
+      handleConnectionLost();
+    }
+  };
+
   return {
     status,
     speaking,
     muted,
     caption,
     partialDocument,
+    quizEnabled,
+    quizAnswers,
     error,
     handleStart,
     handleEnd,
+    handleStartQuiz,
     handleToggleMute,
   };
 }
