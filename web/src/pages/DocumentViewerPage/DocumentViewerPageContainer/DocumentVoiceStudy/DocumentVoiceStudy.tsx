@@ -1,6 +1,9 @@
 import { useRef, useState, type RefObject } from 'react';
 import { Mic, MicOff, PhoneOff } from 'lucide-react';
-import { DOCUMENT_VOICE_QUIZ_LENGTH } from '@shared-types';
+import {
+  DOCUMENT_VOICE_MAX_DURATION_SECONDS,
+  DOCUMENT_VOICE_QUIZ_LENGTH,
+} from '@shared-types';
 import { Button } from '../../../../components/ui/Button';
 import {
   Dialog,
@@ -91,9 +94,15 @@ export const DocumentVoiceStudy = ({
                     ? voice.muted
                       ? 'Microphone muted'
                       : 'Listening'
-                    : 'Conversation ended'}
+                    : (voice.endNotice ?? 'Conversation ended')}
             </div>
           )}
+          {isConnected ? (
+            <p className="text-xs text-muted-foreground">
+              Voice sessions last up to{' '}
+              {DOCUMENT_VOICE_MAX_DURATION_SECONDS / 60} minutes.
+            </p>
+          ) : null}
           {isConnected && !voice.caption && !voice.quizAnswers ? (
             <p className="text-sm text-muted-foreground">
               Ask about this document in English, or say “Quiz me.”

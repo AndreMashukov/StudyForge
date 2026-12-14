@@ -134,6 +134,11 @@ it('shows the setup error when reconnect emits an error and rejects', async () =
     );
     mocks.listeners.get('error')?.({ type: 'reconnect-error', error });
     mocks.listeners.get('call-end')?.();
+    mocks.listeners.get('message')?.({
+      type: 'status-update',
+      status: 'ended',
+      endedReason: 'customer-ended-call',
+    });
     throw error;
   });
 
@@ -153,6 +158,95 @@ it('shows the setup error when reconnect emits an error and rejects', async () =
     vi.unstubAllGlobals();
   }
 });
+
+it.each([
+  {
+    name: 'time limit',
+    reason: 'exceeded-max-duration',
+    role: 'status',
+    text: /time limit/i,
+  },
+  {
+    name: 'silence timeout',
+    reason: 'silence-timed-out',
+    role: 'status',
+    text: /silence/i,
+  },
+  {
+    name: 'room closure without a status update',
+    role: 'status',
+    text: /conversation ended/i,
+  },
+  {
+    name: 'missing microphone audio',
+    reason: 'call.in-progress.error-assistant-did-not-receive-customer-audio',
+    role: 'alert',
+    text: /didn’t receive microphone audio/i,
+  },
+])(
+  'reports $name when Vapi closes the room',
+  async ({ reason, role, text }) => {
+    const microphone = { stop: vi.fn() };
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    vi.clearAllMocks();
+    vi.stubGlobal(
+      'navigator',
+      Object.assign(Object.create(navigator), {
+        mediaDevices: {
+          getUserMedia: async () => ({ getAudioTracks: () => [microphone] }),
+        },
+      }),
+    );
+    mocks.start.mockReturnValue({
+      unwrap: async () => ({
+        callId: 'study-call',
+        joinUrl: 'https://vapi-test.daily.co/study-room',
+      }),
+      reset: mocks.reset,
+    });
+    mocks.reconnect.mockResolvedValue(undefined);
+    mocks.stop.mockResolvedValue(undefined);
+
+    try {
+      await act(async () => {
+        root.render(
+          <DocumentVoiceStudy documentId="biology" title="Biology" />,
+        );
+      });
+      await act(async () => findButton('Talk')?.click());
+      expect(document.body.textContent).toContain('up to 5 minutes');
+      await act(async () => {
+        if (reason) {
+          mocks.listeners.get('message')?.({
+            type: 'status-update',
+            status: 'ended',
+            endedReason: reason,
+          });
+        }
+        mocks.listeners.get('error')?.({
+          type: 'daily-error',
+          error: { errorMsg: 'Meeting has ended', error: { type: 'ejected' } },
+        });
+        mocks.listeners.get('call-end')?.();
+      });
+      expect(document.querySelector(`[role="${role}"]`)?.textContent).toMatch(
+        text,
+      );
+      expect(
+        findButton(role === 'alert' ? 'Try again' : 'Start again'),
+      ).toBeDefined();
+      if (role === 'status')
+        expect(document.querySelector('[role="alert"]')).toBeNull();
+      expect(microphone.stop).toHaveBeenCalledOnce();
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+      vi.unstubAllGlobals();
+    }
+  },
+);
 
 it.each(['individual', 'recap', 'offline', 'SDK error'])(
   'preserves the correct quiz recap when the call is %s',

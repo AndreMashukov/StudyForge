@@ -1,13 +1,159 @@
-# Voice Study
+# Voice Study and Vapi
 
-Open a document in the web reader and select **Talk** to ask about it in English or say “Quiz me.” The dialog shows connection status and the latest caption. You can interrupt the tutor by speaking, mute your microphone, or end the conversation from the dialog.
+Open a document in the StudyForge web reader and select **Talk**. You can ask questions about the document in English, interrupt the tutor by speaking, mute your microphone, or select **Quiz me** for three spoken practice questions. The quiz ends with spoken feedback and a written recap.
 
-The Firebase callable verifies the learner and reads the selected document from that learner’s library. It creates a transient [Vapi web call](https://docs.vapi.ai/api-reference/calls/create) with a text extract from that document. The browser receives only the room details and joins it through the Vapi Web SDK. The tutor uses Deepgram Flux native turn detection, GPT-4.1 mini, and the Vapi Elliot voice. The session is read-only and ends after five minutes at most. Voice Study uses the first 48,000 characters of extracted text and tells the learner when the extract is partial. Each learner can open up to six sessions per hour.
+StudyForge owns document access, call creation, rate limits, and the reader UI. Vapi runs the live tutor. The browser exchanges audio with the call through a Daily room. Firebase handles the setup request and document lookup.
 
-Vapi receives the document text and microphone audio to run the session. StudyForge keeps captions in the dialog for the current conversation. The Vapi call disables recordings, transcript artifacts, detailed call logs, and automated analysis. Vapi account-level retention settings govern other provider records. [Vapi retention settings](https://docs.vapi.ai/observability/logs/overview)
+## How a call starts
 
-## Enable the feature
+```mermaid
+sequenceDiagram
+    actor Learner
+    participant Web as StudyForge web reader
+    participant Callable as startDocumentVoice
+    participant Library as Firestore and Storage
+    participant Vapi
+    participant Room as Daily room
 
-- For local testing, set `NX_PUBLIC_DOCUMENT_VOICE_ENABLED=true` in the web environment and put `VAPI_PRIVATE_API_KEY` and `VAPI_ORG_ID` in `functions/.secret.local`. Find your organization ID in **Manage → Org Settings**. StudyForge signs a short-lived token on the server to create the browser call. [Vapi JWT authentication](https://docs.vapi.ai/customization/jwt-authentication)
-- In production, provision `VAPI_PRIVATE_API_KEY` and `VAPI_ORG_ID` in Firebase Secret Manager before deploying `startDocumentVoice`. Set the GitHub Actions variable `NX_PUBLIC_DOCUMENT_VOICE_ENABLED` to `true` for the CI web build that exposes the button. The Vapi account must have a funded balance and access to the configured providers.
-- For a live smoke test, ask a question specific to the current document, ask for a practice question, then interrupt while the tutor speaks. Close the dialog and confirm the microphone releases. Repeat with a denied permission and while switching to a different document.
+    Learner->>Web: Open a document and select Talk
+    Web->>Learner: Request microphone access
+    Web->>Callable: Send documentId
+    Callable->>Library: Verify access, read source, reserve a call
+    Callable->>Vapi: Create a web call with the source excerpt
+    Vapi-->>Callable: Return the call ID and room details
+    Callable-->>Web: Return validated room details
+    Web->>Room: Join with the microphone track
+    Web->>Room: Stream microphone audio and send live commands
+    Room-->>Web: Stream tutor audio, captions, and quiz events
+```
+
+### 1. The reader opens the dialog and asks for the microphone
+
+The **Talk** button appears when the web build has `NX_PUBLIC_DOCUMENT_VOICE_ENABLED=true`, the selected document matches the loaded record, the document is complete, and its content is loaded and nonempty. Older documents with no generation status are eligible. The component is keyed by document ID so navigating to a different document tears down the old call.
+
+The hook requests audio with `getUserMedia({ audio: true })` before creating a room. If permission is denied or the browser returns an unavailable microphone, the dialog gives a setup error at this stage. After acquiring a track, the hook loads `@vapi-ai/web` on demand and calls `startDocumentVoice` through an RTK Query mutation. The request body contains the selected `documentId`.
+
+Reader sources are the [document viewer](../web/src/pages/DocumentViewerPage/DocumentViewerPageContainer/DocumentViewerPageContainer.tsx), the [voice session hook](../web/src/pages/DocumentViewerPage/DocumentViewerPageContainer/DocumentVoiceStudy/useDocumentVoiceStudy.ts), and the [RTK Query endpoint](../web/src/store/api/DocumentVoice/DocumentVoiceApi.ts).
+
+### 2. Firebase authorizes the session and prepares the material
+
+`startDocumentVoice` is a Firebase callable in `asia-east1`. It validates Firebase Authentication and requires a verified email unless the account has a verification exemption. Production callables also use the workspace's App Check settings. The request schema trims the document ID, limits it to 200 characters, and rejects path separators and dot segments.
+
+The backend finds the document under the authenticated user's library. It rejects missing or deleted records, unfinished documents, and documents with no extractable text. It builds the Storage path from the verified user ID, document ID, and content format. This keeps a client-written Storage path out of the server-side read. The library parser handles HTML and legacy Markdown. Voice Study joins the usable text blocks, uses image alt text when available, and drops interactive placeholders. The assistant receives the document title, the first 48,000 characters of the extract, and a flag indicating whether it was truncated. The reader shows an excerpt notice for longer documents.
+
+After reading the document, the service reserves a start in a Firestore transaction at `users/{uid}/apiRateLimits/documentVoice`. The limit is six starts per user in a one-hour window, with a five-second cooldown. A reservation happens before the Vapi request, so a provider failure after that point can consume a start. A blocked request returns `resource-exhausted` with a retry interval.
+
+See the [callable](../functions/src/endpoints/document-voice.ts), [server-side call service](../libs/backend/documents/src/document-voice-service.ts), and [shared request and response types](../libs/shared-types/src/document-voice.ts).
+
+### 3. The callable creates the Vapi web call
+
+The callable reads `VAPI_PRIVATE_API_KEY` and `VAPI_ORG_ID` as Firebase secrets. The server signs an HS256 JWT with the private key. The token carries the organization ID, a `public` token tag, and a 60-second expiry. It is used as the bearer credential for `POST https://api.vapi.ai/call/web`. The Vapi HTTP request has a 12-second timeout. The callable and the client's callable request each use a 30-second timeout. [Vapi JWT authentication](https://docs.vapi.ai/customization/jwt-authentication) · [Vapi web calls](https://docs.vapi.ai/quickstart/web)
+
+Each payload supplies a transient assistant configuration. `assistantOverrides.variableValues.studySource` holds the source as JSON and fills the `{{studySource}}` prompt variable. The prompt treats the source as reference material, asks for short English replies, and directs the tutor to say when the source does not support an answer.
+
+| Setting                            | Current configuration                                                                                          |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Opening turn                       | `assistant-waits-for-user`                                                                                     |
+| Speech recognition                 | Deepgram `flux-general-en`, language `en`                                                                      |
+| Answer model                       | OpenAI `gpt-4.1-mini`, up to 450 output tokens                                                                 |
+| Speech synthesis                   | Vapi voice `Elliot`                                                                                            |
+| Speaking and interruption settings | Start wait of 0.1 seconds, interruption settings of 0 words, 0.2 seconds of speech, and 0.5 seconds of backoff |
+| Session length                     | Up to 300 seconds                                                                                              |
+| Room cleanup                       | `roomDeleteOnUserLeaveEnabled` is enabled                                                                      |
+
+The server checks that Vapi returned a UUID call ID and an HTTPS room URL on a `.daily.co` subdomain, without embedded credentials or a custom port. It accepts `webCallUrl` or `transport.callUrl`. It maps `transport.callToken` to an optional `meetingToken`. The browser gets `success`, `callId`, `joinUrl`, the optional room token, `partialDocument`, and `quizEnabled`. Both signing credentials and the JWT stay on the server.
+
+### 4. The browser joins and manages the conversation
+
+The hook creates the Vapi client with the microphone track and calls `reconnect` with the existing call ID, room URL, and optional meeting token. The empty SDK API token is intentional for this join path. The room already exists by the time the hook calls `reconnect`. Client-side noise cancellation is disabled for this join.
+
+The SDK's speech events drive the speaking indicator. The browser shows only the most recent final user or assistant caption in the dialog. Live audio and interruption handling take place in the Vapi call through the room connection.
+
+Closing the dialog, selecting **End conversation**, leaving the document, or receiving the browser's `pagehide` event releases the microphone and stops the call. An online event within five seconds cancels the browser's offline timer for an established call. A sustained offline event or an SDK error after joining ends the call. A failed join goes through the setup error handler so microphone failures can show the appropriate message. Each async step and SDK listener checks the active call identity to keep events from an old call out of the current dialog.
+
+The dialog shows the five-minute limit while the call is active. It reads Vapi's terminal `status-update` to explain duration and silence timeouts as normal endings and missing microphone audio as a microphone error. When Daily confirms that the room has closed, the dialog can also show a generic normal ending. [Vapi call end reasons](https://docs.vapi.ai/calls/call-ended-reason)
+
+## How the quiz and recap work
+
+The tutor can start a quiz after hearing “Quiz me.” The button makes the same request by sending an SDK `add-message` event with a user message and `triggerResponseEnabled: true`. The button requires both the callable's `quizEnabled` flag and the SDK's `audio` event, which indicates the assistant's media is ready for the command. The request stays inside the same call. [Vapi client-side tools](https://docs.vapi.ai/tools/client-side-websdk)
+
+The prompt asks for three questions, one at a time. It tells the tutor to wait for an answer, ground feedback in the document, stay on the current question for a hint or retry, and count an explicit skip as a topic to review. At the end it asks for a spoken recap and a return to regular document questions. The model makes the spoken assessment.
+
+Vapi sends `tool-calls` messages to the browser. These two asynchronous client-side tools update the dialog.
+
+| Tool                      | Effect                                                                                                                                         |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `startVoiceQuiz`          | Opens quiz progress at zero completed questions                                                                                                |
+| `recordVoiceQuizProgress` | Supplies one or more finished questions with a question number, topic, `understood` or `review` outcome, feedback, and optional source heading |
+
+The parser accepts tool arguments as an object or JSON string and validates them with the shared schema. The hook merges results by question number and sorts them for display. This supports both individual answers and batches, including a final batch that fills in an earlier missed update. Duplicate question numbers in a single payload are invalid. Across messages the first accepted result for a question is kept. The written recap appears once the browser has three distinct results. If a call ends earlier, completed answers remain available in the open dialog.
+
+A recap section action appears when the heading matches exactly one visible heading in the open document after whitespace and case normalization. During a call the action reads **End call and review [heading]**. Selecting it closes the dialog and focuses and scrolls to the heading. Captions and results live in the dialog's local state and clear when a new call starts.
+
+See the [browser event parser](../web/src/pages/DocumentViewerPage/DocumentViewerPageContainer/DocumentVoiceStudy/voiceQuizEvents.ts), [dialog](../web/src/pages/DocumentViewerPage/DocumentViewerPageContainer/DocumentVoiceStudy/DocumentVoiceStudy.tsx), and [recap component](../web/src/pages/DocumentViewerPage/DocumentViewerPageContainer/DocumentVoiceStudy/VoiceQuizRecap.tsx).
+
+## Data handling and configuration
+
+- **Credentials.** Keep the Vapi private key and organization UUID in the Functions secret configuration. Treat the room URL and optional meeting token as session credentials in logs and screenshots.
+- **Call data.** Vapi receives the selected excerpt and microphone audio. StudyForge holds the current caption and quiz results in memory. The call disables recording, video recording, transcript artifacts, detailed Vapi call logging, and automatic summary and success evaluation. Vapi account retention settings govern other provider records. [Vapi retention settings](https://docs.vapi.ai/observability/logs/overview)
+- **Live control.** The assistant enables live control for the quiz button, requires authentication on the HTTP control URL, and disables listen monitoring. The call config has an empty `serverMessages` list. The quiz tools update the browser and have no StudyForge webhook or write action.
+- **Deployment.** Firebase Secret Manager supplies the two Vapi secrets in production. The GitHub Actions variable `NX_PUBLIC_DOCUMENT_VOICE_ENABLED` supplies the web build flag through the release workflow. Firebase Hosting's content security policy permits the Daily room connections. [Release workflow](../.github/workflows/release.yml) · [Hosting configuration](../firebase.json)
+
+## Work locally
+
+Use Node.js 22, Java 21, and the installed workspace dependencies. The app and Firebase services can run locally. A live smoke test still creates a real Vapi call, so use a test document and an organization with access to the configured providers.
+
+1. Use [`.env.example`](../.env.example) for the public Firebase settings in `web/.env` and [`functions/.env.example`](../functions/.env.example) for `functions/.env`. Match `NX_PUBLIC_FIREBASE_PROJECT_ID` to the emulator project in [`.firebaserc`](../.firebaserc). For the demo fixtures, use `study-forge-202604.appspot.com` for both the web `NX_PUBLIC_FIREBASE_STORAGE_BUCKET` and the Functions `STORAGE_BUCKET`.
+2. Create or update the ignored file `functions/.secret.local` with the organization's private Vapi key and organization UUID. The UUID is available in the Vapi dashboard under **Manage → Org Settings**. Restart the Functions emulator after updating these values.
+
+   ```dotenv
+   VAPI_PRIVATE_API_KEY=<private-api-key>
+   VAPI_ORG_ID=<organization-uuid>
+   ```
+
+3. From the workspace root, build the Functions bundle and start the emulators. The command below uses the repository's default Firebase project. Use the same project ID for the web app, CLI, and test fixtures.
+
+   ```bash
+   NX_DAEMON=false NX_ISOLATE_PLUGINS=false yarn nx run functions:build
+   yarn firebase emulators:start --project study-forge-202604 --only auth,firestore,functions,storage
+   ```
+
+4. In another terminal, seed the local account and sample documents, then start the web app with Voice Study enabled.
+
+   ```bash
+   yarn tsx scripts/seed-setup/setup-seed-data.ts
+   NX_DAEMON=false NX_ISOLATE_PLUGINS=false \
+     NX_PUBLIC_USE_FIREBASE_EMULATOR=true NX_PUBLIC_DOCUMENT_VOICE_ENABLED=true \
+     yarn nx run web:dev
+   ```
+
+5. Sign in to the local app at `http://localhost:4200` as `test@example.com` with the emulator password `Test123456!`. Open **Machine Learning** at `http://localhost:4200/document/perfect-doc-ml`, then select **Talk**.
+
+### Smoke tests
+
+- Grant microphone access. Ask “What is supervised learning?” and measure the time from the end of your question to the first assistant audio. Measure room connection time separately, from opening **Talk** to **Listening**.
+- Interrupt a longer answer with a different question. Check that the tutor responds to the new question and the caption updates.
+- Select **Quiz me**, ask for a hint, and retry the same question. Finish the quiz with at least one skipped question. Check that the recap includes all three topics and marks the skipped topic **Review**. Open a matched source heading and confirm the reader focuses it.
+- Deny microphone access and check the permission message. Simulate a short offline interval and then a sustained one. Confirm the first leaves the session available if the SDK recovers and the second releases the microphone and offers a retry.
+- Close **Talk** or switch documents during a call. Confirm that the microphone stops and captions from the former session disappear. Repeat the live checks on a mobile browser when validating mobile behavior.
+
+The automated tests exercise the reader flow and the server-side request without creating a real Vapi call.
+
+```bash
+NX_DAEMON=false NX_ISOLATE_PLUGINS=false yarn nx run web:test DocumentVoiceStudy
+TZ=UTC NX_DAEMON=false NX_ISOLATE_PLUGINS=false \
+  yarn nx run agent:test libs/backend/documents/src/document-voice-service.spec.ts
+```
+
+### Troubleshooting
+
+| Symptom                                        | Check                                                                                                                                                                                                    |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Talk** is missing                            | Confirm the flag reached the web build. Check that the saved document is complete and its content loaded in the reader.                                                                                  |
+| The local callable returns a CORS or 404 error | Check that the browser's Firebase project ID matches the emulator project and that `startDocumentVoice` loaded in the Functions emulator.                                                                |
+| Voice Study is currently unavailable           | Check that `functions/.secret.local` contains both values and the organization ID is a UUID. Read the Functions logs for the failure stage.                                                              |
+| Vapi rejected call creation                    | Check the project's Functions logs for the provider status. Check the Vapi credential pair, balance, and provider availability.                                                                          |
+| The browser connects but has no audio          | Check browser microphone and playback permissions and the browser console for SDK or room-connection errors. In production, check that Hosting's content security policy permits the room's connections. |
+| **Quiz me** is missing                         | Confirm the callable returned `quizEnabled` and the assistant's audio became ready.                                                                                                                      |
+| The recap lacks a section link                 | Check that the returned section heading has exactly one visible match inside the document content.                                                                                                       |
+| A retry is rate-limited                        | Wait out the cooldown or hourly window. The callable includes `retryAfterSeconds` in the error details.                                                                                                  |

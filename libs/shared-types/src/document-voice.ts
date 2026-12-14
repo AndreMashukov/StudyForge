@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+export const DOCUMENT_VOICE_MAX_DURATION_SECONDS = 300;
 export const DOCUMENT_VOICE_QUIZ_LENGTH = 3;
 export const DOCUMENT_VOICE_QUIZ_START_TOOL = 'startVoiceQuiz';
 export const DOCUMENT_VOICE_QUIZ_PROGRESS_TOOL = 'recordVoiceQuizProgress';

@@ -2,6 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type Vapi from '@vapi-ai/web';
 import type { DocumentVoiceQuizAnswer } from '@shared-types';
 import { useStartDocumentVoiceMutation } from '../../../../store/api/DocumentVoice/DocumentVoiceApi';
+import {
+  describeVoiceCallEnd,
+  isClosedVoiceRoomError,
+  readVoiceCallEnd,
+} from './voiceCallEnd';
 import { readVoiceQuizEvents } from './voiceQuizEvents';
 
 type VoiceStatus = 'idle' | 'connecting' | 'connected' | 'ended';
@@ -83,6 +88,7 @@ export function useDocumentVoiceStudy(documentId: string) {
     DocumentVoiceQuizAnswer[] | null
   >(null);
   const [error, setError] = useState<string | null>(null);
+  const [endNotice, setEndNotice] = useState<string | null>(null);
 
   const releaseCall = useCallback(() => {
     const call = activeCall.current;
@@ -135,6 +141,7 @@ export function useDocumentVoiceStudy(documentId: string) {
     setQuizEnabled(false);
     setQuizAnswers(null);
     setError(null);
+    setEndNotice(null);
 
     if (!navigator.mediaDevices?.getUserMedia) {
       setStatus('ended');
@@ -200,6 +207,20 @@ export function useDocumentVoiceStudy(documentId: string) {
       });
       client.on('message', (message: unknown) => {
         if (!isCurrent()) return;
+        const ending = readVoiceCallEnd(message);
+        if (ending) {
+          // The SDK synthesizes customer-ended-call during cleanup, including failed joins.
+          if (
+            !call.joined &&
+            (!ending.reason || ending.reason === 'customer-ended-call')
+          )
+            return;
+          const feedback = describeVoiceCallEnd(ending.reason);
+          handleEnd();
+          setEndNotice(feedback.notice ?? null);
+          setError(feedback.error ?? null);
+          return;
+        }
         const nextCaption = readFinalCaption(message);
         if (nextCaption) setCaption(nextCaption);
         for (const { answers } of readVoiceQuizEvents(message)) {
@@ -217,8 +238,10 @@ export function useDocumentVoiceStudy(documentId: string) {
           });
         }
       });
-      client.on('error', () => {
-        if (isCurrent() && call.joined) handleConnectionLost();
+      client.on('error', (failure: unknown) => {
+        if (!isCurrent() || !call.joined) return;
+        if (isClosedVoiceRoomError(failure)) handleEnd();
+        else handleConnectionLost();
       });
 
       await client.reconnect(
@@ -279,6 +302,7 @@ export function useDocumentVoiceStudy(documentId: string) {
     quizEnabled,
     quizAnswers,
     error,
+    endNotice,
     handleStart,
     handleEnd,
     handleStartQuiz,

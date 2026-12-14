@@ -3,6 +3,7 @@ import { logger } from 'firebase-functions/v2';
 import { HttpsError } from 'firebase-functions/v2/https';
 import { z } from 'zod';
 import {
+  DOCUMENT_VOICE_MAX_DURATION_SECONDS,
   DOCUMENT_VOICE_QUIZ_LENGTH,
   DOCUMENT_VOICE_QUIZ_PROGRESS_TOOL,
   DOCUMENT_VOICE_QUIZ_START_TOOL,
@@ -17,7 +18,6 @@ import { DocumentCrudService, DocumentNotFoundError } from './document-crud';
 import { DocumentService } from './document-storage';
 
 const MAX_SOURCE_CHARACTERS = 48_000;
-const MAX_CALL_SECONDS = 300;
 const WEB_CALL_TOKEN_SECONDS = 60;
 const VOICE_RATE_LIMIT = {
   cooldownMs: 5_000,
@@ -217,7 +217,7 @@ export async function startDocumentVoiceSession(
       assistant: {
         name: 'StudyForge Voice Study',
         firstMessageMode: 'assistant-waits-for-user',
-        maxDurationSeconds: MAX_CALL_SECONDS,
+        maxDurationSeconds: DOCUMENT_VOICE_MAX_DURATION_SECONDS,
         transcriber: {
           provider: 'deepgram',
           model: 'flux-general-en',
