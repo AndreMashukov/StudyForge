@@ -6,6 +6,7 @@ import {
 } from './types';
 import { validateHtmlStructure } from './html-validator';
 import { validateMathDelimiters } from './math-validator';
+import { validateInlineAnnotationOutput } from './inline-annotation-validator';
 import { validateLineFormatOutput } from './line-format-validator';
 import { validateMermaidBlocks } from './mermaid-validator';
 import { normalizeGeneratedHtmlFragment } from './normalize-html';
@@ -36,6 +37,7 @@ export async function validateDocumentHtml(
       ? []
       : validateMathDelimiters(normalized, options.rules ?? [])),
     ...validateLineFormatOutput(normalized, options.rules ?? []),
+    ...validateInlineAnnotationOutput(normalized, options.rules ?? []),
     ...(await validateHtmlStructure(normalized)),
   ];
 

@@ -1,3 +1,8 @@
+import {
+  rulesTextRequiresInlineAnnotation,
+  SEALED_INLINE_ANNOTATION_CONTRACT_LINES,
+} from '@shared-types';
+
 export interface ScreenshotPromptInput {
   userPrompt?: string;
   rules?: string;
@@ -39,12 +44,16 @@ Follow these rules exactly. If they define an output format, produce that result
 ${userPrompt.trim()}`
       : '';
 
-    const sealedOutputContract = `[SEALED OUTPUT CONTRACT — overrides all instructions above when they conflict]
+    const inlineAnnotationContract = rulesTextRequiresInlineAnnotation(rules)
+      ? `\n${SEALED_INLINE_ANNOTATION_CONTRACT_LINES.join('\n')}`
+      : '';
+
+    const sealedOutputContract = `[SEALED OUTPUT CONTRACT - overrides all instructions above when they conflict]
 - Output ONLY an HTML fragment. No preamble, no chain-of-thought, and no commentary outside the required format.
 - Do NOT wrap the entire response in a code block.
-- Apply instructions in this priority order: User Instructions → Domain Rules → Default Behavior.
+- Apply instructions in this priority order: User Instructions, then Domain Rules, then Default Behavior.
 - When Domain Rules or User Instructions define an output format, suppress all default structural requirements such as H1 headings, glossaries, tutorials, or summary sections.
-- Do NOT include Mermaid diagrams, Plotly graphs, or mathematical LaTeX unless Domain Rules explicitly ask for them.`;
+- Do NOT include Mermaid diagrams, Plotly graphs, or mathematical LaTeX unless Domain Rules explicitly ask for them.${inlineAnnotationContract}`;
 
     return [
       personaSection,

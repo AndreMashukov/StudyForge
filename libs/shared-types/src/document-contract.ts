@@ -2,6 +2,10 @@
  * Shared HTML output contract for document generation and validation.
  */
 import {
+  rulesTextRequiresInlineAnnotation,
+  SEALED_INLINE_ANNOTATION_CONTRACT_LINES,
+} from './inline-annotation-contract';
+import {
   rulesTextRequiresLineFormatOutput,
   SEALED_LINE_FORMAT_HTML_OUTPUT_CONTRACT_LINES,
 } from './line-format-contract';
@@ -115,20 +119,25 @@ function resolveSealedHtmlOutputContractLines(
   rules?: string,
   options?: IHtmlDocumentPromptOptions,
 ): readonly string[] {
-  const baseLines = rulesTextRequiresLineFormatOutput(rules)
+  const lineFormatOutput = rulesTextRequiresLineFormatOutput(rules);
+  const baseLines = lineFormatOutput
     ? SEALED_LINE_FORMAT_HTML_OUTPUT_CONTRACT_LINES
     : SEALED_HTML_OUTPUT_CONTRACT_LINES;
 
-  if (!options?.includeDiagrams) {
-    return baseLines;
+  let lines: readonly string[] = baseLines;
+  if (options?.includeDiagrams) {
+    const diagramTypes = MERMAID_DIAGRAM_PREFIXES.join(', ');
+    const diagramLine = isPromptDiagramCount(options.diagramCount)
+      ? `- Include exactly ${options.diagramCount} Mermaid ${options.diagramCount === 1 ? 'diagram' : 'diagrams'} using <pre><code class="language-mermaid"> blocks. Do not include more than ${options.diagramCount}. Supported diagram types: ${diagramTypes}.`
+      : `- Include one or more Mermaid diagrams using <pre><code class="language-mermaid"> blocks where they clarify the topic. Supported diagram types: ${diagramTypes}.`;
+    lines = baseLines.map((line) => (line.includes('Mermaid diagrams') ? diagramLine : line));
   }
 
-  const diagramTypes = MERMAID_DIAGRAM_PREFIXES.join(', ');
-  const diagramLine = isPromptDiagramCount(options.diagramCount)
-    ? `- Include exactly ${options.diagramCount} Mermaid ${options.diagramCount === 1 ? 'diagram' : 'diagrams'} using <pre><code class="language-mermaid"> blocks. Do not include more than ${options.diagramCount}. Supported diagram types: ${diagramTypes}.`
-    : `- Include one or more Mermaid diagrams using <pre><code class="language-mermaid"> blocks where they clarify the topic. Supported diagram types: ${diagramTypes}.`;
+  if (!lineFormatOutput && rulesTextRequiresInlineAnnotation(rules)) {
+    lines = [...lines, ...SEALED_INLINE_ANNOTATION_CONTRACT_LINES];
+  }
 
-  return baseLines.map((line) => (line.includes('Mermaid diagrams') ? diagramLine : line));
+  return lines;
 }
 
 export function buildSealedHtmlOutputContract(

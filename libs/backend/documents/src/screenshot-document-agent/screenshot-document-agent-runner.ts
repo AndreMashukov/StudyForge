@@ -1,6 +1,6 @@
 import { logger } from 'firebase-functions/v2';
 import type { IDocumentFromScreenshotJobPayload, IArtifactAgentDiagnostics, IGenerationModelUsage } from '@shared-types';
-import { RuleApplicability } from '@shared-types';
+import { RuleApplicability, rulesTextRequiresInlineAnnotation } from '@shared-types';
 import { DocumentCrudService } from '../document-crud';
 import {
   LlmGenerationRouteResolver,
@@ -11,6 +11,9 @@ import {
 import { isRuleResolutionMode, resolveEffectiveRules } from '@study-forge/backend-directories/rule-resolution';
 import { createEmptyDiagnostics, recordModelUsage } from '@study-forge/backend-artifacts/artifact-definition';
 import type { GenerationJob } from '@study-forge/backend-generation/generation-jobs';
+import type { GenerationRouteResolution } from '@study-forge/backend-llm/llm/llm-generation-route-resolver';
+import { validateInlineAnnotationOutput } from '../document-html/inline-annotation-validator';
+import { formatValidationFindings } from '../document-html/types';
 
 const AGENT_DEFINITION_VERSION = 'screenshot-document-v2';
 
@@ -165,6 +168,17 @@ export async function runScreenshotDocumentAgentPipeline(
         });
       }
     }
+
+    if (rulesTextRequiresInlineAnnotation(rulesText)) {
+      draft = await enforceInlineAnnotation({
+        routeResolution,
+        draft,
+        rulesText,
+        userPrompt: data.prompt,
+        diagnostics,
+        job,
+      });
+    }
   }
 
   const title = resolveScreenshotTitle({
@@ -207,6 +221,74 @@ export async function runScreenshotDocumentAgentPipeline(
     documentId: job.recordId,
     residualCount: diagnostics.residuals.length,
   });
+}
+
+async function enforceInlineAnnotation(params: {
+  routeResolution: GenerationRouteResolution;
+  draft: string;
+  rulesText: string;
+  userPrompt?: string;
+  diagnostics: IArtifactAgentDiagnostics;
+  job: GenerationJob;
+}): Promise<string> {
+  const rules = [{ name: 'Applied Rules', content: params.rulesText }];
+  const findings = validateInlineAnnotationOutput(params.draft, rules);
+  if (findings.length === 0) {
+    return params.draft;
+  }
+
+  const summary = formatValidationFindings(findings);
+  params.diagnostics.residuals.push({
+    gateId: 'inlineAnnotation',
+    severity: 'warning',
+    message: summary,
+  });
+
+  const refineStartMs = Date.now();
+  let refined = '';
+  try {
+    refined = await LlmGenerationService.refineScreenshotDocumentForRules(
+      params.routeResolution,
+      params.draft,
+      params.rulesText,
+      summary,
+      params.userPrompt,
+    );
+    if (!refined.trim()) {
+      throw new Error('Rule refinement returned empty content');
+    }
+    params.diagnostics.repairCount += 1;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    logger.error('Screenshot inline annotation rewrite failed', {
+      userId: params.job.userId,
+      jobId: params.job.id,
+      documentId: params.job.recordId,
+      error: message,
+      durationMs: Date.now() - refineStartMs,
+    });
+    throw new Error(`Screenshot rule transformation failed: ${message}`);
+  } finally {
+    recordModelUsage(params.diagnostics, {
+      role: 'refiner',
+      capability: 'documentFromScreenshot',
+      model: params.routeResolution.route.model,
+      durationMs: Date.now() - refineStartMs,
+    });
+  }
+
+  const remaining = validateInlineAnnotationOutput(refined, rules);
+  if (remaining.length > 0) {
+    const message = formatValidationFindings(remaining);
+    params.diagnostics.residuals.push({
+      gateId: 'inlineAnnotation',
+      severity: 'blocker',
+      message,
+    });
+    throw new Error(`Screenshot inline annotation check failed: ${message}`);
+  }
+
+  return refined;
 }
 
 function resolveScreenshotTitle({

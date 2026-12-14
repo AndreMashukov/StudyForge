@@ -203,4 +203,58 @@ describe('screenshot document rule enforcement', () => {
     ).rejects.toThrow('Rule refinement returned empty content');
     expect(mocks.complete).not.toHaveBeenCalled();
   });
+
+  it('rewrites ruby output when the inline annotation rule applies', async () => {
+    const inlineRules = [
+      'Keep each annotation on the same line.',
+      '```inline-annotation',
+      '45岁 [sìshíwǔ suì - 45-year-old] 男子 [nánzǐ - man]',
+      '```',
+    ].join('\n');
+    const rubyDraft = '<p><ruby>男子<rt>nánzǐ</rt></ruby></p>';
+    const inlineDraft = '<p>男子 [nánzǐ - man]</p>';
+    mocks.resolveRules.mockResolvedValue({
+      text: inlineRules,
+      ruleIds: ['mandarin-transform'],
+    });
+    mocks.generate.mockResolvedValue(rubyDraft);
+    mocks.review.mockResolvedValue({ passed: true });
+    mocks.refine.mockResolvedValue(inlineDraft);
+
+    await runScreenshotDocumentAgentPipeline(job, payload);
+
+    expect(mocks.refine).toHaveBeenCalledWith(
+      resolution,
+      rubyDraft,
+      inlineRules,
+      expect.stringContaining('ruby'),
+      undefined,
+    );
+    expect(mocks.complete).toHaveBeenCalledWith(
+      'user-1',
+      'doc-1',
+      inlineDraft,
+      expect.anything(),
+    );
+  });
+
+  it('does not save a draft that still stacks pinyin after rewriting', async () => {
+    const inlineRules = [
+      '```inline-annotation',
+      '男子 [nánzǐ - man]',
+      '```',
+    ].join('\n');
+    mocks.resolveRules.mockResolvedValue({
+      text: inlineRules,
+      ruleIds: ['mandarin-transform'],
+    });
+    mocks.generate.mockResolvedValue('<p>nánzǐ<br>男子</p>');
+    mocks.review.mockResolvedValue({ passed: true });
+    mocks.refine.mockResolvedValue('<p><ruby>男子<rt>nánzǐ</rt></ruby></p>');
+
+    await expect(runScreenshotDocumentAgentPipeline(job, payload)).rejects.toThrow(
+      'Screenshot inline annotation check failed',
+    );
+    expect(mocks.complete).not.toHaveBeenCalled();
+  });
 });

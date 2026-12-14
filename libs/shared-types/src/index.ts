@@ -45,6 +45,7 @@ export {
 
 export * from './document-contract';
 export * from './line-format-contract';
+export * from './inline-annotation-contract';
 export * from './agent';
 export * from './agent-prompt';
 export * from './agent-turn';

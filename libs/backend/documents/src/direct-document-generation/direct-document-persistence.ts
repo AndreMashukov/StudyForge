@@ -48,6 +48,7 @@ export async function persistDirectHtmlDocument(params: {
   );
   const validationReport = await validateDocumentHtml(htmlFragment, {
     skipMathGate: true,
+    rules: params.agentContext.rules,
   });
 
   if (!validationReport.passed) {
