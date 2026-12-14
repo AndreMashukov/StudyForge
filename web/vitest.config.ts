@@ -38,6 +38,8 @@ export default defineConfig({
       'src/pages/HomePage/**/*.spec.ts',
       'src/pages/DocumentsPage/libraryNavigation.spec.tsx',
       'src/pages/DocumentViewerPage/**/*.spec.tsx',
+      'src/pages/NoteViewerPage/**/*.spec.tsx',
+      'src/components/VoiceStudyNotesList/*.spec.tsx',
       'src/services/dashboardArtifacts.spec.ts',
       'src/services/statistics*.spec.ts',
       'src/services/studyTimeTracker.spec.ts',

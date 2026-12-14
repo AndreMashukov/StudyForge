@@ -7,6 +7,8 @@ const mocks = vi.hoisted(() => ({
   getDocument: vi.fn(),
   getContent: vi.fn(),
   fetch: vi.fn<typeof fetch>(),
+  createSession: vi.fn(),
+  bindCall: vi.fn(),
   transaction: {
     get: vi.fn(),
     set: vi.fn(),
@@ -20,6 +22,11 @@ vi.mock('./document-crud', () => ({
 
 vi.mock('./document-storage', () => ({
   DocumentService: { getDocumentContentWithFormat: mocks.getContent },
+}));
+
+vi.mock('./voice-study-notes', () => ({
+  createVoiceStudySession: mocks.createSession,
+  VOICE_STUDY_WEBHOOK_HEADER: 'x-studyforge-voice-token',
 }));
 
 vi.mock('@study-forge/backend-core/lib/firestore-paths', () => ({
@@ -43,12 +50,14 @@ const joinUrl = 'https://vapi-test.daily.co/test-room';
 const credentials = {
   apiKey: 'server-key',
   orgId: '3a5070cc-994a-473a-8bb7-160fc307f9c6',
+  webhookUrl: 'https://studyforge.example/voice-report',
 };
 
 beforeEach(() => {
   vi.resetAllMocks();
   vi.stubGlobal('fetch', mocks.fetch);
   mocks.transaction.get.mockResolvedValue({ data: () => undefined });
+  mocks.createSession.mockResolvedValue({ credential: 'session-credential', bindCall: mocks.bindCall });
   mocks.fetch.mockResolvedValue(
     Response.json({ id: callId, transport: { callUrl: joinUrl } }),
   );
@@ -64,12 +73,14 @@ it('stops before reading storage or creating a call for a document the learner c
   ).rejects.toMatchObject({ code: 'not-found' });
   expect(mocks.getDocument).toHaveBeenCalledWith('learner', 'foreign-document');
   expect(mocks.getContent).not.toHaveBeenCalled();
+  expect(mocks.createSession).not.toHaveBeenCalled();
   expect(mocks.fetch).not.toHaveBeenCalled();
 });
 
 it('creates a web call with a signed token and only text from the verified document', async () => {
   mocks.getDocument.mockResolvedValue({
     title: 'Biology',
+    directoryId: 'life-sciences',
     contentFormat: 'html',
     storagePath: 'users/another-learner/documents/other/content.html',
   });
@@ -95,6 +106,8 @@ it('creates a web call with a signed token and only text from the verified docum
       contentFormat: 'html',
     },
   );
+  expect(mocks.createSession).toHaveBeenCalledWith('learner', 'selected-document', 'life-sciences');
+  expect(mocks.bindCall).toHaveBeenCalledWith(callId);
   const [url, init] = mocks.fetch.mock.calls[0];
   expect(url).toBe('https://api.vapi.ai/call/web');
   const token = new Headers(init?.headers)
@@ -120,9 +133,16 @@ it('creates a web call with a signed token and only text from the verified docum
   expect(JSON.parse(String(init?.body))).toMatchObject({
     roomDeleteOnUserLeaveEnabled: true,
     assistant: {
+      serverMessages: ['end-of-call-report'],
+      server: {
+        url: credentials.webhookUrl,
+        headers: { 'x-studyforge-voice-token': 'session-credential' },
+        backoffPlan: { maxRetries: 5 },
+      },
       artifactPlan: {
         recordingEnabled: false,
-        transcriptPlan: { enabled: false },
+        videoRecordingEnabled: false,
+        transcriptPlan: { enabled: true },
       },
       clientMessages: expect.arrayContaining(['tool-calls']),
       monitorPlan: {

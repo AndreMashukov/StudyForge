@@ -1,5 +1,5 @@
 import React from 'react';
-import { FileText, MessageSquare, Settings, Sparkles } from 'lucide-react';
+import { FileText, MessageSquare, NotebookText, Settings, Sparkles } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { Button } from '../../components/ui/Button';
 
@@ -25,6 +25,7 @@ const SidebarButton: React.FC<SidebarButtonProps> = ({
   count,
 }) => {
   const isActive = activePanel === panel;
+  const countLabel = count !== undefined && count > 99 ? '99+' : count;
   return (
     <Button
       variant="ghost"
@@ -36,14 +37,14 @@ const SidebarButton: React.FC<SidebarButtonProps> = ({
           ? 'text-[#8B5CF6] bg-[#8B5CF6]/10'
           : 'text-[#9CA3AF] hover:text-foreground hover:bg-muted/50'
       )}
-      aria-label={count === undefined ? label : `${label} (${count})`}
+      aria-label={countLabel === undefined ? label : `${label} (${countLabel})`}
       aria-pressed={isActive}
     >
       <span className="relative">
         <Icon size={20} />
         {count ? (
           <span className="absolute -right-3 -top-2 min-w-4 rounded-full bg-muted px-1 text-center text-[9px] font-semibold leading-4 text-foreground">
-            {count > 99 ? '99+' : count}
+            {countLabel}
           </span>
         ) : null}
       </span>
@@ -55,13 +56,14 @@ const SidebarButton: React.FC<SidebarButtonProps> = ({
 interface DirectoryIconSidebarProps {
   activePanel: PanelType;
   onPanelChange: (panel: PanelType) => void;
-  /** Item counts shown on the content entries (documents, artifacts, chats). */
+  /** Item counts shown on the content entries. */
   counts?: Partial<Record<PanelType, number>>;
 }
 
 const CONTENT_ITEMS: { icon: React.ComponentType<{ size?: number; className?: string }>; label: string; panel: PanelType }[] = [
   { icon: FileText, label: 'Documents', panel: 'sources' },
   { icon: Sparkles, label: 'Artifacts', panel: 'artifacts' },
+  { icon: NotebookText, label: 'Notes', panel: 'notes' },
   { icon: MessageSquare, label: 'Chats', panel: 'chats' },
 ];
 

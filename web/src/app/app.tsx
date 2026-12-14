@@ -17,6 +17,7 @@ import { QuizPage } from '../pages/QuizPage';
 import { ProfilePage } from '../pages/ProfilePage';
 import { DocumentsPage } from '../pages/DocumentsPage';
 import { DocumentViewerPage } from '../pages/DocumentViewerPage';
+import { NoteViewerPage } from '../pages/NoteViewerPage';
 import { RulesPage } from '../pages/RulesPage';
 import { RuleEditorPage } from '../pages/RuleEditorPage';
 import { DirectoryRulesRedirect } from './DirectoryRulesRedirect';
@@ -190,6 +191,16 @@ const AppContent = () => {
           <MainLayout>
             <ProtectedRoute>
               <DocumentViewerPage />
+            </ProtectedRoute>
+          </MainLayout>
+        }
+      />
+      <Route
+        path="/note/:noteId"
+        element={
+          <MainLayout>
+            <ProtectedRoute>
+              <NoteViewerPage />
             </ProtectedRoute>
           </MainLayout>
         }

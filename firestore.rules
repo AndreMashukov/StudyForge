@@ -69,6 +69,22 @@ service cloud.firestore {
         }
       }
 
+      match /notes/{noteId} {
+        allow get: if canAccessWorkspace(userId);
+        allow list: if canAccessWorkspace(userId) && isBoundedList(100);
+        allow create, update: if false;
+        allow delete: if canAccessWorkspace(userId)
+          && !existsAfter(/databases/$(database)/documents/users/$(userId)/notes/$(noteId)/noteContent/html);
+
+        match /noteContent/html {
+          allow get: if canAccessWorkspace(userId)
+            && exists(/databases/$(database)/documents/users/$(userId)/notes/$(noteId));
+          allow list, create, update: if false;
+          allow delete: if canAccessWorkspace(userId)
+            && !existsAfter(/databases/$(database)/documents/users/$(userId)/notes/$(noteId));
+        }
+      }
+
       match /quizzes/{quizId} {
         allow get: if canAccessWorkspace(userId);
         allow list: if canAccessWorkspace(userId) && isBoundedList(50);

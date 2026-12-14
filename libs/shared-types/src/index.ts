@@ -50,6 +50,7 @@ export * from './agent';
 export * from './agent-prompt';
 export * from './agent-turn';
 export * from './document-voice';
+export * from './voice-study-note';
 export * from './agent-library-changes';
 export * from './agent-reply-format';
 export * from './math-text';

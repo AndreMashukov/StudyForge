@@ -1,6 +1,22 @@
 {
   "indexes": [
     {
+      "collectionGroup": "notes",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "directoryId", "order": "ASCENDING" },
+        { "fieldPath": "endedAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "notes",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "documentId", "order": "ASCENDING" },
+        { "fieldPath": "endedAt", "order": "DESCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "agentThreads",
       "queryScope": "COLLECTION",
       "fields": [
@@ -286,6 +302,17 @@
     }
   ],
   "fieldOverrides": [
+    {
+      "collectionGroup": "voiceStudySessions",
+      "fieldPath": "expiresAt",
+      "ttl": true,
+      "indexes": []
+    },
+    {
+      "collectionGroup": "noteContent",
+      "fieldPath": "html",
+      "indexes": []
+    },
     {
       "collectionGroup": "apiKeys",
       "fieldPath": "keyHash",

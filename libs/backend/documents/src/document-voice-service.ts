@@ -16,6 +16,7 @@ import { evaluateRateLimitState } from '@study-forge/backend-core/services/gener
 import { ONE_HOUR_MS } from '@study-forge/backend-core/services/generation-rate-limit-profiles';
 import { DocumentCrudService, DocumentNotFoundError } from './document-crud';
 import { DocumentService } from './document-storage';
+import { createVoiceStudySession, VOICE_STUDY_WEBHOOK_HEADER } from './voice-study-notes';
 
 const MAX_SOURCE_CHARACTERS = 48_000;
 const WEB_CALL_TOKEN_SECONDS = 60;
@@ -97,6 +98,10 @@ interface IVapiCredentials {
   orgId: string;
 }
 
+interface IDocumentVoiceConfig extends IVapiCredentials {
+  webhookUrl: string;
+}
+
 function createVapiWebCallToken({ apiKey, orgId }: IVapiCredentials): string {
   const header = Buffer.from(
     JSON.stringify({ alg: 'HS256', typ: 'JWT' }),
@@ -155,7 +160,7 @@ function isDailyJoinUrl(url: string | undefined): url is string {
 export async function startDocumentVoiceSession(
   userId: string,
   documentId: string,
-  credentials: IVapiCredentials,
+  config: IDocumentVoiceConfig,
 ): Promise<IStartDocumentVoiceSessionResponse> {
   const document = await DocumentCrudService.getDocument(
     userId,
@@ -205,10 +210,11 @@ export async function startDocumentVoiceSession(
   const partialDocument = text.length > MAX_SOURCE_CHARACTERS;
 
   await reserveVoiceCall(userId);
+  const session = await createVoiceStudySession(userId, documentId, document.directoryId || null);
   const response = await fetch('https://api.vapi.ai/call/web', {
     method: 'POST',
     headers: {
-      Authorization: `Bearer ${createVapiWebCallToken(credentials)}`,
+      Authorization: `Bearer ${createVapiWebCallToken(config)}`,
       'Content-Type': 'application/json',
     },
     signal: AbortSignal.timeout(12_000),
@@ -243,7 +249,12 @@ export async function startDocumentVoiceSession(
           'status-update',
           'tool-calls',
         ],
-        serverMessages: [],
+        serverMessages: ['end-of-call-report'],
+        server: {
+          url: config.webhookUrl,
+          headers: { [VOICE_STUDY_WEBHOOK_HEADER]: session.credential },
+          backoffPlan: { type: 'exponential', maxRetries: 5, baseDelaySeconds: 2 },
+        },
         // Quiz me uses live call control. Authenticate the HTTP control URL separately from the room.
         monitorPlan: {
           listenEnabled: false,
@@ -254,7 +265,7 @@ export async function startDocumentVoiceSession(
           recordingEnabled: false,
           videoRecordingEnabled: false,
           loggingEnabled: false,
-          transcriptPlan: { enabled: false },
+          transcriptPlan: { enabled: true },
         },
         analysisPlan: {
           summaryPlan: { enabled: false },
@@ -292,6 +303,7 @@ export async function startDocumentVoiceSession(
       'Couldn’t connect to Voice Study. Try again.',
     );
   }
+  await session.bindCall(call.id);
   return {
     success: true,
     callId: call.id,

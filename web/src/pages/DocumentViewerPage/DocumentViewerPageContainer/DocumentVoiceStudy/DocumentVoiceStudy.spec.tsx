@@ -73,6 +73,8 @@ it('starts Talk for the open document and releases its microphone when the viewe
         />,
       );
     });
+    const noticeId = findButton('Talk')?.getAttribute('aria-describedby');
+    expect(document.getElementById(noticeId ?? '')?.textContent).toContain('saved to Notes');
     await act(async () => {
       findButton('Talk')?.click();
     });

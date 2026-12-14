@@ -47,7 +47,7 @@ export const DeleteDocumentDialog: React.FC<DeleteDocumentDialogProps> = ({
             Delete Document
           </DialogTitle>
           <DialogDescription>
-            Are you sure you want to delete <strong>{document?.title}</strong>? This action cannot be undone.
+            Deleting <strong>{document?.title}</strong> also permanently deletes its Voice Study notes.
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>

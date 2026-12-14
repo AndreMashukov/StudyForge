@@ -1,7 +1,8 @@
 import React, { useCallback, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import { Page } from '../../../components/Page';
+import { VoiceStudyNotesList } from '../../../components/VoiceStudyNotesList';
 import { ActionsDropdown } from '../../../components/ui/ActionsDropdown';
 import { DocumentContentRenderer } from '../../../components/DocumentContentRenderer';
 import { TocItem } from '../../../components/MarkdownRenderer';
@@ -15,6 +16,7 @@ import {
   Download,
   FileDown,
   List,
+  NotebookText,
   X,
   Calendar,
   Layers,
@@ -90,6 +92,8 @@ const TocItemComponent: React.FC<{
 export const DocumentViewerPageContainer = () => {
   const { documentId } = useParams<{ documentId: string }>();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const showNotes = searchParams.get('notes') === '1';
   const dispatch = useDispatch();
   const {
     documentApi,
@@ -109,6 +113,13 @@ export const DocumentViewerPageContainer = () => {
     contentApi.data?.contentFormat ?? documentApi.data?.contentFormat
   );
   const isLegacyMarkdown = contentFormat === 'markdown';
+
+  const handleToggleNotes = () => {
+    const next = new URLSearchParams(searchParams);
+    if (showNotes) next.delete('notes');
+    else next.set('notes', '1');
+    setSearchParams(next, { replace: true });
+  };
 
   const handleBreadcrumbNavigate = (directory: { id: string; name: string } | null) => {
     dispatch(setSelectedDirectory(directory?.id ?? null));
@@ -246,6 +257,12 @@ export const DocumentViewerPageContainer = () => {
                       contentRef={contentRef}
                     />
                   )}
+                <Button
+                  type="button" variant="outline" size="sm" className="gap-2"
+                  aria-expanded={showNotes} aria-controls="document-notes" onClick={handleToggleNotes}
+                >
+                  <NotebookText size={16} aria-hidden="true" /> Notes
+                </Button>
                 {/* TOC Toggle */}
                 {tocItems.length > 0 && (
                   <Button
@@ -343,6 +360,15 @@ export const DocumentViewerPageContainer = () => {
             </div>
           </CardContent>
         </Card>
+
+        <section id="document-notes" hidden={!showNotes} className="space-y-4 px-3">
+          {showNotes ? (
+            <>
+              <h2 className="text-lg font-semibold">Notes</h2>
+              <VoiceStudyNotesList key={documentId} scope={{ field: 'documentId', id: documentId }} />
+            </>
+          ) : null}
+        </section>
 
         {/* Main Content Area */}
         <div className="relative flex min-w-0 gap-6">

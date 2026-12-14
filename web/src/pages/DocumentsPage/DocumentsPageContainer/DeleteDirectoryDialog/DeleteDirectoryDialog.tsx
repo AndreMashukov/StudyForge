@@ -71,7 +71,7 @@ export const DeleteDirectoryDialog = ({
             Delete Folder
           </DialogTitle>
           <DialogDescription>
-            This action cannot be undone. This will permanently delete the folder.
+            This permanently deletes the folder and its Voice Study notes.
           </DialogDescription>
         </DialogHeader>
 

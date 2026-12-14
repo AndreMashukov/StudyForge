@@ -2,7 +2,7 @@ import type { Directory } from '@shared-types';
 
 const DIRECTORY_PATH_PREFIX = '/directory/';
 
-export const DIRECTORY_TABS = ['sources', 'artifacts', 'chats', 'rules'] as const;
+export const DIRECTORY_TABS = ['sources', 'artifacts', 'notes', 'chats', 'rules'] as const;
 
 export type DirectoryTab = (typeof DIRECTORY_TABS)[number];
 
@@ -24,6 +24,7 @@ const DIRECTORY_TAB_ALIASES: Record<string, DirectoryTab> = {
   sequence: 'artifacts',
   matchQuizzes: 'artifacts',
   match: 'artifacts',
+  notes: 'notes',
   chats: 'chats',
   rules: 'rules',
   prompts: 'rules',

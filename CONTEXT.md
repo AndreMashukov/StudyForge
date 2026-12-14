@@ -68,6 +68,10 @@ _Avoid_: hit (in product copy), match, referenced item
 Any AI-generated study output stored in a directory: quiz, flashcard set, slide deck, diagram quiz, sequence quiz, or match quiz.
 _Avoid_: content, output, generated doc
 
+**Voice Study note**:
+The private HTML transcript of a learner’s Voice Study conversation, linked to the document discussed and listed under Notes in the directory where the call began. The note stays in that directory when the document moves and is deleted with the document or the note’s directory.
+_Avoid_: recording, call summary, artifact
+
 **Directory item order**:
 How a directory's contents are listed, identical on web and mobile (`directory-item-order.ts` in shared types). **Documents**: the learner's drag order when any document has one (ordered documents first), then the rest newest first; new documents land at the top. **Artifacts**: one list of every type, newest first, like a NotebookLM Studio panel. Artifacts have no manual order; a stored `sortOrder` on an artifact is ignored.
 _Avoid_: per-type artifact order, A–Z (for documents or artifacts)
@@ -391,6 +395,7 @@ _Avoid_: migration order, pre/post hook
 
 - A **Directory** contains **Documents** and **Artifacts**
 - **Artifacts** are generated from one or more **Documents** in the same directory; later moves preserve their source references even when their directories differ
+- A **Document** can have many **Voice Study notes**, one per conversation with a transcript
 - **Rules** attach to **Directories** and inherit down the tree
 - A **Rule** attached to a **Directory** **always applies** there and in its subdirectories, unless a directory on the way switched it off
 - A **Generation job** drives async completion of every **Pending record** created by AI generation

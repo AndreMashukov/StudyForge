@@ -1,4 +1,4 @@
-import { useRef, useState, type RefObject } from 'react';
+import { useId, useRef, useState, type RefObject } from 'react';
 import { Mic, MicOff, PhoneOff } from 'lucide-react';
 import {
   DOCUMENT_VOICE_MAX_DURATION_SECONDS,
@@ -30,6 +30,7 @@ export const DocumentVoiceStudy = ({
   contentRef,
 }: IDocumentVoiceStudy) => {
   const [open, setOpen] = useState(false);
+  const transcriptNoticeId = useId();
   const reviewTarget = useRef<HTMLElement | null>(null);
   const voice = useDocumentVoiceStudy(documentId);
   const isConnecting = voice.status === 'connecting';
@@ -60,12 +61,15 @@ export const DocumentVoiceStudy = ({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogTrigger asChild>
-        <Button type="button" variant="outline" size="sm" className="gap-2">
-          <Mic size={16} aria-hidden="true" />
-          Talk
-        </Button>
-      </DialogTrigger>
+      <div className="flex flex-wrap items-center gap-2">
+        <DialogTrigger asChild>
+          <Button type="button" variant="outline" size="sm" className="gap-2" aria-describedby={transcriptNoticeId}>
+            <Mic size={16} aria-hidden="true" />
+            Talk
+          </Button>
+        </DialogTrigger>
+        <p id={transcriptNoticeId} className="text-xs text-muted-foreground">Your transcript is saved to Notes after the call.</p>
+      </div>
       <DialogContent
         className="max-h-[calc(100dvh-2rem)] max-w-md gap-5 overflow-y-auto"
         aria-label="Voice Study"

@@ -14,6 +14,10 @@ import {
 } from '../../store/api/Directory/DirectoryApi';
 import { useGetDirectoryRulesQuery } from '../../store/api/Rules/rulesApi';
 import { useListDirectoryAgentThreadsQuery } from '../../store/api/AgentThread';
+import { useListVoiceStudyNotesQuery } from '../../store/api/Notes/NotesApi';
+import { useAuth } from '../../contexts/AuthContext';
+import { VoiceStudyNotesList } from '../../components/VoiceStudyNotesList';
+import type { INotesScope } from '../../services/voiceStudyNotes';
 import { Page } from '../../components/Page';
 import { Card, CardContent } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
@@ -83,6 +87,7 @@ export const DirectoryDetailPageContainer = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const dispatch = useDispatch();
+  const { user } = useAuth();
   const [searchParams] = useSearchParams();
 
   const getTabFromParams = (): PanelType => parseDirectoryTab(searchParams.get('tab'));
@@ -187,6 +192,12 @@ export const DirectoryDetailPageContainer = () => {
   } = useListDirectoryAgentThreadsQuery(
     { directoryId: directoryId ?? '' },
     { skip: !directoryId },
+  );
+
+  const notesScope: INotesScope = { field: 'directoryId', id: directoryId ?? '' };
+  const { currentData: notesPage } = useListVoiceStudyNotesQuery(
+    { userId: user?.uid ?? '', scope: notesScope },
+    { skip: !directoryId || !user },
   );
 
   const titleDirectory = contents?.directory;
@@ -491,6 +502,7 @@ export const DirectoryDetailPageContainer = () => {
               counts={{
                 sources: documents.length,
                 artifacts: artifactSummaries.length,
+                notes: notesPage && notesPage.notes.length + Number(Boolean(notesPage.next)),
                 chats: directoryThreads.length,
               }}
             />
@@ -516,6 +528,12 @@ export const DirectoryDetailPageContainer = () => {
                 ruleNamesMap={ruleNamesMap}
                 onCreate={(artifactType) => handleOpenCreateArtifact(artifactType)}
               />
+            )}
+            {activePanel === 'notes' && (
+              <section className="space-y-4" aria-labelledby="directory-notes-heading">
+                <h2 id="directory-notes-heading" className="text-lg font-semibold">Notes</h2>
+                <VoiceStudyNotesList key={`${user?.uid}/${directoryId}`} scope={notesScope} />
+              </section>
             )}
             {activePanel === 'chats' && (
               <ChatsPanel

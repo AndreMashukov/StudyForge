@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { deleteApp, initializeApp } from 'firebase-admin/app';
+import { getFirestore } from 'firebase-admin/firestore';
 import {
   assertFails,
   assertSucceeds,
@@ -10,14 +12,23 @@ import {
   collection,
   deleteDoc,
   doc,
+  documentId,
   getDoc,
   getDocs,
   limit,
+  orderBy,
   query,
   setDoc,
   updateDoc,
+  where,
+  writeBatch,
 } from 'firebase/firestore';
-import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import {
+  createVoiceStudySession,
+  deleteVoiceStudyNotes,
+  saveVoiceStudyReport,
+} from '../libs/backend/documents/src/voice-study-notes';
 
 const PROJECT_ID = 'demo-study-forge-rules-test';
 const OWNER_UID = 'owner-user';
@@ -56,6 +67,133 @@ describe('firestore.rules client write hardening', () => {
 
   beforeEach(async () => {
     await testEnv.clearFirestore();
+  });
+
+  describe('Voice Study notes', () => {
+    const callId = 'e6c07391-ffd9-44d1-ba57-7385cec0904f';
+    const root = `users/${OWNER_UID}`;
+    const notePath = `${root}/notes/${callId}`;
+    const contentPath = `${notePath}/noteContent/html`;
+    const endedAt = '2026-12-01T05:00:00.000Z';
+    const app = initializeApp({ projectId: PROJECT_ID });
+    const adminDb = getFirestore(app);
+    const report = {
+      message: {
+        type: 'end-of-call-report', endedAt, call: { id: callId },
+        artifact: {
+          messages: [
+            { role: 'system', message: 'Internal instructions' },
+            { role: 'user', message: 'What does <sample> mean?' },
+            { role: 'tool', message: 'Internal tool data' },
+            { role: 'bot', message: 'An example & nothing else.' },
+          ],
+        },
+      },
+    };
+
+    async function startSession(directoryId: string | null) {
+      await adminDb.doc(`${root}/documents/source`).set({ title: 'Cells', directoryId });
+      if (directoryId) await adminDb.doc(`${root}/directories/${directoryId}`).set({ name: 'Biology' });
+      return createVoiceStudySession(OWNER_UID, 'source', directoryId);
+    }
+
+    afterAll(async () => { await deleteApp(app); });
+
+    it('checks the token, binds the call, and saves a partial transcript once after disconnect', async () => {
+      const session = await startSession('original');
+      expect(await saveVoiceStudyReport(undefined, report)).toMatchObject({ status: 401 });
+      expect(await saveVoiceStudyReport(session.credential, report)).toMatchObject({ status: 503 });
+      await session.bindCall(callId);
+      const wrongCall = { message: { ...report.message, call: { id: '3a5070cc-994a-473a-8bb7-160fc307f9c6' } } };
+      expect(await saveVoiceStudyReport(session.credential, wrongCall)).toMatchObject({ status: 403 });
+
+      await adminDb.doc(`${root}/documents/source`).update({ directoryId: 'new-directory' });
+      const disconnected = { message: { ...report.message, endedReason: 'customer-ended-call' } };
+      const delivery = await Promise.all([
+        saveVoiceStudyReport(session.credential, disconnected),
+        saveVoiceStudyReport(session.credential, disconnected),
+      ]);
+      expect(delivery.map(({ outcome }) => outcome).sort()).toEqual(['already-processed', 'saved']);
+      expect((await adminDb.doc(notePath).get()).data()).toEqual({
+        directoryId: 'original', documentId: 'source', documentTitle: 'Cells', endedAt,
+      });
+      const html: unknown = (await adminDb.doc(contentPath).get()).get('html');
+      expect(html).toContain('<strong>You</strong><br>What does &lt;sample&gt; mean?');
+      expect(html).toContain('<strong>Voice Study</strong><br>An example &amp; nothing else.');
+      expect(html).not.toContain('Internal');
+
+      await adminDb.doc(`${root}/directories/original`).delete();
+      await deleteVoiceStudyNotes(OWNER_UID, 'directoryId', 'original');
+      expect((await adminDb.doc(notePath).get()).exists).toBe(false);
+      expect((await adminDb.doc(contentPath).get()).exists).toBe(false);
+      expect(await saveVoiceStudyReport(session.credential, report)).toMatchObject({ outcome: 'already-processed' });
+      expect((await adminDb.doc(notePath).get()).exists).toBe(false);
+    });
+
+    it('skips empty calls and reports for deleted documents or directories', async () => {
+      const empty = await startSession(null);
+      await empty.bindCall(callId);
+      expect(await saveVoiceStudyReport(empty.credential, { message: { ...report.message, artifact: {} } }))
+        .toMatchObject({ outcome: 'empty' });
+      const removedSource = await startSession(null);
+      await removedSource.bindCall(callId);
+      await adminDb.doc(`${root}/documents/source`).delete();
+      expect(await saveVoiceStudyReport(removedSource.credential, report)).toMatchObject({ outcome: 'source-unavailable' });
+      const removedDirectory = await startSession('original');
+      await removedDirectory.bindCall(callId);
+      await adminDb.doc(`${root}/directories/original`).delete();
+      expect(await saveVoiceStudyReport(removedDirectory.credential, report)).toMatchObject({ outcome: 'source-unavailable' });
+      expect((await adminDb.doc(notePath).get()).exists).toBe(false);
+
+      const attached = await startSession(null);
+      await attached.bindCall(callId);
+      expect(await saveVoiceStudyReport(attached.credential, report)).toMatchObject({ outcome: 'saved' });
+      await adminDb.doc(`${root}/documents/source`).delete();
+      await deleteVoiceStudyNotes(OWNER_UID, 'documentId', 'source');
+      expect((await adminDb.doc(notePath).get()).exists).toBe(false);
+      expect((await adminDb.doc(contentPath).get()).exists).toBe(false);
+    });
+
+    it('allows only the verified owner to read and removes both records on delete', async () => {
+      const session = await startSession(null);
+      await session.bindCall(callId);
+      const fallback = { message: { ...report.message, artifact: { transcript: 'User: Hello' } } };
+      expect(await saveVoiceStudyReport(session.credential, fallback)).toMatchObject({ outcome: 'saved' });
+
+      const owner = testEnv.authenticatedContext(OWNER_UID, { email_verified: true }).firestore();
+      const other = testEnv.authenticatedContext(OTHER_UID, { email_verified: true }).firestore();
+      const unverified = testEnv.authenticatedContext(OWNER_UID).firestore();
+      const note = doc(owner, notePath);
+      const content = doc(owner, contentPath);
+      const privateSession = doc(owner, `voiceStudySessions/${session.credential.split('.')[0]}`);
+
+      await assertSucceeds(getDocs(query(
+        collection(owner, `${root}/notes`),
+        where('documentId', '==', 'source'),
+        orderBy('endedAt', 'desc'),
+        orderBy(documentId(), 'desc'),
+        limit(100),
+      )));
+      await assertFails(getDocs(collection(owner, `${root}/notes`)));
+      await assertSucceeds(getDoc(note));
+      await assertSucceeds(getDoc(content));
+      await assertFails(getDoc(doc(other, notePath)));
+      await assertFails(getDoc(doc(other, contentPath)));
+      await assertFails(getDoc(doc(unverified, contentPath)));
+      await assertFails(getDoc(privateSession));
+      await assertFails(updateDoc(note, { documentId: 'elsewhere' }));
+      await assertFails(updateDoc(content, { html: 'modified' }));
+      await assertFails(deleteDoc(note));
+      await assertFails(deleteDoc(content));
+
+      const batch = writeBatch(owner);
+      batch.delete(note);
+      batch.delete(content);
+      await assertSucceeds(batch.commit());
+      expect(await saveVoiceStudyReport(session.credential, fallback)).toMatchObject({ outcome: 'already-processed' });
+      expect((await adminDb.doc(notePath).get()).exists).toBe(false);
+      expect((await adminDb.doc(contentPath).get()).exists).toBe(false);
+    });
   });
 
   describe('documents', () => {

@@ -2,6 +2,8 @@
 
 Open a document in the StudyForge web reader and select **Talk**. You can ask questions about the document in English, interrupt the tutor by speaking, mute your microphone, or select **Quiz me** for three spoken practice questions. The quiz ends with spoken feedback and a written recap.
 
+After a call with speech, StudyForge saves a private HTML transcript in **Notes**. Open it from the directory where the call started or from **Notes** in the document reader. A note links back to the document and keeps its original directory when the document moves. Deleting the note, its source document, or its original directory removes the saved transcript.
+
 StudyForge owns document access, call creation, rate limits, and the reader UI. Vapi runs the live tutor. The browser exchanges audio with the call through a Daily room. Firebase handles the setup request and document lookup.
 
 ## How a call starts
@@ -92,12 +94,18 @@ A recap section action appears when the heading matches exactly one visible head
 
 See the [browser event parser](../web/src/pages/DocumentViewerPage/DocumentViewerPageContainer/DocumentVoiceStudy/voiceQuizEvents.ts), [dialog](../web/src/pages/DocumentViewerPage/DocumentViewerPageContainer/DocumentVoiceStudy/DocumentVoiceStudy.tsx), and [recap component](../web/src/pages/DocumentViewerPage/DocumentViewerPageContainer/DocumentVoiceStudy/VoiceQuizRecap.tsx).
 
+## How the transcript is saved
+
+Before creating a call, StudyForge records the verified learner, document, and starting directory in a short-lived server-only session. It supplies a per-call webhook credential to Vapi and binds the returned Vapi call ID to that session before returning room details to the browser.
+
+Vapi sends `end-of-call-report` after the conversation ends. The `documentVoiceReport` function verifies the credential and call ID, then saves the speaker turns as escaped HTML. A call with no spoken content creates no note. A call that ends early can still save the transcript it has. The browser can be closed when the report arrives. Firestore saves the metadata, HTML, and processed marker in one transaction, so delivery retries cannot create duplicates or restore a deleted note. [Vapi end-of-call reports](https://docs.vapi.ai/server-url/end-of-call-report)
+
 ## Data handling and configuration
 
 - **Credentials.** Keep the Vapi private key and organization UUID in the Functions secret configuration. Treat the room URL and optional meeting token as session credentials in logs and screenshots.
-- **Call data.** Vapi receives the selected excerpt and microphone audio. StudyForge holds the current caption and quiz results in memory. The call disables recording, video recording, transcript artifacts, detailed Vapi call logging, and automatic summary and success evaluation. Vapi account retention settings govern other provider records. [Vapi retention settings](https://docs.vapi.ai/observability/logs/overview)
-- **Live control.** The assistant enables live control for the quiz button, requires authentication on the HTTP control URL, and disables listen monitoring. The call config has an empty `serverMessages` list. The quiz tools update the browser and have no StudyForge webhook or write action.
-- **Deployment.** Firebase Secret Manager supplies the two Vapi secrets in production. The GitHub Actions variable `NX_PUBLIC_DOCUMENT_VOICE_ENABLED` supplies the web build flag through the release workflow. Firebase Hosting's content security policy permits the Daily room connections. [Release workflow](../.github/workflows/release.yml) · [Hosting configuration](../firebase.json)
+- **Call data.** Vapi receives the selected excerpt and microphone audio. StudyForge holds the current caption and quiz results in memory and saves the final transcript for the learner. The call disables audio and video recording, detailed Vapi call logging, and automatic summary and success evaluation. The Vapi organization’s retention settings govern its copy of the transcript and other provider records. [Vapi retention settings](https://docs.vapi.ai/observability/logs/overview)
+- **Live control.** The assistant enables live control for the quiz button, requires authentication on the HTTP control URL, and disables listen monitoring. The quiz tools update the browser. The only event sent to the StudyForge webhook is the final call report.
+- **Deployment.** Firebase Secret Manager supplies the two Vapi secrets in production. The webhook defaults to `https://asia-east1-<project-id>.cloudfunctions.net/documentVoiceReport`. Use `VAPI_VOICE_STUDY_WEBHOOK_URL` in the Functions environment to override it. Release the webhook, cleanup triggers, Firestore rules and indexes with the app. The web build flag remains `NX_PUBLIC_DOCUMENT_VOICE_ENABLED`. [Release workflow](../.github/workflows/release.yml) · [Hosting configuration](../firebase.json)
 
 ## Work locally
 
@@ -111,7 +119,7 @@ Use Node.js 22, Java 21, and the installed workspace dependencies. The app and F
    VAPI_ORG_ID=<organization-uuid>
    ```
 
-3. From the workspace root, build the Functions bundle and start the emulators. The command below uses the repository's default Firebase project. Use the same project ID for the web app, CLI, and test fixtures.
+3. For a live Vapi call using the emulator, set `VAPI_VOICE_STUDY_WEBHOOK_URL` in `functions/.env.local` to a public HTTPS URL forwarding to `/study-forge-202604/asia-east1/documentVoiceReport` on the Functions emulator. Vapi cannot deliver to a private emulator address. From the workspace root, build the Functions bundle and start the emulators. Use the same project ID for the web app, CLI, and test fixtures.
 
    ```bash
    NX_DAEMON=false NX_ISOLATE_PLUGINS=false yarn nx run functions:build
@@ -136,6 +144,7 @@ Use Node.js 22, Java 21, and the installed workspace dependencies. The app and F
 - Select **Quiz me**, ask for a hint, and retry the same question. Finish the quiz with at least one skipped question. Check that the recap includes all three topics and marks the skipped topic **Review**. Open a matched source heading and confirm the reader focuses it.
 - Deny microphone access and check the permission message. Simulate a short offline interval and then a sustained one. Confirm the first leaves the session available if the SDK recovers and the second releases the microphone and offers a retry.
 - Close **Talk** or switch documents during a call. Confirm that the microphone stops and captions from the former session disappear. Repeat the live checks on a mobile browser when validating mobile behavior.
+- End a call after a spoken exchange and open the directory’s **Notes** tab. Confirm one transcript appears, both speakers are shown, and the source link opens the original document. Repeat by closing the browser mid-conversation. Confirm a silent call creates no note.
 
 The automated tests exercise the reader flow and the server-side request without creating a real Vapi call.
 
@@ -143,6 +152,7 @@ The automated tests exercise the reader flow and the server-side request without
 NX_DAEMON=false NX_ISOLATE_PLUGINS=false yarn nx run web:test DocumentVoiceStudy
 TZ=UTC NX_DAEMON=false NX_ISOLATE_PLUGINS=false \
   yarn nx run agent:test libs/backend/documents/src/document-voice-service.spec.ts
+yarn test:firestore-rules
 ```
 
 ### Troubleshooting
@@ -157,3 +167,4 @@ TZ=UTC NX_DAEMON=false NX_ISOLATE_PLUGINS=false \
 | **Quiz me** is missing                         | Confirm the callable returned `quizEnabled` and the assistant's audio became ready.                                                                                                                      |
 | The recap lacks a section link                 | Check that the returned section heading has exactly one visible match inside the document content.                                                                                                       |
 | A retry is rate-limited                        | Wait out the cooldown or hourly window. The callable includes `retryAfterSeconds` in the error details.                                                                                                  |
+| A transcript is missing | Check the Vapi webhook delivery status and the `documentVoiceReport` Functions logs. A saved note produces the `saved` outcome. Check whether the call contained speech and whether its source document and starting directory still exist. |

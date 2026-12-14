@@ -84,6 +84,7 @@ export const baseApi = createApi({
     'UserQuizzes',
     'DocumentQuizzes',
     'Document',
+    'Note',
     'Directory',
     'Documents',
     'Rules',

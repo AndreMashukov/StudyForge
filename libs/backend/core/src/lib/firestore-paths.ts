@@ -24,6 +24,10 @@ export const FirestorePaths = {
   document: (userId: string, docId: string) =>
     FirestorePaths.documents(userId).doc(docId),
 
+  notes: (userId: string) => FirestorePaths.user(userId).collection('notes'),
+  voiceStudySession: (sessionId: string) =>
+    db().collection('voiceStudySessions').doc(sessionId),
+
   generationJobs: (userId: string) => {
     validateUserId(userId);
     return db().collection('users').doc(userId).collection('generationJobs');

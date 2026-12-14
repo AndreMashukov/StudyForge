@@ -46,7 +46,11 @@ export { generateSequenceQuiz } from './endpoints/sequence-quizzes';
 export { generateMatchQuiz } from './endpoints/match-quizzes';
 
 export { askDocumentQuestion } from './endpoints/document-question';
-export { startDocumentVoice } from './endpoints/document-voice';
+export { startDocumentVoice, documentVoiceReport } from './endpoints/document-voice';
+export {
+  deleteNotesForRemovedDocument,
+  deleteNotesForRemovedDirectory,
+} from './triggers/voice-study-notes';
 export { regenerateScratchPadQuestion } from './endpoints/scratch-pad-question';
 export { clearScratchPadAvoidedQuestions } from './endpoints/scratch-pad-clear';
 export { evaluateScratchPadAnswerCallable } from './endpoints/scratch-pad-evaluate';
