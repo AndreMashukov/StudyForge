@@ -57,6 +57,10 @@ export function getFirebasePublicConfig(): IFirebasePublicConfig {
   };
 }
 
+export function isDocumentVoiceEnabled(): boolean {
+  return env('NX_PUBLIC_DOCUMENT_VOICE_ENABLED') === 'true';
+}
+
 export function useFirebaseEmulator(): boolean {
   return env('NX_PUBLIC_USE_FIREBASE_EMULATOR') === 'true';
 }
@@ -68,7 +72,10 @@ export function resolveAppCheckDebugToken(): string | undefined {
 }
 
 export function getEmulatorHost(): string {
-  return Platform.OS === 'android' ? '10.0.2.2' : '127.0.0.1';
+  return env(
+    'NX_PUBLIC_FIREBASE_EMULATOR_HOST',
+    Platform.OS === 'android' ? '10.0.2.2' : '127.0.0.1',
+  );
 }
 
 export const FIREBASE_FUNCTIONS_REGION = 'asia-east1';

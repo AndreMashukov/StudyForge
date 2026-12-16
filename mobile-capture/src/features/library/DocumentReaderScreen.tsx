@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, ScrollView, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -57,6 +57,9 @@ import {
   useStudyActivity,
 } from '../study/useStudyActivity';
 import { useNarrationStudyTime } from '../study/useNarrationStudyTime';
+import { isDocumentVoiceEnabled } from '../../lib/firebase/config';
+import { VoiceStudyPanel } from '../voiceStudy/VoiceStudyPanel';
+import { VoiceStudyNotesList } from '../voiceStudy/VoiceStudyNotesList';
 
 type GenerateKind = 'quiz' | 'flashcards';
 
@@ -85,6 +88,9 @@ export function DocumentReaderScreen() {
   const [generating, setGenerating] = useState<GenerateKind | null>(null);
   const [generateMessage, setGenerateMessage] = useState<string | null>(null);
   const [textSizeOpen, setTextSizeOpen] = useState(false);
+  const [notesDocumentId, setNotesDocumentId] = useState<string>();
+  const readerScroll = useRef<ScrollView>(null);
+  const headingOffsets = useRef(new Map<number, number>());
   const textScale = usePreferencesStore((state) => state.readerTextScale);
 
   const ready = Boolean(
@@ -177,6 +183,22 @@ export function DocumentReaderScreen() {
       });
   }, [document?.id, document?.title, document?.directoryId, documentColor]);
 
+  const voiceHeadings = useMemo(
+    () => entries.flatMap((entry) =>
+      entry.kind === 'block' && entry.block.kind === 'heading'
+        ? [{ block: entry.block, index: entry.blockIndex }]
+        : [],
+    ),
+    [entries],
+  );
+  const canStartVoice = Boolean(
+    isDocumentVoiceEnabled() &&
+    document &&
+    document.id === documentId &&
+    (!document.generationStatus || document.generationStatus === 'completed') &&
+    contentQuery.data?.content.trim(),
+  );
+
   const error =
     documentQuery.liveError ?? documentQuery.error ?? contentQuery.error;
 
@@ -235,6 +257,7 @@ export function DocumentReaderScreen() {
           }
         />
         <ScrollView
+          ref={readerScroll}
           className="flex-1"
           contentContainerStyle={{ paddingVertical: 12, paddingBottom: 32 }}
           onScroll={markAction}
@@ -250,6 +273,42 @@ export function DocumentReaderScreen() {
               <Heading level={1} className="min-w-0 flex-1">
                 {document.title}
               </Heading>
+            </View>
+          ) : null}
+          {canStartVoice && document ? (
+            <VoiceStudyPanel
+              key={document.id}
+              documentId={document.id}
+              title={document.title}
+              headings={voiceHeadings}
+              onStart={player.suspendForVoiceStudy}
+              onReviewSection={(index) => {
+                const y = headingOffsets.current.get(index);
+                if (y !== undefined) {
+                  readerScroll.current?.scrollTo({ y, animated: true });
+                }
+              }}
+            />
+          ) : null}
+          {document && user?.uid ? (
+            <View className="mb-3 gap-2">
+              <Chip
+                label="Notes"
+                icon="notes"
+                selected={notesDocumentId === document.id}
+                onPress={() =>
+                  setNotesDocumentId((open) =>
+                    open === document.id ? undefined : document.id,
+                  )
+                }
+              />
+              {notesDocumentId === document.id ? (
+                <VoiceStudyNotesList
+                  key={`${user.uid}:${document.id}`}
+                  userId={user.uid}
+                  scope={{ field: 'documentId', id: document.id }}
+                />
+              ) : null}
             </View>
           ) : null}
           {document && ready && contentQuery.data ? (
@@ -299,7 +358,16 @@ export function DocumentReaderScreen() {
           {ready && documentId
             ? entries.map((entry, index) =>
                 entry.kind === 'block' ? (
-                  <View key={index}>
+                  <View
+                    key={index}
+                    onLayout={
+                      canStartVoice && entry.block.kind === 'heading'
+                        ? ({ nativeEvent }) => {
+                            headingOffsets.current.set(entry.blockIndex, nativeEvent.layout.y);
+                          }
+                        : undefined
+                    }
+                  >
                     <ReaderBlock
                       block={entry.block}
                       textScale={textScale}

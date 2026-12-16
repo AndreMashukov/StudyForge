@@ -1,4 +1,4 @@
-import { isValid, parseISO } from 'date-fns';
+import { format, isValid, parseISO } from 'date-fns';
 
 export const parseRequiredIsoDateString = (
   value: string | undefined,
@@ -10,3 +10,7 @@ export const parseRequiredIsoDateString = (
   }
   return date;
 };
+
+export function formatLocalDateTime(value: string): string {
+  return format(parseRequiredIsoDateString(value, 'Date'), 'MMM d, yyyy p');
+}

@@ -4,7 +4,7 @@ export const voiceStudyNoteMetadataSchema = z.object({
   documentId: z.string().min(1),
   documentTitle: z.string(),
   directoryId: z.string().min(1).nullable(),
-  endedAt: z.iso.datetime(),
+  endedAt: z.string().datetime(),
 });
 
 export interface IVoiceStudyNoteSummary

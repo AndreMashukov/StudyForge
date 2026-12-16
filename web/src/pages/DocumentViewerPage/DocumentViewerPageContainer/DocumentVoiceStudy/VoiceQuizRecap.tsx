@@ -1,3 +1,4 @@
+import { findVoiceSection } from '@studyforge/client-data/voice-study/voiceSectionMatching';
 import type { DocumentVoiceQuizAnswer } from '@shared-types';
 import { Button } from '../../../../components/ui/Button';
 
@@ -8,22 +9,16 @@ interface IVoiceQuizRecap {
   onReviewSection: (section: HTMLElement) => void;
 }
 
-function normalizeHeading(heading: string) {
-  return heading.trim().replace(/\s+/g, ' ').toLowerCase();
-}
-
 function findSection(content: HTMLElement | null, heading?: string) {
-  if (!heading || !content) return;
-  const normalized = normalizeHeading(heading);
-  const headings = content.querySelectorAll<HTMLElement>(
-    'h1, h2, h3, h4, h5, h6',
+  if (!content || !heading) return;
+  const visibleHeadings = Array.from(
+    content.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6'),
+  ).filter((element) => !element.closest('[hidden]'));
+  return findVoiceSection(
+    visibleHeadings,
+    (element) => element.textContent ?? '',
+    heading,
   );
-  const matches = Array.from(headings).filter(
-    (element) =>
-      !element.closest('[hidden]') &&
-      normalizeHeading(element.textContent ?? '') === normalized,
-  );
-  return matches.length === 1 ? matches[0] : undefined;
 }
 
 export const VoiceQuizRecap = ({

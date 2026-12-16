@@ -10,6 +10,9 @@
     "postinstall": "node scripts/patch-react-native-gradle-plugin.mjs"
   },
   "dependencies": {
+    "@daily-co/config-plugin-rn-daily-js": "0.0.12",
+    "@daily-co/react-native-daily-js": "0.86.0",
+    "@daily-co/react-native-webrtc": "124.0.6-daily.1",
     "@expo-google-fonts/inter": "^0.4.2",
     "@react-native-async-storage/async-storage": "2.2.0",
     "@react-native-community/netinfo": "11.5.2",
@@ -20,6 +23,7 @@
     "@tanstack/react-query-persist-client": "5.101.0",
     "expo": "~55.0.26",
     "expo-audio": "~55.0.18",
+    "expo-build-properties": "~55.0.11",
     "expo-camera": "~55.0.18",
     "expo-clipboard": "~55.0.13",
     "expo-constants": "~55.0.16",
@@ -35,7 +39,9 @@
     "expo-splash-screen": "~55.0.21",
     "react": "19.2.0",
     "react-native": "0.83.6",
+    "react-native-background-timer": "2.4.1",
     "react-native-gesture-handler": "~2.30.0",
+    "react-native-get-random-values": "1.11.0",
     "react-native-mmkv": "^4.3.1",
     "react-native-nitro-modules": "^0.35.4",
     "react-native-reanimated": "4.2.1",

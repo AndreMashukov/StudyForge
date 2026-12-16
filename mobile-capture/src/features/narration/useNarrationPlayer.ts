@@ -39,6 +39,7 @@ export interface INarrationPlayer {
   error: string | null;
   play: () => void;
   pause: () => void;
+  suspendForVoiceStudy: () => void;
   skipBy: (deltaMs: number) => void;
   /** Stops playback and forgets the position, e.g. after the narration is removed. */
   reset: () => void;
@@ -86,6 +87,7 @@ export function useNarrationPlayer(params: {
   const savedPositionRef = useRef<number | null>(null);
   const lastSaveRef = useRef(0);
   const extendingRef = useRef(false);
+  const suspendedForVoiceStudy = useRef(false);
   /** The loaded source has reached a playable state; a later idle means it failed. */
   const sourceReadyRef = useRef(false);
   const lastRecoverRef = useRef(0);
@@ -223,7 +225,9 @@ export function useNarrationPlayer(params: {
       setPositionMs(0);
       const player = playerRef.current;
       if (player) {
-        void player.seekTo(0).then(() => player.play());
+        void player.seekTo(0).then(() => {
+          if (!suspendedForVoiceStudy.current) player.play();
+        });
       }
       return;
     }
@@ -257,7 +261,7 @@ export function useNarrationPlayer(params: {
     if (!includedRef.current.length) return;
     if (update.playbackState === 'idle' && sourceReadyRef.current) {
       sourceReadyRef.current = false;
-      recoverFromFailure();
+      if (!suspendedForVoiceStudy.current) recoverFromFailure();
       return;
     }
     if (update.isLoaded) {
@@ -270,7 +274,11 @@ export function useNarrationPlayer(params: {
       void playerRef.current?.seekTo(seekMs / 1000);
     }
     // With the player's own loop on, the file simply starts over.
-    if (update.didJustFinish && !nativeLoopRef.current) {
+    if (
+      update.didJustFinish &&
+      !nativeLoopRef.current &&
+      !suspendedForVoiceStudy.current
+    ) {
       finishPlayback();
       return;
     }
@@ -297,16 +305,17 @@ export function useNarrationPlayer(params: {
       handleStatusRef.current(update),
     );
     playerRef.current = player;
+    return player;
+  }, []);
+
+  const play = useCallback(async () => {
+    suspendedForVoiceStudy.current = false;
+    const player = ensurePlayer();
     void setAudioModeAsync({
       playsInSilentMode: true,
       shouldPlayInBackground: true,
       interruptionMode: 'doNotMix',
     });
-    return player;
-  }, []);
-
-  const play = useCallback(async () => {
-    const player = ensurePlayer();
     setError(null);
     player.setActiveForLockScreen(true, {
       title,
@@ -353,6 +362,12 @@ export function useNarrationPlayer(params: {
     }
     savePosition(true);
   }, [savePosition, clearLoadTimer]);
+
+  const suspendForVoiceStudy = useCallback(() => {
+    suspendedForVoiceStudy.current = true;
+    pause();
+    playerRef.current?.setActiveForLockScreen(false);
+  }, [pause]);
 
   const skipBy = useCallback((deltaMs: number) => {
     const player = playerRef.current;
@@ -409,6 +424,7 @@ export function useNarrationPlayer(params: {
     error,
     play: () => void play(),
     pause,
+    suspendForVoiceStudy,
     skipBy,
     reset,
   };

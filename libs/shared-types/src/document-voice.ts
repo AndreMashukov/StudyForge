@@ -66,3 +66,14 @@ export interface IStartDocumentVoiceSessionResponse {
   partialDocument: boolean;
   quizEnabled?: true;
 }
+
+export const startDocumentVoiceSessionResponseSchema = z.object({
+  success: z.literal(true),
+  callId: z.string().uuid(),
+  joinUrl: z
+    .string()
+    .regex(/^https:\/\/(?:[a-z0-9-]+\.)+daily\.co(?:[/?#]|$)/i),
+  meetingToken: z.string().min(1).optional(),
+  partialDocument: z.boolean(),
+  quizEnabled: z.literal(true).optional(),
+}) satisfies z.ZodType<IStartDocumentVoiceSessionResponse>;

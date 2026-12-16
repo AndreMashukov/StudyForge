@@ -1,10 +1,20 @@
 # Voice Study and Vapi
 
-Open a document in the StudyForge web reader and select **Talk**. You can ask questions about the document in English, interrupt the tutor by speaking, mute your microphone, or select **Quiz me** for three spoken practice questions. The quiz ends with spoken feedback and a written recap.
+Open a document in the StudyForge web or mobile reader and select **Talk**. You can ask questions about the document in English, interrupt the tutor by speaking, mute your microphone, or select **Quiz me** for three spoken practice questions. The quiz ends with spoken feedback and a written recap.
 
 After a call with speech, StudyForge saves a private HTML transcript in **Notes**. Open it from the directory where the call started or from **Notes** in the document reader. A note links back to the document and keeps its original directory when the document moves. Deleting the note, its source document, or its original directory removes the saved transcript.
 
 StudyForge owns document access, call creation, rate limits, and the reader UI. Vapi runs the live tutor. The browser exchanges audio with the call through a Daily room. Firebase handles the setup request and document lookup.
+
+## Mobile Voice Study
+
+The iOS and Android readers use the same Firebase callable, Vapi tutor, and Notes as the web reader. The mobile app joins the server-created room using Daily's native SDK. The clients share session state, quiz and caption handling, and Notes access through `client-data`.
+
+Build the mobile app with Node.js 22.14 or newer and set `NX_PUBLIC_DOCUMENT_VOICE_ENABLED=true` in `.env.mobile` or `.env.local` to show **Talk**. Rebuild the native client for the Daily SDK and microphone permissions. **Notes** are available in the document reader and directory with or without the call flag.
+
+For a USB-connected Android device with local Firebase emulators, use `adb reverse` for Metro and Firebase ports 8081, 9099, 8080, 5001, and 9199. Start Metro with `NX_PUBLIC_USE_FIREBASE_EMULATOR=true` and `NX_PUBLIC_FIREBASE_EMULATOR_HOST=127.0.0.1`. The local report endpoint still needs a public HTTPS URL so Vapi can deliver the transcript.
+
+Test on iOS and Android against a staging Firebase project with a reachable Voice Study webhook. Confirm two-way audio, interruption, mute, caption and quiz delivery, and the recap's heading link. Confirm leaving the reader, locking the device, or backgrounding the app ends the call. Test narration followed by Voice Study and resume narration explicitly after ending the call. Open the saved note on both apps and verify that deletion removes it from both.
 
 ## How a call starts
 
@@ -143,7 +153,7 @@ Use Node.js 22, Java 21, and the installed workspace dependencies. The app and F
 - Interrupt a longer answer with a different question. Check that the tutor responds to the new question and the caption updates.
 - Select **Quiz me**, ask for a hint, and retry the same question. Finish the quiz with at least one skipped question. Check that the recap includes all three topics and marks the skipped topic **Review**. Open a matched source heading and confirm the reader focuses it.
 - Deny microphone access and check the permission message. Simulate a short offline interval and then a sustained one. Confirm the first leaves the session available if the SDK recovers and the second releases the microphone and offers a retry.
-- Close **Talk** or switch documents during a call. Confirm that the microphone stops and captions from the former session disappear. Repeat the live checks on a mobile browser when validating mobile behavior.
+- Close **Talk** or switch documents during a call. Confirm that the microphone stops and captions from the former session disappear. Repeat on a mobile browser to verify mobile web behavior.
 - End a call after a spoken exchange and open the directory’s **Notes** tab. Confirm one transcript appears, both speakers are shown, and the source link opens the original document. Repeat by closing the browser mid-conversation. Confirm a silent call creates no note.
 
 The automated tests exercise the reader flow and the server-side request without creating a real Vapi call.

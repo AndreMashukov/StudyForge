@@ -20,6 +20,7 @@ import type {
   RemoveDocumentNarrationResponse,
   StartDocumentNarrationRequest,
   StartDocumentNarrationResponse,
+  StartDocumentVoiceSessionRequest,
 } from '@shared-types';
 import {
   approveAgentLibraryChangesResponseSchema,
@@ -31,6 +32,7 @@ import {
   startAgentTurnResponseSchema,
   listSuggestedAgentPromptsResponseSchema,
   startDocumentNarrationResponseSchema,
+  startDocumentVoiceSessionResponseSchema,
 } from '@shared-types';
 import { functions, waitForAppCheckReady } from '../firebase';
 import { fetchDirectoryTreeFromFirestore } from './directoryTreeFirestore';
@@ -254,6 +256,17 @@ export function getCallableErrorMessage(error: unknown): string {
     return error.message;
   }
   return 'An unknown error occurred.';
+}
+
+export async function startDocumentVoice(
+  request: StartDocumentVoiceSessionRequest,
+) {
+  return callSharedFunction(
+    'startDocumentVoice',
+    request,
+    startDocumentVoiceSessionResponseSchema,
+    30_000,
+  );
 }
 
 // Document narration (ADR 013)

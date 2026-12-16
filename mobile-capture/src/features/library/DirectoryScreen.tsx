@@ -32,13 +32,14 @@ import {
 } from './libraryUtils';
 import { useDirectoryItems, useLiveDirectoryTree } from './libraryData';
 import { LibraryItemRow } from './libraryRows';
+import { VoiceStudyNotesList } from '../voiceStudy/VoiceStudyNotesList';
 import {
   compareFolderOrder,
   sortArtifactsForDisplay,
   sortDocumentsForDisplay,
 } from '@shared-types';
 
-type Segment = 'documents' | 'artifacts' | 'chats';
+type Segment = 'documents' | 'artifacts' | 'chats' | 'notes';
 
 /**
  * Drill-down directory page (spec recommendation 3): breadcrumb, subdirectories,
@@ -127,6 +128,7 @@ export function DirectoryScreen() {
     ['documents', 'Documents', documents.length],
     ['artifacts', 'Artifacts', artifacts.length],
     ['chats', 'Chats', chats.length],
+    ['notes', 'Notes', 0],
   ];
 
   return (
@@ -298,6 +300,13 @@ export function DirectoryScreen() {
                 Flashcards.
               </Text>
             )
+          ) : null}
+          {active === 'notes' && user?.uid ? (
+            <VoiceStudyNotesList
+              key={`${user.uid}:${directory.id}`}
+              userId={user.uid}
+              scope={{ field: 'directoryId', id: directory.id }}
+            />
           ) : null}
           {active === 'chats' ? (
             chats.length ? (

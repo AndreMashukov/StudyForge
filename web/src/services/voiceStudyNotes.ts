@@ -1,107 +1,24 @@
 import {
-  doc,
-  documentId,
-  getDoc,
-  getDocs,
-  limit,
-  onSnapshot,
-  orderBy,
-  query,
-  startAfter,
-  where,
-  writeBatch,
-  type QueryConstraint,
-  type QuerySnapshot,
-} from 'firebase/firestore';
-import {
-  voiceStudyNoteMetadataSchema,
-  type IVoiceStudyNoteSummary,
-} from '@shared-types';
-import { db } from '../config/firebase';
-import { userCollection } from './firestorePaths';
+  subscribeToVoiceStudyNotes as subscribe,
+  type INotesListRequest,
+  type INotesPage,
+} from '@studyforge/client-data/voice-study/voiceStudyNotes';
 import { subscribeWithReconnect } from './firestoreReadUtils';
 
-const pageSize = 99;
-
-export interface INotesScope {
-  field: 'directoryId' | 'documentId';
-  id: string;
-}
-
-interface INotesCursor {
-  id: string;
-  endedAt: string;
-}
-
-export interface INotesListRequest {
-  userId: string;
-  scope: INotesScope;
-  after?: INotesCursor;
-}
-
-export interface INotesPage {
-  notes: IVoiceStudyNoteSummary[];
-  next?: INotesCursor;
-}
-
-function listQuery({ userId, scope, after }: INotesListRequest) {
-  const constraints: QueryConstraint[] = [
-    where(scope.field, '==', scope.id),
-    orderBy('endedAt', 'desc'),
-    orderBy(documentId(), 'desc'),
-    limit(pageSize + 1),
-  ];
-  if (after) constraints.push(startAfter(after.endedAt, after.id));
-  return query(userCollection(userId, 'notes'), ...constraints);
-}
-
-function notesPage(snapshot: QuerySnapshot): INotesPage {
-  const notes = snapshot.docs.slice(0, pageSize).map((entry) => ({
-    ...voiceStudyNoteMetadataSchema.parse(entry.data()),
-    id: entry.id,
-  }));
-  const last = notes[notes.length - 1];
-  return {
-    notes,
-    ...(snapshot.size > pageSize &&
-      last && { next: { id: last.id, endedAt: last.endedAt } }),
-  };
-}
-
-export async function fetchVoiceStudyNotes(request: INotesListRequest) {
-  return notesPage(await getDocs(listQuery(request)));
-}
+export {
+  deleteVoiceStudyNote,
+  fetchVoiceStudyNote,
+  fetchVoiceStudyNotes,
+  type INotesListRequest,
+  type INotesPage,
+  type INotesScope,
+} from '@studyforge/client-data/voice-study/voiceStudyNotes';
 
 export function subscribeToVoiceStudyNotes(
   request: INotesListRequest,
   onUpdate: (page: INotesPage) => void,
 ) {
   return subscribeWithReconnect((onError) =>
-    onSnapshot(
-      listQuery(request),
-      (snapshot) => {
-        const page = notesPage(snapshot);
-        onUpdate(page);
-      },
-      onError,
-    ),
+    subscribe(request, onUpdate, onError),
   );
-}
-
-export async function fetchVoiceStudyNote(userId: string, id: string) {
-  const note = doc(userCollection(userId, 'notes'), id);
-  const metadata = await getDoc(note);
-  if (!metadata.exists()) return null;
-  const content = await getDoc(doc(note, 'noteContent', 'html'));
-  const html: unknown = content.get('html');
-  if (typeof html !== 'string') return null;
-  return { ...voiceStudyNoteMetadataSchema.parse(metadata.data()), id, html };
-}
-
-export async function deleteVoiceStudyNote(userId: string, id: string) {
-  const note = doc(userCollection(userId, 'notes'), id);
-  const batch = writeBatch(db);
-  batch.delete(note);
-  batch.delete(doc(note, 'noteContent', 'html'));
-  await batch.commit();
 }

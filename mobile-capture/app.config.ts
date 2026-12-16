@@ -3,6 +3,11 @@ import dotenv from 'dotenv';
 import { ExpoConfig, ConfigContext } from 'expo/config';
 
 const workspaceRoot = path.resolve(__dirname, '..');
+// USB launches can override the emulator connection while build settings follow the file order below.
+const emulatorOverrides: Readonly<Record<string, string | undefined>> = {
+  NX_PUBLIC_USE_FIREBASE_EMULATOR: process.env.NX_PUBLIC_USE_FIREBASE_EMULATOR,
+  NX_PUBLIC_FIREBASE_EMULATOR_HOST: process.env.NX_PUBLIC_FIREBASE_EMULATOR_HOST,
+};
 
 dotenv.config({ path: path.join(workspaceRoot, '.env') });
 dotenv.config({
@@ -21,14 +26,16 @@ const FIREBASE_PUBLIC_ENV_KEYS = [
   'NX_PUBLIC_FIREBASE_MESSAGING_SENDER_ID',
   'NX_PUBLIC_FIREBASE_APP_ID',
   'NX_PUBLIC_USE_FIREBASE_EMULATOR',
+  'NX_PUBLIC_FIREBASE_EMULATOR_HOST',
   'NX_PUBLIC_FIREBASE_APPCHECK_DEBUG_TOKEN',
   'NX_PUBLIC_WEB_APP_ORIGIN',
+  'NX_PUBLIC_DOCUMENT_VOICE_ENABLED',
 ] as const;
 
 function readFirebasePublicEnv(): Record<string, string> {
   const values: Record<string, string> = {};
   for (const key of FIREBASE_PUBLIC_ENV_KEYS) {
-    const value = process.env[key];
+    const value = emulatorOverrides[key] ?? process.env[key];
     if (value) {
       values[key] = value;
     }
@@ -73,6 +80,17 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   plugins: [
     '@react-native-firebase/app',
     '@react-native-firebase/app-check',
+    [
+      'expo-build-properties',
+      {
+        ios: {
+          extraPods: [
+            { name: 'GoogleUtilities', modular_headers: true },
+            { name: 'RecaptchaInterop', modular_headers: true },
+          ],
+        },
+      },
+    ],
     './plugins/withAndroidGradleCompat.js',
     'expo-router',
     'expo-dev-client',
@@ -90,8 +108,16 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       'expo-audio',
       {
         enableBackgroundPlayback: true,
-        microphonePermission: false,
-        recordAudioAndroid: false,
+        microphonePermission:
+          'Allow StudyForge to use your microphone during Voice Study.',
+      },
+    ],
+    [
+      '@daily-co/config-plugin-rn-daily-js',
+      {
+        enableCamera: false,
+        microphonePermission:
+          'Allow StudyForge to use your microphone during Voice Study.',
       },
     ],
     [
