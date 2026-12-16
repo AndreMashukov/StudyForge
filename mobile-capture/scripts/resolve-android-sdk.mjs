@@ -70,6 +70,6 @@ export function printAndroidSdkSetupHelp() {
   console.error('  • Android Studio → SDK Manager (default: ~/Library/Android/sdk)');
   console.error('  • brew install --cask android-commandlinetools');
   console.error('');
-  console.error('Then either export ANDROID_HOME or add to root .env.mobile:');
+  console.error('Then either export ANDROID_HOME or add to root .env.local:');
   console.error('  ANDROID_HOME=/path/to/android/sdk');
 }

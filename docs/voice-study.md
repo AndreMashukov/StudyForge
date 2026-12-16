@@ -10,7 +10,7 @@ StudyForge owns document access, call creation, rate limits, and the reader UI. 
 
 The iOS and Android readers use the same Firebase callable, Vapi tutor, and Notes as the web reader. The mobile app joins the server-created room using Daily's native SDK. The clients share session state, quiz and caption handling, and Notes access through `client-data`.
 
-Build the mobile app with Node.js 22.14 or newer and set `NX_PUBLIC_DOCUMENT_VOICE_ENABLED=true` in `.env.mobile` or `.env.local` to show **Talk**. Rebuild the native client for the Daily SDK and microphone permissions. **Notes** are available in the document reader and directory with or without the call flag.
+Build the mobile app with Node.js 22.14 or newer and set `NX_PUBLIC_DOCUMENT_VOICE_ENABLED=true` in `.env.local` to show **Talk**. Rebuild the native client for the Daily SDK and microphone permissions. **Notes** are available in the document reader and directory with or without the call flag.
 
 For a USB-connected Android device with local Firebase emulators, use `adb reverse` for Metro and Firebase ports 8081, 9099, 8080, 5001, and 9199. Start Metro with `NX_PUBLIC_USE_FIREBASE_EMULATOR=true` and `NX_PUBLIC_FIREBASE_EMULATOR_HOST=127.0.0.1`. The local report endpoint still needs a public HTTPS URL so Vapi can deliver the transcript.
 

@@ -9,14 +9,8 @@ const emulatorOverrides: Readonly<Record<string, string | undefined>> = {
   NX_PUBLIC_FIREBASE_EMULATOR_HOST: process.env.NX_PUBLIC_FIREBASE_EMULATOR_HOST,
 };
 
-dotenv.config({ path: path.join(workspaceRoot, '.env') });
-dotenv.config({
-  path: path.join(workspaceRoot, '.env.mobile'),
-  override: true,
-});
-dotenv.config({ path: path.join(workspaceRoot, '.env.dev'), override: true });
-// Personal overrides last — must win over .env.dev / .env.mobile
-dotenv.config({ path: path.join(workspaceRoot, '.env.local'), override: true });
+// One file for local settings: copy `.env.example` to `.env.local`.
+dotenv.config({ path: path.join(workspaceRoot, '.env.local') });
 
 const FIREBASE_PUBLIC_ENV_KEYS = [
   'NX_PUBLIC_FIREBASE_API_KEY',
