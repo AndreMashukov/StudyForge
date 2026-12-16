@@ -333,8 +333,15 @@ describe('newRetryWorkers', () => {
     const selected = newRetryWorkers([
       planned('runAgentLibraryChanges', 'graph'),
       planned('retryAgentLibraryChanges', 'new'),
+      planned('deleteNotesForRemovedDocument', 'new'),
+      planned('deleteNotesForRemovedDirectory', 'new'),
+      planned('documentVoiceReport', 'new'),
       planned('prepareAgentDelete', 'new'),
     ]);
-    expect(selected.map((entry) => entry.name)).toEqual(['retryAgentLibraryChanges']);
+    expect(selected.map((entry) => entry.name)).toEqual([
+      'retryAgentLibraryChanges',
+      'deleteNotesForRemovedDocument',
+      'deleteNotesForRemovedDirectory',
+    ]);
   });
 });
