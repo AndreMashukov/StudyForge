@@ -2,6 +2,7 @@ import type { Preview } from '@storybook/react-native-web-vite';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import '../global.css';
 import './storybook-fonts.css';
+import { mobileUiColors } from '../src/tokens/colors';
 
 const preview: Preview = {
   parameters: {
@@ -16,7 +17,7 @@ const preview: Preview = {
             minHeight: '100vh',
             display: 'flex',
             flexDirection: 'column',
-            backgroundColor: 'rgb(255, 255, 255)',
+            backgroundColor: mobileUiColors.background,
           }}
         >
           <Story />

@@ -44,7 +44,7 @@ export function Select({
       </Pressable>
 
       <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
-        <Pressable className="flex-1 bg-black/40 justify-end" onPress={() => setOpen(false)}>
+        <Pressable className="flex-1 bg-black/60 justify-end" onPress={() => setOpen(false)}>
           <Pressable className="bg-background rounded-t-[28px] px-container pt-6 pb-8 max-h-[60%]">
             <Text className="text-foreground text-lg leading-6 font-sans-semibold mb-3">
               Choose an option

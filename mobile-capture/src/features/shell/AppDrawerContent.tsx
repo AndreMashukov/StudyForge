@@ -170,12 +170,12 @@ export function AppDrawerContent({ navigation }: DrawerContentComponentProps) {
     });
 
   return (
-    <SafeAreaView edges={['top', 'bottom']} className="flex-1 bg-card">
+    <SafeAreaView edges={['top', 'bottom']} className="flex-1 bg-sidebar">
       <View className="flex-row items-center gap-2 px-3 pb-2 pt-1">
         <Pressable
           accessibilityRole="search"
           onPress={() => go('/search')}
-          className="h-10 flex-1 flex-row items-center gap-2 rounded-xl bg-background px-3"
+          className="h-10 flex-1 flex-row items-center gap-2 rounded-xl bg-card px-3"
         >
           <MaterialIcons
             name="search"

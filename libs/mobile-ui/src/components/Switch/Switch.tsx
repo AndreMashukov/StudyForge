@@ -24,8 +24,8 @@ export function Switch({ value, onValueChange, label, disabled, className }: ISw
       >
         <View
           className={cn(
-            'h-[27px] w-[27px] rounded-full bg-primary-foreground',
-            value ? 'ml-auto' : 'mr-auto'
+            'h-[27px] w-[27px] rounded-full',
+            value ? 'ml-auto bg-primary-foreground' : 'mr-auto bg-foreground'
           )}
         />
       </View>

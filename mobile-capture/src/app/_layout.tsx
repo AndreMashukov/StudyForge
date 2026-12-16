@@ -1,8 +1,10 @@
 import '../../global.css';
 import '../lib/clientData';
 import { Stack, useRouter, useSegments } from 'expo-router';
+import { DarkTheme, ThemeProvider } from '@react-navigation/native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useEffect, useRef, useState } from 'react';
+import { Appearance } from 'react-native';
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
 import {
   Inter_400Regular,
@@ -31,8 +33,24 @@ import { startTelemetryOutbox } from '../features/study/telemetry';
 import { usePreferencesStore } from '../features/preferences/store/preferencesStore';
 import { useCaptureStore } from '../features/capture/store/captureStore';
 
+// Dark is the only theme: keeps native dialogs, keyboards and text menus dark on a phone set to light.
+Appearance.setColorScheme('dark');
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
 wireOnlineManager();
+
+/** The navigator paints this behind screens; its default theme is light. */
+const navigationTheme = {
+  ...DarkTheme,
+  colors: {
+    ...DarkTheme.colors,
+    primary: mobileUiColors.primary,
+    background: mobileUiColors.background,
+    card: mobileUiColors.card,
+    text: mobileUiColors.foreground,
+    border: mobileUiColors.border,
+    notification: mobileUiColors.destructive,
+  },
+};
 
 /** Bump to discard persisted query caches after a breaking change to cached shapes. */
 const QUERY_CACHE_BUSTER = 'study-app-1';
@@ -123,7 +141,7 @@ export default function RootLayout() {
 
   return (
     <SafeAreaProvider>
-      <StatusBar style="dark" />
+      <StatusBar style="light" />
       <GestureHandlerRootView style={{ flex: 1 }}>
         <PersistQueryClientProvider
           client={queryClient}
@@ -135,22 +153,24 @@ export default function RootLayout() {
           }}
         >
           <AuthGate>
-            <Stack
-              screenOptions={{
-                headerShown: false,
-                contentStyle: { backgroundColor: mobileUiColors.background },
-              }}
-            >
-              <Stack.Screen name="(auth)" />
-              <Stack.Screen name="(app)" />
-              <Stack.Screen
-                name="scan/review"
-                options={{
-                  presentation: 'formSheet',
-                  sheetAllowedDetents: [0.5, 1],
+            <ThemeProvider value={navigationTheme}>
+              <Stack
+                screenOptions={{
+                  headerShown: false,
+                  contentStyle: { backgroundColor: mobileUiColors.background },
                 }}
-              />
-            </Stack>
+              >
+                <Stack.Screen name="(auth)" />
+                <Stack.Screen name="(app)" />
+                <Stack.Screen
+                  name="scan/review"
+                  options={{
+                    presentation: 'formSheet',
+                    sheetAllowedDetents: [0.5, 1],
+                  }}
+                />
+              </Stack>
+            </ThemeProvider>
           </AuthGate>
         </PersistQueryClientProvider>
       </GestureHandlerRootView>

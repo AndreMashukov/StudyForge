@@ -8,7 +8,7 @@ Stack aligns with [expo_app_stack_2026.md](../docs/tasks/16-mobile-ocr-app/expo_
 - Expo Router (thin routes in `src/app/`)
 - TanStack Query (server state)
 - Zustand (capture + preferences)
-- NativeWind v4 (StudyForge design tokens)
+- NativeWind v4 (StudyForge design tokens). The app is dark only: colors live in `libs/mobile-ui` (`global.css` and `src/tokens/colors.ts`, kept equal by hand)
 - MMKV (default directory persistence)
 - React Hook Form + Zod (sign-in, review)
 - `expo-document-scanner` + `expo-ocr-kit` (scan → OCR → review form sheet)

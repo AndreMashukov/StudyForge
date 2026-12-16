@@ -4,27 +4,28 @@
 
 @layer base {
   :root {
-    /* Monochrome chat-app look — white canvas, near-black ink, soft gray fills. */
-    --background: 255 255 255;
-    --foreground: 13 13 13;
-    --card: 244 244 244;
-    --primary: 13 13 13;
-    --primary-foreground: 255 255 255;
-    --accent: 16 163 127;
-    --muted: 244 244 244;
-    --muted-foreground: 93 93 93;
-    --destructive: 220 38 38;
-    --error-container: 254 226 226;
-    --on-error-container: 185 28 28;
-    --border: 236 236 236;
-    --input: 244 244 244;
-    --ring: 13 13 13;
+    /* Dark carbon chat-app look, the only theme. Keep in step with src/tokens/colors.ts. */
+    --background: 33 33 33;
+    --foreground: 236 236 236;
+    --card: 47 47 47;
+    --primary: 255 255 255;
+    --primary-foreground: 13 13 13;
+    --accent: 25 195 125;
+    --muted: 47 47 47;
+    --muted-foreground: 180 180 180;
+    --destructive: 248 113 113;
+    --error-container: 74 29 29;
+    --on-error-container: 252 165 165;
+    --border: 61 61 61;
+    --input: 47 47 47;
+    --ring: 255 255 255;
     --radius: 1rem;
-    --surface-container-high: 255 255 255;
-    --surface-container-lowest: 255 255 255;
-    --outline: 143 143 143;
-    --outline-variant: 229 229 229;
-    --switch-off: 215 215 215;
-    --tab-bar: 244 244 244;
+    --surface-container-high: 48 48 48;
+    --surface-container-lowest: 23 23 23;
+    --outline: 155 155 155;
+    --outline-variant: 77 77 77;
+    --switch-off: 77 77 77;
+    --tab-bar: 47 47 47;
+    --sidebar: 23 23 23;
   }
 }

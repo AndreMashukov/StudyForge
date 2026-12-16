@@ -268,7 +268,7 @@ export function Sheet({ visible, title, onClose, children }: ISheet) {
     >
       <Pressable
         accessibilityLabel="Close"
-        className="flex-1 bg-black/30"
+        className="flex-1 bg-black/60"
         onPress={onClose}
       />
       <KeyboardAvoidingView
@@ -440,7 +440,7 @@ export function Composer({
           onRemove={disabled ? undefined : () => setPicked(null)}
         />
       ) : null}
-      <View className="min-h-[52px] flex-row items-center gap-1 rounded-[28px] border border-border bg-background px-1.5">
+      <View className="min-h-[52px] flex-row items-center gap-1 rounded-[28px] border border-border bg-surface-high px-1.5">
         {onCapture ? (
           <Pressable
             accessibilityRole="button"
@@ -482,7 +482,7 @@ export function Composer({
             accessibilityState={{ disabled: stopDisabled }}
             disabled={stopDisabled}
             onPress={onStop}
-            className="h-10 w-10 items-center justify-center rounded-full bg-card"
+            className="h-10 w-10 items-center justify-center rounded-full bg-border"
           >
             <MaterialIcons
               name="stop"
@@ -503,7 +503,7 @@ export function Composer({
             onPress={submit}
             className={cn(
               'h-10 w-10 items-center justify-center rounded-full',
-              canSend ? 'bg-primary' : 'bg-card',
+              canSend ? 'bg-primary' : 'bg-border',
             )}
           >
             <MaterialIcons

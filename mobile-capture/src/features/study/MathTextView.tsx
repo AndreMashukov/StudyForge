@@ -22,7 +22,7 @@ export function MathTextView({ text, size = 'body', ...textProps }: IMathTextVie
   }
   return (
     <EmbedWebView
-      payload={{ markdown: text, theme: 'light', format: 'mathText', size }}
+      payload={{ markdown: text, theme: 'dark', format: 'mathText', size }}
       fallback={native}
       interactive={false}
     />

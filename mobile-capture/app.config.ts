@@ -47,7 +47,8 @@ const firebasePublicEnv = readFirebasePublicEnv();
 const projectId =
   firebasePublicEnv.NX_PUBLIC_FIREBASE_PROJECT_ID ?? 'study-forge-202604';
 
-const APP_BACKGROUND = '#FFFFFF';
+/** `mobileUiColors.background`; native config needs it as hex. */
+const APP_BACKGROUND = '#212121';
 
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
@@ -57,10 +58,11 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   version: '1.0.0',
   orientation: 'portrait',
   scheme: 'studyforge',
-  userInterfaceStyle: 'light',
+  userInterfaceStyle: 'dark',
   backgroundColor: APP_BACKGROUND,
+  splash: { backgroundColor: APP_BACKGROUND },
   androidStatusBar: {
-    barStyle: 'dark-content',
+    barStyle: 'light-content',
     backgroundColor: APP_BACKGROUND,
   },
   ios: {

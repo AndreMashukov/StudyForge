@@ -20,7 +20,7 @@ const crowdsNowTheme = {
   },
   boxShadow: {
     raised: '0 1px 3px rgba(0, 0, 0, 0.12)',
-    field: '0 6px 24px rgba(32, 34, 44, 0.1)',
+    field: '0 6px 24px rgba(0, 0, 0, 0.4)',
   },
   colors: {
     background: 'rgb(var(--background) / <alpha-value>)',
@@ -49,6 +49,7 @@ const crowdsNowTheme = {
     'outline-variant': 'rgb(var(--outline-variant) / <alpha-value>)',
     'switch-off': 'rgb(var(--switch-off) / <alpha-value>)',
     'tab-bar': 'rgb(var(--tab-bar) / <alpha-value>)',
+    sidebar: 'rgb(var(--sidebar) / <alpha-value>)',
   },
 };
 

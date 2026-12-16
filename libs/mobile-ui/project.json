@@ -12,6 +12,13 @@
         "command": "tsc -p libs/mobile-ui/tsconfig.lib.json --noEmit"
       }
     },
+    "test": {
+      "executor": "nx:run-commands",
+      "options": {
+        "cwd": "{workspaceRoot}",
+        "command": "vitest run --config vitest.mobile-ui.config.ts"
+      }
+    },
     "lint": {
       "executor": "nx:run-commands",
       "options": {

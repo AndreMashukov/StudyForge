@@ -253,7 +253,7 @@ export function DirectoryScreen() {
                 accessibilityRole="tab"
                 accessibilityState={{ selected: active === key }}
                 onPress={() => setSegment(key)}
-                className={`h-8 flex-1 items-center justify-center rounded-lg ${active === key ? 'bg-background' : ''}`}
+                className={`h-8 flex-1 items-center justify-center rounded-lg ${active === key ? 'bg-outline-variant' : ''}`}
               >
                 <Text
                   variant="caption"

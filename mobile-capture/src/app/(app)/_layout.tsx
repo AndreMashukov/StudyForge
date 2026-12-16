@@ -22,8 +22,8 @@ export default function AppLayout() {
         screenOptions={{
           headerShown: false,
           drawerType: 'front',
-          drawerStyle: { width: '86%', backgroundColor: mobileUiColors.card },
-          overlayColor: 'rgba(0,0,0,0.28)',
+          drawerStyle: { width: '86%', backgroundColor: mobileUiColors.sidebar },
+          overlayColor: mobileUiColors.scrim,
           swipeEdgeWidth: 32,
         }}
       >

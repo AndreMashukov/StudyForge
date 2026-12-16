@@ -214,7 +214,13 @@ function SearchResults({ userId, directoryId }: ISearchScreen & { userId: string
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24 }}
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            tintColor={mobileUiColors.mutedForeground}
+            colors={[mobileUiColors.foreground]}
+            progressBackgroundColor={mobileUiColors.card}
+          />
         }
       >
         {results.directories.length ? (

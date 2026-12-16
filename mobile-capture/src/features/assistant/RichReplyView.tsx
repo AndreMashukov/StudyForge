@@ -15,7 +15,7 @@ export function RichReplyView({
 }) {
   return (
     <EmbedWebView
-      payload={{ markdown, theme: 'light', format: 'markdown' }}
+      payload={{ markdown, theme: 'dark', format: 'markdown' }}
       fallback={fallback}
     />
   );

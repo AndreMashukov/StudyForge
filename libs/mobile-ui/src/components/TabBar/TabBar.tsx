@@ -68,7 +68,7 @@ export function TabBar<TValue extends string>({
 // added to a Pressable after its first render.
 const styles = StyleSheet.create({
   selectedTab: {
-    backgroundColor: mobileUiColors.background,
+    backgroundColor: mobileUiColors.outlineVariant,
     shadowColor: '#000000',
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.12,
