@@ -36,7 +36,9 @@ export async function commandSubmittedPayload(
     user_email: String(data.userEmail ?? ''),
     payload,
   };
-  if (event.type === 'CreateTicket' && payload.category === 'billing' && userId) {
+  // Every ticket carries evidence, whatever category the user picked: sf-support
+  // triages the text and may draft a billing reply for a ticket filed as a bug.
+  if (event.type === 'CreateTicket' && userId) {
     try {
       event.billing_evidence = await readBillingEvidence(db ?? getFirestore(), userId, now);
     } catch {

@@ -186,27 +186,42 @@ describe('commandSubmittedPayload billing evidence', () => {
     expectContract(after);
   });
 
-  it('publishes the ticket when a billing read fails and skips the read for bug tickets', async () => {
+  it('publishes the ticket when a billing read fails, for every ticket category', async () => {
     failEvidenceRead = true;
     const command = { type: 'CreateTicket', userId: 'u1' };
     const now = new Date('2026-12-13T04:40:00.000Z');
-    const billing = await commandSubmittedPayload(
-      'ticket',
-      { ...command, payload: { category: 'billing' } },
-      now,
-    );
-    expect(billing).toMatchObject({
-      event_type: 'command.submitted',
-      billing_evidence: { status: 'unavailable', periods: [] },
-    });
-    expectContract(billing);
+    for (const category of ['billing', 'bug']) {
+      const ticket = await commandSubmittedPayload(
+        'ticket',
+        { ...command, payload: { category } },
+        now,
+      );
+      expect(ticket).toMatchObject({
+        event_type: 'command.submitted',
+        billing_evidence: { status: 'unavailable', periods: [] },
+      });
+      expectContract(ticket);
+    }
+  });
+
+  it('attaches evidence to a bug ticket and never to an Ask', async () => {
+    const now = new Date('2026-12-13T04:40:00.000Z');
     const bug = await commandSubmittedPayload(
       'ticket',
-      { ...command, payload: { category: 'bug' } },
+      { type: 'CreateTicket', userId: 'u1', payload: { category: 'bug' } },
       now,
     );
-    expect(bug).not.toHaveProperty('billing_evidence');
+    expect(bug).toMatchObject({
+      billing_evidence: { v: 1, current_period_key: '2026-12' },
+    });
     expectContract(bug);
+    const ask = await commandSubmittedPayload(
+      'ask',
+      { type: 'AskHowItWorks', userId: 'u1', payload: { query: 'How?' } },
+      now,
+    );
+    expect(ask).not.toHaveProperty('billing_evidence');
+    expectContract(ask);
   });
 });
 
