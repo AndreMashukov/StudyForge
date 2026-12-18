@@ -48,6 +48,7 @@ export const EMPTY_SUPPORT_UNREAD: SupportUnreadSnapshot = {
 type MessageListener = (
   id: string,
   onNext: (messages: SupportMessage[]) => void,
+  onError: () => void,
 ) => Unsubscribe;
 
 /**
@@ -119,11 +120,16 @@ export class SupportUnreadStore {
         }
         this.recompute();
       }),
-      listenMyTickets(this.userId, (tickets) => {
+      listenMyTickets(this.userId, (tickets, savedIds) => {
         this.tickets = tickets;
+        // A ticket the server has not stored yet has no readable messages.
+        const saved = new Set(savedIds);
         this.syncWatchers(
           'tickets',
-          tickets.slice(0, SUPPORT_UNREAD_TICKET_LIMIT).map((item) => item.id),
+          tickets
+            .slice(0, SUPPORT_UNREAD_TICKET_LIMIT)
+            .map((item) => item.id)
+            .filter((id) => saved.has(id)),
           listenTicketMessages,
         );
         this.recompute();
@@ -177,13 +183,20 @@ export class SupportUnreadStore {
       if (active.has(id)) {
         continue;
       }
-      active.set(
+      const unsubscribe = listen(
         id,
-        listen(id, (messages) => {
+        (messages) => {
           this.messages[kind][id] = messages;
           this.recompute();
-        }),
+        },
+        () => {
+          // A failed listener is dropped, so the next sync can start it again.
+          if (active.get(id) === unsubscribe) {
+            active.delete(id);
+          }
+        },
       );
+      active.set(id, unsubscribe);
     }
   }
 

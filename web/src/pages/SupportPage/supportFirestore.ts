@@ -279,48 +279,63 @@ export function listenMyAskHistory(
   );
 }
 
+/**
+ * The user's tickets. `savedIds` lists the tickets the server has stored: a
+ * ticket just created on this device appears from the local cache first, and
+ * its messages cannot be read until the server has it (firestore.rules checks
+ * the parent ticket). Metadata changes are included so the ticket moves into
+ * `savedIds` as soon as the server confirms the write.
+ */
 export function listenMyTickets(
   userId: string,
-  onNext: (tickets: SupportTicket[]) => void,
+  onNext: (tickets: SupportTicket[], savedIds: string[]) => void,
 ): Unsubscribe {
   const ticketsQuery = query(
     collection(db, 'supportTickets'),
     where('userId', '==', userId),
     limit(50),
   );
-  return onSnapshot(ticketsQuery, (snap) => {
-    const tickets = snap.docs.map((item) =>
-      mapSupportTicketDoc(item.id, item.data() as Record<string, unknown>),
-    );
-    onNext(sortTicketsByActivity(tickets));
-  });
+  return onSnapshot(
+    ticketsQuery,
+    { includeMetadataChanges: true },
+    (snap) => {
+      const tickets = snap.docs.map((item) =>
+        mapSupportTicketDoc(item.id, item.data() as Record<string, unknown>),
+      );
+      const savedIds = snap.docs
+        .filter((item) => !item.metadata.hasPendingWrites)
+        .map((item) => item.id);
+      onNext(sortTicketsByActivity(tickets), savedIds);
+    },
+    (err) => {
+      console.error('supportTickets listener failed', err);
+    },
+  );
 }
 
 export function listenSupportTicket(
   ticketId: string,
   onNext: (ticket: SupportTicket | null) => void,
 ): Unsubscribe {
-  return onSnapshot(doc(db, 'supportTickets', ticketId), (snap) => {
-    if (!snap.exists()) {
-      onNext(null);
-      return;
-    }
-    const data = snap.data();
-    onNext({
-      id: snap.id,
-      title: String(data.title ?? 'Ticket'),
-      category: String(data.category ?? ''),
-      status: String(data.status ?? 'open'),
-      createdAt: (data.createdAt as string | null) ?? null,
-      updatedAt: (data.updatedAt as string | null) ?? null,
-      lastMessagePreview: (data.lastMessagePreview as string | null) ?? null,
-    });
-  });
+  return onSnapshot(
+    doc(db, 'supportTickets', ticketId),
+    (snap) => {
+      if (!snap.exists()) {
+        onNext(null);
+        return;
+      }
+      onNext(mapSupportTicketDoc(snap.id, snap.data()));
+    },
+    (err) => {
+      console.error('supportTickets ticket listener failed', err);
+    },
+  );
 }
 
 export function listenAskMessages(
   commandId: string,
   onNext: (messages: SupportMessage[]) => void,
+  onError?: () => void,
 ): Unsubscribe {
   const messagesQuery = query(
     collection(db, 'supportAskResults', commandId, 'messages'),
@@ -341,6 +356,7 @@ export function listenAskMessages(
     },
     (err) => {
       console.error('supportAskResults messages listener failed', err);
+      onError?.();
     },
   );
 }
@@ -348,22 +364,30 @@ export function listenAskMessages(
 export function listenTicketMessages(
   ticketId: string,
   onNext: (messages: SupportMessage[]) => void,
+  onError?: () => void,
 ): Unsubscribe {
   const messagesQuery = query(
     collection(db, 'supportTickets', ticketId, 'messages'),
     orderBy('createdAt', 'asc'),
     limit(100),
   );
-  return onSnapshot(messagesQuery, (snap) => {
-    onNext(
-      snap.docs.map((item) => ({
-        id: item.id,
-        authorType: String(item.data().authorType ?? 'user'),
-        body: String(item.data().body ?? ''),
-        createdAt: (item.data().createdAt as string | null) ?? null,
-      })),
-    );
-  });
+  return onSnapshot(
+    messagesQuery,
+    (snap) => {
+      onNext(
+        snap.docs.map((item) => ({
+          id: item.id,
+          authorType: String(item.data().authorType ?? 'user'),
+          body: String(item.data().body ?? ''),
+          createdAt: (item.data().createdAt as string | null) ?? null,
+        })),
+      );
+    },
+    (err) => {
+      console.error('supportTickets messages listener failed', err);
+      onError?.();
+    },
+  );
 }
 
 function stringMap(value: unknown): Record<string, string> {
