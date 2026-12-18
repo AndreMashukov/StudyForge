@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildUsagePeriodKey } from '@shared-types';
 import {
@@ -5,6 +7,24 @@ import {
   commandSubmittedPayload,
   projectTicketUpdated,
 } from './support-cdc';
+import { supportEventContractErrors } from './support-event-contract';
+
+function expectContract(event: unknown): void {
+  expect(supportEventContractErrors(event, { strict: true })).toEqual([]);
+}
+
+function contractFixture(name: string): Record<string, unknown> {
+  const parsed: unknown = JSON.parse(
+    readFileSync(
+      resolve(__dirname, '../contracts/fixtures/valid', name),
+      'utf8',
+    ),
+  );
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error(`${name} is not an event`);
+  }
+  return { ...parsed };
+}
 
 const readPaths: string[] = [];
 let usageReadTime: Date | undefined;
@@ -162,29 +182,31 @@ describe('commandSubmittedPayload billing evidence', () => {
       },
     });
     expect(JSON.stringify(after)).not.toContain('private-invoice');
+    expectContract(before);
+    expectContract(after);
   });
 
   it('publishes the ticket when a billing read fails and skips the read for bug tickets', async () => {
     failEvidenceRead = true;
     const command = { type: 'CreateTicket', userId: 'u1' };
     const now = new Date('2026-12-13T04:40:00.000Z');
-    await expect(
-      commandSubmittedPayload(
-        'ticket',
-        { ...command, payload: { category: 'billing' } },
-        now,
-      ),
-    ).resolves.toMatchObject({
+    const billing = await commandSubmittedPayload(
+      'ticket',
+      { ...command, payload: { category: 'billing' } },
+      now,
+    );
+    expect(billing).toMatchObject({
       event_type: 'command.submitted',
       billing_evidence: { status: 'unavailable', periods: [] },
     });
-    await expect(
-      commandSubmittedPayload(
-        'ticket',
-        { ...command, payload: { category: 'bug' } },
-        now,
-      ),
-    ).resolves.not.toHaveProperty('billing_evidence');
+    expectContract(billing);
+    const bug = await commandSubmittedPayload(
+      'ticket',
+      { ...command, payload: { category: 'bug' } },
+      now,
+    );
+    expect(bug).not.toHaveProperty('billing_evidence');
+    expectContract(bug);
   });
 });
 
@@ -208,6 +230,7 @@ describe('accountSnapshotPayload', () => {
       spent_credits: 12,
     });
     expect(readPaths).toContain(`users/u1/usagePeriods/${periodKey}`);
+    expectContract(payload);
   });
 
   it('keeps the period and timestamp consistent when the usage read crosses rollover', async () => {
@@ -228,6 +251,23 @@ describe('accountSnapshotPayload', () => {
 
 describe('projectTicketUpdated', () => {
   afterEach(() => ticketDocs.clear());
+
+  it('projects the contract ticket.updated fixture', async () => {
+    const event = contractFixture('ticket-updated.json');
+    await projectTicketUpdated(event);
+
+    expect(ticketDocs.get(`supportTickets/${event.ticket_id}`)).toMatchObject({
+      userId: event.user_id,
+      category: event.category,
+      status: 'closed',
+      closedBy: event.closed_by,
+      write_id: event.write_id,
+      lastMessagePreview: 'The overage was from usage before your upgrade.',
+    });
+    expect(
+      [...ticketDocs.keys()].filter((key) => key.includes('/messages/')),
+    ).toHaveLength(2);
+  });
 
   it('preserves closure and the final reply when an older open snapshot arrives', async () => {
     const ticket = {

@@ -6,6 +6,7 @@ import { onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { onMessagePublished } from 'firebase-functions/v2/pubsub';
 import { readAccountSnapshot, stringField } from './account-snapshot';
 import { readBillingEvidence, unavailableBillingEvidence } from './billing-evidence';
+import { supportEventContractErrors } from './support-event-contract';
 
 const SUPPORT_EVENTS_TOPIC = 'support-events';
 
@@ -47,6 +48,15 @@ export async function commandSubmittedPayload(
 }
 
 async function publishSupportEvent(payload: JsonMap): Promise<void> {
+  const violations = supportEventContractErrors(payload);
+  if (violations.length > 0) {
+    // Publish anyway: sf-support rejects the event on receipt, so it is kept
+    // in the dead-letter topic and alerts, instead of being lost here.
+    logger.error('support-cdc event violates the support event contract', {
+      event_type: payload.event_type,
+      violations,
+    });
+  }
   if (process.env.FUNCTIONS_EMULATOR === 'true') {
     logger.info('support-cdc skip Pub/Sub in emulator', payload.event_type);
     return;
@@ -407,7 +417,7 @@ export const supportTicketLeanProject = onMessagePublished(
   async (event) => {
     const payload = (event.data.message.json ?? {}) as JsonMap;
     const eventType = String(payload.event_type ?? '');
-    if (eventType === 'ticket.created' || eventType === 'ticket.updated') {
+    if (eventType === 'ticket.updated') {
       await projectTicketUpdated(payload);
     }
   },
