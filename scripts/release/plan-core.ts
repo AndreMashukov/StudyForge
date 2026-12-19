@@ -35,6 +35,7 @@ const RETRY_ENABLED_WORKERS = new Set([
   'retryAgentLibraryChanges',
   'deleteNotesForRemovedDocument',
   'deleteNotesForRemovedDirectory',
+  'moveNotesWithDocument',
 ]);
 
 export function newRetryWorkers(functions: IReleasePlan['functions']): IReleasePlan['functions'] {

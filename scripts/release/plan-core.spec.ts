@@ -335,6 +335,7 @@ describe('newRetryWorkers', () => {
       planned('retryAgentLibraryChanges', 'new'),
       planned('deleteNotesForRemovedDocument', 'new'),
       planned('deleteNotesForRemovedDirectory', 'new'),
+      planned('moveNotesWithDocument', 'new'),
       planned('documentVoiceReport', 'new'),
       planned('prepareAgentDelete', 'new'),
     ]);
@@ -342,6 +343,7 @@ describe('newRetryWorkers', () => {
       'retryAgentLibraryChanges',
       'deleteNotesForRemovedDocument',
       'deleteNotesForRemovedDirectory',
+      'moveNotesWithDocument',
     ]);
   });
 });
