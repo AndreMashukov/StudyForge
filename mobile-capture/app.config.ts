@@ -6,7 +6,8 @@ const workspaceRoot = path.resolve(__dirname, '..');
 // USB launches can override the emulator connection while build settings follow the file order below.
 const emulatorOverrides: Readonly<Record<string, string | undefined>> = {
   NX_PUBLIC_USE_FIREBASE_EMULATOR: process.env.NX_PUBLIC_USE_FIREBASE_EMULATOR,
-  NX_PUBLIC_FIREBASE_EMULATOR_HOST: process.env.NX_PUBLIC_FIREBASE_EMULATOR_HOST,
+  NX_PUBLIC_FIREBASE_EMULATOR_HOST:
+    process.env.NX_PUBLIC_FIREBASE_EMULATOR_HOST,
 };
 
 // One file for local settings: copy `.env.example` to `.env.local`.
@@ -105,7 +106,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       {
         enableBackgroundPlayback: true,
         microphonePermission:
-          'Allow StudyForge to use your microphone during Voice Study.',
+          'Allow StudyForge to use your microphone for Voice Study and to speak your scratch pad answers.',
       },
     ],
     [
@@ -113,7 +114,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       {
         enableCamera: false,
         microphonePermission:
-          'Allow StudyForge to use your microphone during Voice Study.',
+          'Allow StudyForge to use your microphone for Voice Study and to speak your scratch pad answers.',
       },
     ],
     [

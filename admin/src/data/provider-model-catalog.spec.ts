@@ -98,3 +98,33 @@ describe('carryOverDecisionModels', () => {
     expect(carryOverDecisionModels(next, previous)).toEqual(next);
   });
 });
+
+describe('Gemini models for spoken answers', () => {
+  it('offers only models that can write down a recording', () => {
+    const models = normalizeProviderModels('gemini', {
+      models: [
+        'gemini-3.5-flash-lite',
+        'gemini-flash-latest',
+        'gemini-4-carbon',
+        'gemma-3-27b-it',
+        'gemma-4-31b-it',
+        'gemini-omni-1.2-flash',
+        'gemini-2.5-computer-use-preview-10-2025',
+        'gemini-3.5-transcribe',
+        'gemini-3.1-flash-image',
+        'gemini-3.8-flash-tts',
+      ].map((id) => ({
+        name: `models/${id}`,
+        supportedGenerationMethods: ['generateContent'],
+      })),
+    });
+    expect(
+      filterModelsForModality(models, 'transcription')
+        .map(({ id }) => id)
+        .sort(),
+    ).toEqual(['gemini-3.5-flash-lite', 'gemini-4-carbon', 'gemini-flash-latest']);
+    expect(filterModelsForModality(models, 'text').map(({ id }) => id)).toContain(
+      'gemma-4-31b-it',
+    );
+  });
+});

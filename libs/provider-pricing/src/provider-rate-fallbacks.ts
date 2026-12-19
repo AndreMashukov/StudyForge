@@ -137,6 +137,15 @@ export const FALLBACK_PROVIDER_RATE_CATALOG: IProviderRateCatalogEntry[] = [
     source: 'fallback_catalog',
   },
   {
+    id: 'gemini-3.5-flash-lite',
+    providerKind: 'gemini',
+    model: 'gemini-3.5-flash-lite',
+    meter: 'token',
+    inputUsdPer1M: 0.3,
+    outputUsdPer1M: 2.5,
+    source: 'fallback_catalog',
+  },
+  {
     id: 'gemini-pro-latest',
     providerKind: 'gemini',
     model: 'gemini-pro-latest',

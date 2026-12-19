@@ -1901,7 +1901,7 @@ export {
 
 /**
  * Generation modalities every provider kind can serve.
- * `decision` is OpenRouter-only and `speech` is Gemini-only — see
+ * `decision` is OpenRouter-only, `speech` and `transcription` are Gemini-only — see
  * `getProviderSupportedModalities`.
  */
 export const ALL_LLM_MODALITIES = [
@@ -1911,33 +1911,33 @@ export const ALL_LLM_MODALITIES = [
   'embedding',
 ] as const;
 
-/** Modality only one provider kind serves, keyed by that provider kind. */
+/** Modalities only one provider kind serves, keyed by that provider kind. */
 const PROVIDER_EXCLUSIVE_MODALITIES: Partial<
-  Record<LlmProviderKind, LlmModality>
+  Record<LlmProviderKind, readonly LlmModality[]>
 > = {
-  openrouter: 'decision',
-  gemini: 'speech',
+  openrouter: ['decision'],
+  gemini: ['speech', 'transcription'],
 };
 
 /**
  * Modalities a provider kind can serve. Only OpenRouter exposes decision
- * models, and only Gemini exposes speech models.
+ * models, and only Gemini serves speech and transcription.
  */
 export function getProviderSupportedModalities(
   providerKind: LlmProviderKind,
 ): LlmModality[] {
-  const exclusive = PROVIDER_EXCLUSIVE_MODALITIES[providerKind];
-  return exclusive
-    ? [...ALL_LLM_MODALITIES, exclusive]
-    : [...ALL_LLM_MODALITIES];
+  return [
+    ...ALL_LLM_MODALITIES,
+    ...(PROVIDER_EXCLUSIVE_MODALITIES[providerKind] ?? []),
+  ];
 }
 
 /**
  * Normalizes a stored `supportedModalities` array for a provider connection.
  * Unknown or unsupported entries are dropped, an empty result falls back to the
- * provider defaults, and a provider's exclusive modality (`decision` on
- * OpenRouter, `speech` on Gemini) is always included, so connections saved
- * before that modality existed keep resolving its routes.
+ * provider defaults, and a provider's exclusive modalities (`decision` on
+ * OpenRouter, `speech` and `transcription` on Gemini) are always included, so
+ * connections saved before a modality existed keep resolving its routes.
  */
 export function normalizeSupportedModalities(
   value: unknown,
@@ -1951,11 +1951,10 @@ export function normalizeSupportedModalities(
   if (stored.length === 0) {
     return allowed;
   }
-  const exclusive = PROVIDER_EXCLUSIVE_MODALITIES[providerKind];
-  if (exclusive && !stored.includes(exclusive)) {
-    return [...stored, exclusive];
-  }
-  return stored;
+  const missing = (PROVIDER_EXCLUSIVE_MODALITIES[providerKind] ?? []).filter(
+    (modality) => !stored.includes(modality),
+  );
+  return [...stored, ...missing];
 }
 
 export type LlmCredentialMode = 'encrypted-firestore';
@@ -2187,6 +2186,7 @@ export {
   DEFAULT_DOCUMENT_NARRATION_MODEL,
   DEFAULT_DOCUMENT_NARRATION_VOICE,
   DEFAULT_PROMPT_DIAGRAM_DECISION_MODEL,
+  DEFAULT_SCRATCH_PAD_TRANSCRIPTION_MODEL,
   GENERATION_KIND_ALIASES,
   GENERATION_KIND_METADATA,
   getGenerationKindLabel,
@@ -2201,6 +2201,7 @@ export {
   DEFAULT_DOCUMENT_NARRATABLE_DECISION_ROUTE,
   DEFAULT_DOCUMENT_NARRATION_ROUTE,
   DEFAULT_PROMPT_DIAGRAM_DECISION_ROUTE,
+  DEFAULT_SCRATCH_PAD_TRANSCRIPTION_ROUTE,
   type IGenerationRouteBackfill,
 } from './generation-routes-backfill';
 export {
@@ -2372,6 +2373,7 @@ export {
   calculateAgentLoopCredits,
   createDefaultFeaturePolicies,
   DEFAULT_USAGE_CREDIT_COSTS,
+  resolveMissingFeaturePolicy,
   AGENT_LOOP_CREDIT_CAP,
   AGENT_LOOP_USD_MARKUP,
   AGENT_LOOP_UNKNOWN_CALL_CREDITS,

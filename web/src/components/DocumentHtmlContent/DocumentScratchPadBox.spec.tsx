@@ -44,7 +44,7 @@ function click(container: HTMLElement, label: string) {
 }
 
 async function submit(container: HTMLElement, answer: string) {
-  act(() => click(container, 'Type'));
+  act(() => click(container, 'Answer'));
   act(() => typeAnswer(container, answer));
   await act(async () => {
     click(container, 'Check');
@@ -87,7 +87,7 @@ describe('DocumentScratchPadBox grading feedback', () => {
 
     act(() => {
       const typeButton = [...view.container.querySelectorAll('button')].find(
-        (button) => button.textContent === 'Type',
+        (button) => button.textContent === 'Answer',
       );
       typeButton?.click();
     });
@@ -121,7 +121,7 @@ describe('DocumentScratchPadBox grading feedback', () => {
 
     act(() => {
       const typeButton = [...view.container.querySelectorAll('button')].find(
-        (button) => button.textContent === 'Type',
+        (button) => button.textContent === 'Answer',
       );
       typeButton?.click();
     });

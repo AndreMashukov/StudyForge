@@ -14,6 +14,7 @@ import {
   createDefaultFeaturePolicies,
   DEFAULT_USAGE_CREDIT_COSTS,
   resolveLegacySetupQuotaDefaults,
+  resolveMissingFeaturePolicy,
   USAGE_LIMITS_PROFILE_PRESETS,
 } from '@shared-types';
 import * as admin from 'firebase-admin';
@@ -42,10 +43,7 @@ function parseFeaturePolicies(value: unknown): IUsageFeaturePolicies | null {
   for (const kind of ALL_GENERATION_KINDS) {
     const policyValue = value[kind];
     if (!isRecord(policyValue)) {
-      policies[kind] = {
-        enabled: true,
-        creditCost: DEFAULT_USAGE_CREDIT_COSTS[kind],
-      };
+      policies[kind] = resolveMissingFeaturePolicy(kind);
       continue;
     }
 

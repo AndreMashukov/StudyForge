@@ -36,7 +36,7 @@ facts.ts  ── deterministic ──►  facts.json  ──►  plan.ts ──�
 | Functions affected through stored data or messages | LLM, limited to existing exports |
 | Public `run.invoker` for new callable/HTTPS functions (not for HTTPS functions whose `invoker` option is non-public) | Code |
 | Other IAM | LLM, limited to `run.invoker`→function, `cloudtasks.enqueuer`→task queue, `pubsub.publisher`→topic, granted to this project's SAs or its Google service agents. Never `allUsers`. |
-| Which migrations run | LLM, only from pending scripts that carry a `@release-phase` tag |
+| Which migrations run | LLM, only from pending scripts that carry a `@release-phase` tag. A pending script also tagged `@release-required` always runs. |
 | Migration phase | The script's own tag |
 | Deleting functions or indexes, project-level IAM | Nobody. Listed as **manual action needed**. |
 

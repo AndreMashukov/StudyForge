@@ -3,12 +3,18 @@ import { useDispatch, useSelector } from 'react-redux';
 import { TocItem, exportToPDF } from '../../../../components/MarkdownRenderer';
 import { downloadMarkdownFile } from '../../../../utils/downloadUtils';
 import { DocumentEnhanced, type IScratchPadAttempt } from '@shared-types';
+import type { ISpokenAnswerClip } from '@studyforge/client-data/scratch-pad/spokenAnswerController';
 import {
   useClearScratchPadAvoidedQuestionsMutation,
   useEvaluateScratchPadAnswerMutation,
   useRegenerateScratchPadQuestionMutation,
   useSaveScratchPadAnswerMutation,
+  useTranscribeScratchPadAnswerMutation,
 } from '../../../../store/api/ScratchPad/scratchPadApi';
+import {
+  dropSpokenAnswerClip,
+  holdSpokenAnswerClip,
+} from '../../../../store/api/ScratchPad/spokenAnswerClips';
 import {
   setTocItems,
   toggleToc,
@@ -34,6 +40,7 @@ export const useDocumentViewerPageHandlers = ({
     useClearScratchPadAvoidedQuestionsMutation();
   const [evaluateScratchPadAnswer] = useEvaluateScratchPadAnswerMutation();
   const [saveScratchPadAnswer] = useSaveScratchPadAnswerMutation();
+  const [transcribeScratchPadAnswer] = useTranscribeScratchPadAnswerMutation();
 
   const handleTocGenerated = useCallback(
     (toc: TocItem[]) => {
@@ -160,6 +167,33 @@ export const useDocumentViewerPageHandlers = ({
     [document, saveScratchPadAnswer],
   );
 
+  const handleTranscribeScratchPad = useCallback(
+    async (sectionIndex: number, question: string, clip: ISpokenAnswerClip) => {
+      if (!document?.id) {
+        throw new Error('Document not loaded');
+      }
+      const clipId = holdSpokenAnswerClip(clip);
+      const request = transcribeScratchPadAnswer({
+        documentId: document.id,
+        sectionIndex,
+        question,
+        clipId,
+      });
+      try {
+        const response = await request.unwrap();
+        if (!response.success || !response.data) {
+          throw new Error('Transcription failed');
+        }
+        return response.data.text;
+      } finally {
+        dropSpokenAnswerClip(clipId);
+        // The words now belong to the answer box; do not keep them in the store.
+        request.reset();
+      }
+    },
+    [document, transcribeScratchPadAnswer],
+  );
+
   return {
     handleTocGenerated,
     handleExportPDF,
@@ -170,6 +204,7 @@ export const useDocumentViewerPageHandlers = ({
     handleClearScratchPadMemory,
     handleEvaluateScratchPad,
     handleSaveScratchPadAnswer,
+    handleTranscribeScratchPad,
     isExporting,
   };
 };

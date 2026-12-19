@@ -29,10 +29,12 @@ import {
   ALL_GENERATION_KINDS,
   DEFAULT_DOCUMENT_NARRATION_MODEL,
   DEFAULT_PROMPT_DIAGRAM_DECISION_MODEL,
+  DEFAULT_SCRATCH_PAD_TRANSCRIPTION_MODEL,
   GENERATION_KIND_METADATA,
 } from '../../libs/shared-types/src/generation-kind-metadata';
 import {
   DEFAULT_DOCUMENT_NARRATION_ROUTE,
+  DEFAULT_SCRATCH_PAD_TRANSCRIPTION_ROUTE,
   PRIMARY_GEMINI_CONNECTION_ID,
   PRIMARY_MINIMAX_CONNECTION_ID,
   PRIMARY_OPENROUTER_CONNECTION_ID,
@@ -156,6 +158,12 @@ function buildGenerationRoutes(): IGenerationRoutes {
     // Speech models are only served by Gemini (document narration, ADR 013).
     if (metadata.requiredModality === 'speech') {
       routes[kind] = { ...DEFAULT_DOCUMENT_NARRATION_ROUTE };
+      continue;
+    }
+
+    // Only Gemini accepts recordings (spoken scratch pad answers, ADR 026).
+    if (metadata.requiredModality === 'transcription') {
+      routes[kind] = { ...DEFAULT_SCRATCH_PAD_TRANSCRIPTION_ROUTE };
       continue;
     }
 
@@ -343,6 +351,11 @@ async function seedGeminiSpeechConnection(
             id: DEFAULT_DOCUMENT_NARRATION_MODEL,
             label: 'Gemini 3.8 Flash-Lite TTS',
             supportedModalities: ['speech'],
+          },
+          {
+            id: DEFAULT_SCRATCH_PAD_TRANSCRIPTION_MODEL,
+            label: 'Gemini 3.5 Flash-Lite',
+            supportedModalities: ['text', 'vision', 'transcription'],
           },
         ],
         modelsSyncedAt: now,

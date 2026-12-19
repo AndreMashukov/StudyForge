@@ -6,7 +6,7 @@ import {
 } from './index';
 
 describe('isLlmModality', () => {
-  it('accepts every modality including decision and speech', () => {
+  it('accepts every modality including the provider-exclusive ones', () => {
     for (const modality of [
       'text',
       'vision',
@@ -14,6 +14,7 @@ describe('isLlmModality', () => {
       'embedding',
       'decision',
       'speech',
+      'transcription',
     ]) {
       expect(isLlmModality(modality)).toBe(true);
     }
@@ -27,7 +28,7 @@ describe('isLlmModality', () => {
 });
 
 describe('getProviderSupportedModalities', () => {
-  it('gives decision to OpenRouter only and speech to Gemini only', () => {
+  it('gives decision to OpenRouter only, speech and transcription to Gemini only', () => {
     expect(getProviderSupportedModalities('openrouter')).toContain('decision');
     expect(getProviderSupportedModalities('openrouter')).not.toContain(
       'speech',
@@ -38,6 +39,7 @@ describe('getProviderSupportedModalities', () => {
       'image',
       'embedding',
       'speech',
+      'transcription',
     ]);
     for (const kind of ['minimax', 'together'] as const) {
       expect(getProviderSupportedModalities(kind)).toEqual([
@@ -79,17 +81,24 @@ describe('normalizeSupportedModalities', () => {
       'image',
       'embedding',
       'speech',
+      'transcription',
     ]);
     expect(normalizeSupportedModalities([], 'openrouter')).toContain(
       'decision',
     );
   });
 
-  it('adds speech to a Gemini connection saved before it existed', () => {
+  it('adds speech and transcription to a Gemini connection saved before they existed', () => {
     expect(normalizeSupportedModalities(['text', 'image'], 'gemini')).toEqual([
       'text',
       'image',
       'speech',
+      'transcription',
+    ]);
+    expect(normalizeSupportedModalities(['text', 'speech'], 'gemini')).toEqual([
+      'text',
+      'speech',
+      'transcription',
     ]);
   });
 });

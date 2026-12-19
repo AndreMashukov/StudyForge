@@ -64,16 +64,32 @@ function isKvMap(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function redactSecrets(value: unknown): unknown {
+/** An inline audio part (`{ mimeType: 'audio/…', data }`) of a model request. */
+function isInlineAudio(value: Record<string, unknown>): boolean {
+  return (
+    typeof value.mimeType === 'string' &&
+    value.mimeType.toLowerCase().startsWith('audio/') &&
+    'data' in value
+  );
+}
+
+/**
+ * Removes what must not reach traces: credentials, and recordings of learners'
+ * voices, which StudyForge never keeps (ADR 026).
+ */
+export function redactTraceInputs(value: unknown): unknown {
   if (Array.isArray(value)) {
-    return value.map(redactSecrets);
+    return value.map(redactTraceInputs);
   }
   if (isKvMap(value)) {
+    if (isInlineAudio(value)) {
+      return { ...value, data: '[audio omitted]' };
+    }
     const result: Record<string, unknown> = {};
     for (const [key, nested] of Object.entries(value)) {
       result[key] = SECRET_KEY_PATTERN.test(key)
         ? '[redacted]'
-        : redactSecrets(nested);
+        : redactTraceInputs(nested);
     }
     return result;
   }
@@ -83,6 +99,8 @@ function redactSecrets(value: unknown): unknown {
 export interface ILangSmithTraceableOptions {
   name: string;
   runType?: 'llm' | 'chain' | 'tool';
+  /** Leaves the result out of the trace, for words a learner has not submitted. */
+  omitOutput?: boolean;
 }
 
 export function withLangSmithTrace<Args extends unknown[], Result>(
@@ -93,9 +111,12 @@ export function withLangSmithTrace<Args extends unknown[], Result>(
     name: options.name,
     run_type: options.runType ?? 'chain',
     processInputs: (inputs) => {
-      const redacted = redactSecrets(inputs);
+      const redacted = redactTraceInputs(inputs);
       return isKvMap(redacted) ? redacted : {};
     },
+    ...(options.omitOutput
+      ? { processOutputs: () => ({ output: '[output omitted]' }) }
+      : {}),
   });
 }
 

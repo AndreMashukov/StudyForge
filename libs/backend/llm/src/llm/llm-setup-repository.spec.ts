@@ -13,6 +13,7 @@ import {
   DEFAULT_DOCUMENT_NARRATION_MODEL,
   DEFAULT_DOCUMENT_NARRATION_VOICE,
   DEFAULT_PROMPT_DIAGRAM_DECISION_MODEL,
+  DEFAULT_SCRATCH_PAD_TRANSCRIPTION_MODEL,
   GENERATION_KIND_METADATA,
   type GenerationKind,
 } from '@shared-types';
@@ -64,6 +65,7 @@ const KINDS_NEWER_THAN_LEGACY_SETUP: GenerationKind[] = [
   'scratchPadQuestion',
   'documentNarratableDecision',
   'documentNarration',
+  'scratchPadTranscription',
 ];
 
 /**
@@ -210,6 +212,20 @@ describe('LlmSetupRepository with a legacy setup document', () => {
       connectionId: 'gemini-primary',
       providerType: 'gemini',
       model: DEFAULT_DOCUMENT_NARRATION_MODEL,
+    });
+  });
+
+  it('backfills spoken scratch pad answers to the default Gemini route', async () => {
+    const resolution = await LlmSetupRepository.resolveGenerationRoute(
+      USER_ID,
+      'scratchPadTranscription',
+    );
+    expect(resolution.modality).toBe('transcription');
+    expect(resolution.providerApiKey).toBe('gm-key');
+    expect(resolution.route).toMatchObject({
+      connectionId: 'gemini-primary',
+      providerType: 'gemini',
+      model: DEFAULT_SCRATCH_PAD_TRANSCRIPTION_MODEL,
     });
   });
 

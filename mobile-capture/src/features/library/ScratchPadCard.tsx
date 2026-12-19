@@ -7,6 +7,7 @@ import {
   type EvaluateScratchPadAnswerResponse,
   type IScratchPadAttempt,
 } from '@shared-types';
+import { appendSpokenText } from '@studyforge/client-data/scratch-pad/spokenAnswerController';
 import {
   Button,
   Text,
@@ -17,21 +18,34 @@ import {
   evaluateScratchPadAnswer,
   getCallableErrorMessage,
   saveScratchPadAnswer,
+  transcribeScratchPadAnswer,
 } from '../../lib/api/studyforgeApi';
 import { useIsOnline } from '../../lib/network/online';
+import { SpokenAnswerControls } from '../spokenAnswer/SpokenAnswerControls';
+import {
+  useSpokenAnswer,
+  useSpokenAnswerAccess,
+} from '../spokenAnswer/useSpokenAnswer';
 import type { IMobileScratchPad } from './libraryData';
 
-/** Reveal mode (free) and Type mode (LLM score 1 to 10 plus a hint), decision 15. */
+/**
+ * Reveal mode (free) and Answer mode (typed or spoken, then an LLM score 1 to 10
+ * plus a hint), decision 15.
+ */
 export function ScratchPadCard({
   documentId,
   pad,
+  userId,
+  onRecordingStart,
 }: {
   documentId: string;
   pad: IMobileScratchPad;
+  userId: string | undefined;
+  onRecordingStart: () => void;
 }) {
   const online = useIsOnline();
   const router = useRouter();
-  const [mode, setMode] = useState<'idle' | 'revealed' | 'typing'>('idle');
+  const [mode, setMode] = useState<'idle' | 'revealed' | 'answering'>('idle');
   const [answer, setAnswer] = useState('');
   const [checking, setChecking] = useState(false);
   const [result, setResult] = useState<EvaluateScratchPadAnswerResponse | null>(
@@ -52,6 +66,25 @@ export function ScratchPadCard({
     setResult(null);
     setError(null);
   }, [pad.question]);
+
+  const spoken = useSpokenAnswer({
+    question: pad.question,
+    transcribe: (clip) =>
+      transcribeScratchPadAnswer({
+        documentId,
+        sectionIndex: pad.sectionIndex,
+        question: pad.question,
+        ...clip,
+      }),
+    onText: (text) => setAnswer((current) => appendSpokenText(current, text)),
+    onStart: onRecordingStart,
+  });
+  const spokenAccess = useSpokenAnswerAccess(
+    userId,
+    online && mode === 'answering',
+  );
+  const speaking = spoken.state.status !== 'idle';
+  const answerTooLong = answer.trim().length > SCRATCH_PAD_ANSWER_MAX_LENGTH;
 
   const check = async () => {
     const { question } = pad;
@@ -129,21 +162,25 @@ export function ScratchPadCard({
             className="bg-background"
           />
           <Button
-            label="Type an answer"
+            label="Answer"
             size="sm"
             variant="secondary"
-            onPress={() => setMode('typing')}
+            onPress={() => setMode('answering')}
             className="bg-background"
           />
         </View>
       ) : null}
 
-      {mode === 'typing' && !result ? (
+      {mode === 'answering' && !result ? (
         <>
           <TextInputField
             value={answer}
             onChangeText={setAnswer}
-            placeholder="Your answer"
+            placeholder={
+              spokenAccess === 'locked'
+                ? 'Type your answer'
+                : 'Type or speak your answer'
+            }
             multiline
             numberOfLines={3}
             maxLength={SCRATCH_PAD_ANSWER_MAX_LENGTH}
@@ -153,19 +190,42 @@ export function ScratchPadCard({
             <Button
               label={checking ? 'Checking…' : 'Check'}
               size="sm"
-              disabled={checking || !online || !answer.trim()}
+              disabled={
+                checking ||
+                speaking ||
+                answerTooLong ||
+                !online ||
+                !answer.trim()
+              }
               onPress={() => void check()}
             />
             <Button
               label="Reveal instead"
               size="sm"
               variant="ghost"
-              onPress={() => setMode('revealed')}
+              onPress={() => {
+                // There is no way back to the answer box, so drop the recording.
+                spoken.controller.reset();
+                setMode('revealed');
+              }}
             />
           </View>
+          <SpokenAnswerControls
+            access={spokenAccess}
+            state={spoken.state}
+            controller={spoken.controller}
+            online={online}
+            disabled={checking}
+          />
+          {answerTooLong ? (
+            <Text variant="caption" tone="destructive">
+              {`Your answer is over ${SCRATCH_PAD_ANSWER_MAX_LENGTH.toLocaleString()} characters. Shorten it to check it.`}
+            </Text>
+          ) : null}
           {!online ? (
             <Text variant="caption" tone="muted">
-              Checking needs a connection. You can still reveal the answer.
+              Speaking and checking need a connection. You can still reveal the
+              answer.
             </Text>
           ) : null}
         </>

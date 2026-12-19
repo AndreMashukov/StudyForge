@@ -16,6 +16,7 @@ import {
   DEFAULT_DOCUMENT_NARRATION_ROUTE,
   DEFAULT_DOCUMENT_NARRATION_VOICE,
   DEFAULT_PROMPT_DIAGRAM_DECISION_MODEL,
+  DEFAULT_SCRATCH_PAD_TRANSCRIPTION_ROUTE,
   GENERATION_KIND_METADATA,
   isGenerationKind,
   isGenerationWorkflow,
@@ -273,6 +274,11 @@ export async function createDefaultGenerationRoutes(): Promise<IGenerationRoutes
     speech: {
       connectionId: DEFAULT_DOCUMENT_NARRATION_ROUTE.connectionId,
       model: DEFAULT_DOCUMENT_NARRATION_ROUTE.model,
+    },
+    // Only Gemini accepts recordings (spoken scratch pad answers).
+    transcription: {
+      connectionId: DEFAULT_SCRATCH_PAD_TRANSCRIPTION_ROUTE.connectionId,
+      model: DEFAULT_SCRATCH_PAD_TRANSCRIPTION_ROUTE.model,
     },
   };
 

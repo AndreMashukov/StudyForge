@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   SCRATCH_PAD_ANSWER_MAX_LENGTH,
-  SCRATCH_PAD_QUESTION_CHANGED_CODE,
   type EvaluateScratchPadAnswerResponse,
   type IScratchPad,
   type IScratchPadAttempt,
@@ -18,9 +17,19 @@ import {
   TooltipTrigger,
 } from '../ui/Tooltip';
 import { RefreshCw, RotateCcw } from 'lucide-react';
+import {
+  appendSpokenText,
+  type ISpokenAnswerClip,
+} from '@studyforge/client-data/scratch-pad/spokenAnswerController';
 import { cn } from '../../lib/utils';
+import { isScratchPadQuestionChangedError } from './scratchPadErrors';
+import {
+  SpokenAnswerControls,
+  useSpokenAnswer,
+  type SpokenAnswerAccess,
+} from './SpokenAnswer';
 
-export type ScratchPadInteractionMode = 'reveal' | 'type';
+export type ScratchPadInteractionMode = 'reveal' | 'answer';
 
 export interface IDocumentScratchPadBox {
   pad: IScratchPad;
@@ -35,18 +44,12 @@ export interface IDocumentScratchPadBox {
     sectionIndex: number,
     attempt: IScratchPadAttempt,
   ) => Promise<SaveScratchPadAnswerResponse>;
-}
-
-function isQuestionChangedError(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    'data' in error &&
-    typeof error.data === 'object' &&
-    error.data !== null &&
-    'code' in error.data &&
-    error.data.code === SCRATCH_PAD_QUESTION_CHANGED_CODE
-  );
+  onTranscribe?: (
+    sectionIndex: number,
+    question: string,
+    clip: ISpokenAnswerClip,
+  ) => Promise<string>;
+  spokenAnswerAccess?: SpokenAnswerAccess;
 }
 
 export function DocumentScratchPadBox({
@@ -55,14 +58,19 @@ export function DocumentScratchPadBox({
   onClearMemory,
   onEvaluate,
   onSaveAnswer,
+  onTranscribe,
+  spokenAnswerAccess = 'loading',
 }: IDocumentScratchPadBox) {
   const [mode, setMode] = useState<ScratchPadInteractionMode>('reveal');
   const [revealed, setRevealed] = useState(false);
   const [typedAnswer, setTypedAnswer] = useState('');
-  const [checkResult, setCheckResult] = useState<EvaluateScratchPadAnswerResponse | null>(null);
+  const [checkResult, setCheckResult] =
+    useState<EvaluateScratchPadAnswerResponse | null>(null);
   // Graded answers that did not reach Notes. Kept while the learner moves on, so
   // editing the answer or getting a new question does not lose them.
-  const [unsavedAttempts, setUnsavedAttempts] = useState<IScratchPadAttempt[]>([]);
+  const [unsavedAttempts, setUnsavedAttempts] = useState<IScratchPadAttempt[]>(
+    [],
+  );
   const [isSaving, setIsSaving] = useState(false);
   const [isRegenerating, setIsRegenerating] = useState(false);
   const [isClearing, setIsClearing] = useState(false);
@@ -72,6 +80,7 @@ export function DocumentScratchPadBox({
   typedAnswerRef.current = typedAnswer;
 
   const memoryCount = pad.avoidedQuestions?.length ?? 0;
+  const busy = isRegenerating || isClearing || isChecking;
 
   useEffect(() => {
     typedAnswerRef.current = '';
@@ -80,8 +89,6 @@ export function DocumentScratchPadBox({
     setCheckResult(null);
     setErrorMessage(null);
   }, [pad.question, pad.answer]);
-
-  const busy = isRegenerating || isClearing || isChecking;
 
   const handleRegenerate = useCallback(async () => {
     if (!onRegenerate || busy) {
@@ -122,8 +129,27 @@ export function DocumentScratchPadBox({
     setErrorMessage(null);
   }, []);
 
+  const spokenAnswer = useSpokenAnswer({
+    question: pad.question,
+    transcribe: (clip) =>
+      onTranscribe
+        ? onTranscribe(pad.sectionIndex, pad.question, clip)
+        : Promise.reject(new Error('Speaking is unavailable')),
+    onText: (text) =>
+      handleAnswerChange(appendSpokenText(typedAnswerRef.current, text)),
+  });
+  const speaking = spokenAnswer.state.status !== 'idle';
+  const answerTooLong =
+    typedAnswer.trim().length > SCRATCH_PAD_ANSWER_MAX_LENGTH;
+
   const handleCheck = useCallback(async () => {
-    if (!onEvaluate || busy || !typedAnswer.trim()) {
+    if (
+      !onEvaluate ||
+      busy ||
+      speaking ||
+      answerTooLong ||
+      !typedAnswer.trim()
+    ) {
       return;
     }
     const submitted = typedAnswer.trim();
@@ -131,7 +157,11 @@ export function DocumentScratchPadBox({
     setCheckResult(null);
     setErrorMessage(null);
     try {
-      const result = await onEvaluate(pad.sectionIndex, pad.question, submitted);
+      const result = await onEvaluate(
+        pad.sectionIndex,
+        pad.question,
+        submitted,
+      );
       const { note } = result;
       if (note?.status === 'failed') {
         setUnsavedAttempts((current) => [...current, note.attempt]);
@@ -145,14 +175,22 @@ export function DocumentScratchPadBox({
         return;
       }
       setErrorMessage(
-        isQuestionChangedError(error)
+        isScratchPadQuestionChangedError(error)
           ? 'This question was replaced while you were answering. Reload the document to see the new one.'
           : 'Could not evaluate your answer. Try again.',
       );
     } finally {
       setIsChecking(false);
     }
-  }, [busy, onEvaluate, pad.question, pad.sectionIndex, typedAnswer]);
+  }, [
+    answerTooLong,
+    busy,
+    onEvaluate,
+    pad.question,
+    pad.sectionIndex,
+    speaking,
+    typedAnswer,
+  ]);
 
   const handleRetrySave = useCallback(async () => {
     if (!onSaveAnswer || isSaving) {
@@ -200,7 +238,11 @@ export function DocumentScratchPadBox({
                 ? 'bg-background text-foreground shadow-sm'
                 : 'text-muted-foreground hover:text-foreground',
             )}
-            onClick={() => setMode('reveal')}
+            onClick={() => {
+              // Never keep recording behind a hidden control.
+              spokenAnswer.controller.stop();
+              setMode('reveal');
+            }}
           >
             Reveal
           </button>
@@ -208,18 +250,20 @@ export function DocumentScratchPadBox({
             type="button"
             className={cn(
               'rounded px-2.5 py-1 text-xs font-medium transition-colors',
-              mode === 'type'
+              mode === 'answer'
                 ? 'bg-background text-foreground shadow-sm'
                 : 'text-muted-foreground hover:text-foreground',
             )}
-            onClick={() => setMode('type')}
+            onClick={() => setMode('answer')}
           >
-            Type
+            Answer
           </button>
         </div>
       </div>
 
-      <p className="mt-3 text-base font-medium text-foreground">{pad.question}</p>
+      <p className="mt-3 text-base font-medium text-foreground">
+        {pad.question}
+      </p>
 
       {mode === 'reveal' ? (
         <>
@@ -244,7 +288,11 @@ export function DocumentScratchPadBox({
           <Textarea
             value={typedAnswer}
             onChange={(event) => handleAnswerChange(event.target.value)}
-            placeholder="Type your answer"
+            placeholder={
+              onTranscribe && spokenAnswerAccess !== 'locked'
+                ? 'Type or speak your answer'
+                : 'Type your answer'
+            }
             rows={3}
             maxLength={SCRATCH_PAD_ANSWER_MAX_LENGTH}
             className="min-h-[72px] resize-y text-sm"
@@ -254,16 +302,27 @@ export function DocumentScratchPadBox({
               type="button"
               variant="outline"
               size="sm"
-              disabled={busy || !typedAnswer.trim()}
+              disabled={
+                busy || speaking || answerTooLong || !typedAnswer.trim()
+              }
               onClick={() => {
                 void handleCheck();
               }}
             >
               {isChecking ? 'Checking…' : 'Check'}
             </Button>
+            {onTranscribe ? (
+              <SpokenAnswerControls
+                access={spokenAnswerAccess}
+                state={spokenAnswer.state}
+                controller={spokenAnswer.controller}
+                disabled={busy}
+              />
+            ) : null}
             {checkResult ? (
               <p className="text-sm text-foreground">
-                Score: <span className="font-semibold">{checkResult.score}</span>
+                Score:{' '}
+                <span className="font-semibold">{checkResult.score}</span>
                 /10
               </p>
             ) : null}
@@ -294,6 +353,13 @@ export function DocumentScratchPadBox({
               </Link>
             ) : null}
           </div>
+          {answerTooLong ? (
+            <p className="text-sm text-destructive" role="alert">
+              Your answer is over{' '}
+              {SCRATCH_PAD_ANSWER_MAX_LENGTH.toLocaleString()} characters.
+              Shorten it to check it.
+            </p>
+          ) : null}
         </div>
       )}
 
@@ -303,7 +369,7 @@ export function DocumentScratchPadBox({
             type="button"
             variant="ghost"
             size="sm"
-            disabled={busy}
+            disabled={busy || speaking}
             className="gap-2"
             onClick={() => {
               void handleRegenerate();

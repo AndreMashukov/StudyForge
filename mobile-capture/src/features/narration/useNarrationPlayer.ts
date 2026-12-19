@@ -5,6 +5,7 @@ import {
   type AudioPlayer,
   type AudioStatus,
 } from 'expo-audio';
+import { releaseSpokenAnswerMicrophone } from '@studyforge/client-data/scratch-pad/spokenAnswerController';
 import type { NarrationPart, NarrationPlaybackRate } from '@shared-types';
 import {
   loadNarrationPosition,
@@ -39,7 +40,8 @@ export interface INarrationPlayer {
   error: string | null;
   play: () => void;
   pause: () => void;
-  suspendForVoiceStudy: () => void;
+  /** Voice Study or a spoken scratch pad answer needs the microphone. */
+  suspendForMicrophone: () => void;
   skipBy: (deltaMs: number) => void;
   /** Stops playback and forgets the position, e.g. after the narration is removed. */
   reset: () => void;
@@ -87,7 +89,7 @@ export function useNarrationPlayer(params: {
   const savedPositionRef = useRef<number | null>(null);
   const lastSaveRef = useRef(0);
   const extendingRef = useRef(false);
-  const suspendedForVoiceStudy = useRef(false);
+  const suspendedForMicrophone = useRef(false);
   /** The loaded source has reached a playable state; a later idle means it failed. */
   const sourceReadyRef = useRef(false);
   const lastRecoverRef = useRef(0);
@@ -226,7 +228,7 @@ export function useNarrationPlayer(params: {
       const player = playerRef.current;
       if (player) {
         void player.seekTo(0).then(() => {
-          if (!suspendedForVoiceStudy.current) player.play();
+          if (!suspendedForMicrophone.current) player.play();
         });
       }
       return;
@@ -261,7 +263,7 @@ export function useNarrationPlayer(params: {
     if (!includedRef.current.length) return;
     if (update.playbackState === 'idle' && sourceReadyRef.current) {
       sourceReadyRef.current = false;
-      if (!suspendedForVoiceStudy.current) recoverFromFailure();
+      if (!suspendedForMicrophone.current) recoverFromFailure();
       return;
     }
     if (update.isLoaded) {
@@ -277,7 +279,7 @@ export function useNarrationPlayer(params: {
     if (
       update.didJustFinish &&
       !nativeLoopRef.current &&
-      !suspendedForVoiceStudy.current
+      !suspendedForMicrophone.current
     ) {
       finishPlayback();
       return;
@@ -309,7 +311,9 @@ export function useNarrationPlayer(params: {
   }, []);
 
   const play = useCallback(async () => {
-    suspendedForVoiceStudy.current = false;
+    // Playing would switch the audio session and cut a recording off.
+    await releaseSpokenAnswerMicrophone();
+    suspendedForMicrophone.current = false;
     const player = ensurePlayer();
     void setAudioModeAsync({
       playsInSilentMode: true,
@@ -363,8 +367,8 @@ export function useNarrationPlayer(params: {
     savePosition(true);
   }, [savePosition, clearLoadTimer]);
 
-  const suspendForVoiceStudy = useCallback(() => {
-    suspendedForVoiceStudy.current = true;
+  const suspendForMicrophone = useCallback(() => {
+    suspendedForMicrophone.current = true;
     pause();
     playerRef.current?.setActiveForLockScreen(false);
   }, [pause]);
@@ -424,7 +428,7 @@ export function useNarrationPlayer(params: {
     error,
     play: () => void play(),
     pause,
-    suspendForVoiceStudy,
+    suspendForMicrophone,
     skipBy,
     reset,
   };

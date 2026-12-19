@@ -184,19 +184,21 @@ export function DocumentReaderScreen() {
   }, [document?.id, document?.title, document?.directoryId, documentColor]);
 
   const voiceHeadings = useMemo(
-    () => entries.flatMap((entry) =>
-      entry.kind === 'block' && entry.block.kind === 'heading'
-        ? [{ block: entry.block, index: entry.blockIndex }]
-        : [],
-    ),
+    () =>
+      entries.flatMap((entry) =>
+        entry.kind === 'block' && entry.block.kind === 'heading'
+          ? [{ block: entry.block, index: entry.blockIndex }]
+          : [],
+      ),
     [entries],
   );
   const canStartVoice = Boolean(
     isDocumentVoiceEnabled() &&
-    document &&
-    document.id === documentId &&
-    (!document.generationStatus || document.generationStatus === 'completed') &&
-    contentQuery.data?.content.trim(),
+      document &&
+      document.id === documentId &&
+      (!document.generationStatus ||
+        document.generationStatus === 'completed') &&
+      contentQuery.data?.content.trim(),
   );
 
   const error =
@@ -281,7 +283,7 @@ export function DocumentReaderScreen() {
               documentId={document.id}
               title={document.title}
               headings={voiceHeadings}
-              onStart={player.suspendForVoiceStudy}
+              onStart={player.suspendForMicrophone}
               onReviewSection={(index) => {
                 const y = headingOffsets.current.get(index);
                 if (y !== undefined) {
@@ -363,7 +365,10 @@ export function DocumentReaderScreen() {
                     onLayout={
                       canStartVoice && entry.block.kind === 'heading'
                         ? ({ nativeEvent }) => {
-                            headingOffsets.current.set(entry.blockIndex, nativeEvent.layout.y);
+                            headingOffsets.current.set(
+                              entry.blockIndex,
+                              nativeEvent.layout.y,
+                            );
                           }
                         : undefined
                     }
@@ -385,6 +390,8 @@ export function DocumentReaderScreen() {
                     key={`pad-${entry.pad.sectionIndex}`}
                     documentId={documentId}
                     pad={entry.pad}
+                    userId={user?.uid}
+                    onRecordingStart={player.suspendForMicrophone}
                   />
                 ),
               )

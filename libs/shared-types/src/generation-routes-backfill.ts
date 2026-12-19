@@ -2,6 +2,7 @@ import {
   DEFAULT_DOCUMENT_NARRATION_MODEL,
   DEFAULT_DOCUMENT_NARRATION_VOICE,
   DEFAULT_PROMPT_DIAGRAM_DECISION_MODEL,
+  DEFAULT_SCRATCH_PAD_TRANSCRIPTION_MODEL,
   type GenerationKind,
   type GenerationWorkflow,
   type LlmModality,
@@ -48,12 +49,22 @@ export const DEFAULT_DOCUMENT_NARRATION_ROUTE: IGenerationRouteBackfill = {
   voice: DEFAULT_DOCUMENT_NARRATION_VOICE,
 };
 
+/** Route used for `scratchPadTranscription` when an LLM setup predates it. */
+export const DEFAULT_SCRATCH_PAD_TRANSCRIPTION_ROUTE: IGenerationRouteBackfill =
+  {
+    connectionId: PRIMARY_GEMINI_CONNECTION_ID,
+    model: DEFAULT_SCRATCH_PAD_TRANSCRIPTION_MODEL,
+    modality: 'transcription',
+    workflow: 'direct',
+  };
+
 /**
  * Fills generation routes that legacy LLM setup documents may be missing:
  * - `escalation` inherits the diagram quiz connection and model (direct workflow).
  * - `scratchPadQuestion` inherits the document question route.
  * - `promptDiagramDecision` and `documentNarratableDecision` use the default decision route.
  * - `documentNarration` uses the default Gemini speech route.
+ * - `scratchPadTranscription` uses the default Gemini transcription route.
  * A field that is present but invalid is never backfilled.
  */
 export function backfillMissingGenerationRoute(
@@ -86,6 +97,9 @@ export function backfillMissingGenerationRoute(
   }
   if (kind === 'documentNarration') {
     return { ...DEFAULT_DOCUMENT_NARRATION_ROUTE };
+  }
+  if (kind === 'scratchPadTranscription') {
+    return { ...DEFAULT_SCRATCH_PAD_TRANSCRIPTION_ROUTE };
   }
   return null;
 }

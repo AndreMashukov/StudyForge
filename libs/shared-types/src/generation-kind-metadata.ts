@@ -4,7 +4,8 @@ export type LlmModality =
   | 'image'
   | 'embedding'
   | 'decision'
-  | 'speech';
+  | 'speech'
+  | 'transcription';
 
 const LLM_MODALITY_VALUES: readonly LlmModality[] = [
   'text',
@@ -13,6 +14,7 @@ const LLM_MODALITY_VALUES: readonly LlmModality[] = [
   'embedding',
   'decision',
   'speech',
+  'transcription',
 ];
 
 export function isLlmModality(value: unknown): value is LlmModality {
@@ -28,6 +30,9 @@ export const DEFAULT_PROMPT_DIAGRAM_DECISION_MODEL = 'typesafe/jev-1.13';
 /** Default speech model for document narration (Gemini text-to-speech). */
 export const DEFAULT_DOCUMENT_NARRATION_MODEL = 'gemini-3.8-flash-lite-tts';
 
+/** Default model that writes down spoken scratch pad answers (Gemini audio input). */
+export const DEFAULT_SCRATCH_PAD_TRANSCRIPTION_MODEL = 'gemini-3.5-flash-lite';
+
 /** Default prebuilt voice for document narration. */
 export const DEFAULT_DOCUMENT_NARRATION_VOICE = 'Kore';
 
@@ -41,6 +46,7 @@ export type GenerationKind =
   | 'documentFromScreenshot'
   | 'documentQuestion'
   | 'scratchPadQuestion'
+  | 'scratchPadTranscription'
   | 'documentRevise'
   | 'directoryScopedAgent'
   | 'diagramQuiz'
@@ -77,6 +83,7 @@ export const ALL_GENERATION_KINDS: GenerationKind[] = [
   'documentFromScreenshot',
   'documentQuestion',
   'scratchPadQuestion',
+  'scratchPadTranscription',
   'documentRevise',
   'directoryScopedAgent',
   'diagramQuiz',
@@ -267,6 +274,16 @@ export const GENERATION_KIND_METADATA: Record<
     description:
       'Replace a single section scratch pad recall question and answer.',
     requiredModality: 'text',
+    supportedWorkflows: ['direct'],
+    defaultWorkflow: 'direct',
+    group: 'interactive',
+  },
+  scratchPadTranscription: {
+    kind: 'scratchPadTranscription',
+    label: 'Spoken scratch pad answer',
+    description:
+      'Writes down a scratch pad answer the learner speaks, so they can edit it before checking it. The recording is not kept.',
+    requiredModality: 'transcription',
     supportedWorkflows: ['direct'],
     defaultWorkflow: 'direct',
     group: 'interactive',

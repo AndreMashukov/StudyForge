@@ -118,4 +118,31 @@ describe('backfillMissingGenerationRoute', () => {
       ),
     ).toBeNull();
   });
+
+  it('uses the default Gemini route for a missing scratchPadTranscription', () => {
+    expect(
+      backfillMissingGenerationRoute(
+        'scratchPadTranscription',
+        null,
+        diagramQuizRoute,
+        false,
+      ),
+    ).toEqual({
+      connectionId: 'gemini-primary',
+      model: 'gemini-3.5-flash-lite',
+      modality: 'transcription',
+      workflow: 'direct',
+    });
+  });
+
+  it('does not backfill an explicitly provided invalid scratchPadTranscription route', () => {
+    expect(
+      backfillMissingGenerationRoute(
+        'scratchPadTranscription',
+        null,
+        diagramQuizRoute,
+        true,
+      ),
+    ).toBeNull();
+  });
 });

@@ -199,6 +199,8 @@ export const DEFAULT_USAGE_CREDIT_COSTS: Record<GenerationKind, number> = {
   agentExecutor: 1,
   promptDiagramDecision: 0,
   documentNarratableDecision: 0,
+  /** Free to use where the plan includes it; only checking the answer costs a credit. */
+  scratchPadTranscription: 0,
   /** Per 1,000 characters of spoken text (`NARRATION_CHARS_PER_CREDIT_UNIT`), not per narration. */
   documentNarration: 1,
 };
@@ -220,7 +222,26 @@ export const FREE_TIER_DISABLED_KINDS: GenerationKind[] = [
   'flashcards',
   'diagramQuiz',
   'documentNarration',
+  'scratchPadTranscription',
 ];
+
+/**
+ * Kinds that stay off until a plan says otherwise. They cost no credits, so a
+ * plan whose policy was never written would give them away.
+ */
+const EXPLICIT_POLICY_KINDS: ReadonlySet<GenerationKind> = new Set([
+  'scratchPadTranscription',
+]);
+
+/** What a stored plan means for a kind it has no policy for. */
+export function resolveMissingFeaturePolicy(
+  kind: GenerationKind,
+): IUsageFeaturePolicy {
+  return {
+    enabled: !EXPLICIT_POLICY_KINDS.has(kind),
+    creditCost: DEFAULT_USAGE_CREDIT_COSTS[kind],
+  };
+}
 
 /** 100 MB */
 export const FREE_TIER_STORAGE_LIMIT_BYTES = 100 * 1024 * 1024;

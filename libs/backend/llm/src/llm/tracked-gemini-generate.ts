@@ -1,4 +1,4 @@
-import type { GoogleGenAI } from '@google/genai';
+import { ApiError, type GoogleGenAI } from '@google/genai';
 import type { LlmModality, ProviderCostCallRole } from '@shared-types';
 import {
   getProviderCostContext,
@@ -20,6 +20,37 @@ export interface IGeminiGenerationTracking {
 export const trackedGeminiGenerateContent = withLangSmithTrace(
   trackedGeminiGenerateContentImpl,
   { name: 'gemini_generate_content', runType: 'llm' },
+);
+
+/** A failed Gemini call without the provider's message, which can quote input. */
+export class GeminiCallError extends Error {
+  readonly status: number | undefined;
+
+  constructor(error: unknown) {
+    const status = error instanceof ApiError ? error.status : undefined;
+    const kind = error instanceof Error ? error.name : typeof error;
+    super(`Gemini call failed: ${kind}${status ? ` ${status}` : ''}`);
+    this.name = 'GeminiCallError';
+    this.status = status;
+  }
+}
+
+/**
+ * The same call for spoken answers. Its trace leaves out the words, because the
+ * learner has not submitted them yet and may still delete them (ADR 026). Traces
+ * also record thrown errors, so those are replaced inside the traced function.
+ */
+export const trackedGeminiTranscribe = withLangSmithTrace(
+  async (
+    ...args: Parameters<typeof trackedGeminiGenerateContentImpl>
+  ): ReturnType<typeof trackedGeminiGenerateContentImpl> => {
+    try {
+      return await trackedGeminiGenerateContentImpl(...args);
+    } catch (error) {
+      throw new GeminiCallError(error);
+    }
+  },
+  { name: 'gemini_transcribe', runType: 'llm', omitOutput: true },
 );
 
 async function trackedGeminiGenerateContentImpl(

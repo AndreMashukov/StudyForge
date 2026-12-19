@@ -4,6 +4,7 @@ import { DocumentViewerPageContext } from './DocumentViewerPageContext';
 import { IDocumentViewerPageContext } from '../types/IDocumentViewerPageContext';
 import { useFetchDocumentData } from './hooks/api/useFetchDocumentData';
 import { useFetchDocumentContentData } from './hooks/api/useFetchDocumentContentData';
+import { useSpokenAnswerAccess } from './hooks/api/useSpokenAnswerAccess';
 import { useDocumentViewerPageHandlers } from './hooks/useDocumentViewerPageHandlers';
 import { useDocumentViewerPageEffects } from './hooks/useDocumentViewerPageEffects';
 import {
@@ -24,6 +25,10 @@ export const DocumentViewerPageProvider: React.FC<DocumentViewerPageProviderProp
   // API hooks - self-contained, access Redux internally
   const documentApi = useFetchDocumentData(documentId);
   const contentApi = useFetchDocumentContentData(documentId);
+
+  const spokenAnswerAccess = useSpokenAnswerAccess(
+    Boolean(documentApi.data?.scratchPads?.length),
+  );
 
   // Handler hooks - self-contained business logic
   const handlers = useDocumentViewerPageHandlers({ 
@@ -50,6 +55,7 @@ export const DocumentViewerPageProvider: React.FC<DocumentViewerPageProviderProp
     documentApi,    // Complete API object (no destructuring)
     contentApi,     // Complete API object (no destructuring)
     handlers,       // Complete handlers object
+    spokenAnswerAccess,
     contentRef,
     // DON'T include Redux state - components access directly with useSelector
   };

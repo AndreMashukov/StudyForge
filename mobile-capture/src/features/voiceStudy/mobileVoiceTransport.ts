@@ -1,32 +1,16 @@
-import {
-  getRecordingPermissionsAsync,
-  requestRecordingPermissionsAsync,
-} from 'expo-audio';
-import { AppState, Platform } from 'react-native';
+import { Platform } from 'react-native';
 import type { DailyCall } from '@daily-co/react-native-daily-js';
+import { releaseSpokenAnswerMicrophone } from '@studyforge/client-data/scratch-pad/spokenAnswerController';
 import type {
   IVoiceTransport,
   VoiceEventListener,
 } from '@studyforge/client-data/voice-study/voiceStudyController';
-
-class VoicePermissionError extends Error {}
+import {
+  ensureMicrophonePermission,
+  MicrophonePermissionError,
+} from '../../lib/audio/microphonePermission';
 
 let pendingRoomCleanup: Promise<void> | undefined;
-
-function waitForForeground(): Promise<boolean> {
-  if (AppState.currentState === 'active') return Promise.resolve(true);
-  return new Promise((resolve) => {
-    const finish = (active: boolean) => {
-      clearTimeout(timeout);
-      subscription.remove();
-      resolve(active);
-    };
-    const subscription = AppState.addEventListener('change', (next) => {
-      if (next === 'active') finish(true);
-    });
-    const timeout = setTimeout(() => finish(false), 3000);
-  });
-}
 
 export function createMobileVoiceTransport(
   emit: VoiceEventListener,
@@ -54,29 +38,15 @@ export function createMobileVoiceTransport(
   return {
     async prepare() {
       if (Platform.OS !== 'ios' && Platform.OS !== 'android') {
-        throw new VoicePermissionError(
+        throw new MicrophonePermissionError(
           'Open the StudyForge mobile app to use Voice Study.',
         );
       }
-      let permission = await getRecordingPermissionsAsync();
-      if (!permission.granted && permission.canAskAgain && !closed) {
-        onPermissionPrompt?.(true);
-        try {
-          permission = await requestRecordingPermissionsAsync();
-          if (permission.granted && !closed && !(await waitForForeground())) {
-            throw new VoicePermissionError(
-              'Bring StudyForge to the foreground, then try again.',
-            );
-          }
-        } finally {
-          onPermissionPrompt?.(false);
-        }
-      }
-      if (!permission.granted) {
-        throw new VoicePermissionError(
-          'Allow microphone access in your device settings, then try again.',
-        );
-      }
+      await releaseSpokenAnswerMicrophone();
+      await ensureMicrophonePermission({
+        isClosed: () => closed,
+        onPrompt: onPermissionPrompt,
+      });
       if (closed) return;
       const { default: Daily } = await import(
         '@daily-co/react-native-daily-js'
@@ -172,7 +142,7 @@ export function createMobileVoiceTransport(
 }
 
 export function describeMobileVoiceSetupError(error: unknown): string {
-  if (error instanceof VoicePermissionError) return error.message;
+  if (error instanceof MicrophonePermissionError) return error.message;
   if (
     typeof error === 'object' &&
     error !== null &&

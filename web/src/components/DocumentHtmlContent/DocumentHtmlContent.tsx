@@ -10,7 +10,9 @@ import { MermaidDiagram } from '../MermaidDiagram';
 import { CodeBlock } from '../MarkdownRenderer/CodeBlock/CodeBlock';
 import { HtmlWithMath } from './HtmlWithMath';
 import { PlotlyGraph } from './PlotlyGraph';
+import type { ISpokenAnswerClip } from '@studyforge/client-data/scratch-pad/spokenAnswerController';
 import { DocumentScratchPadBox } from './DocumentScratchPadBox';
+import type { SpokenAnswerAccess } from './SpokenAnswer';
 import { cn } from '../../lib/utils';
 import { ChevronDown } from 'lucide-react';
 
@@ -199,6 +201,8 @@ export const DocumentHtmlContent = memo(function DocumentHtmlContent({
   onClearScratchPadMemory,
   onEvaluateScratchPad,
   onSaveScratchPadAnswer,
+  onTranscribeScratchPad,
+  spokenAnswerAccess,
 }: {
   html: string;
   className?: string;
@@ -214,6 +218,12 @@ export const DocumentHtmlContent = memo(function DocumentHtmlContent({
     sectionIndex: number,
     attempt: IScratchPadAttempt,
   ) => Promise<SaveScratchPadAnswerResponse>;
+  onTranscribeScratchPad?: (
+    sectionIndex: number,
+    question: string,
+    clip: ISpokenAnswerClip,
+  ) => Promise<string>;
+  spokenAnswerAccess?: SpokenAnswerAccess;
 }) {
   const sections = useMemo(() => splitDocumentHtmlRenderSections(html), [html]);
   const padBySection = useMemo(() => {
@@ -255,6 +265,8 @@ export const DocumentHtmlContent = memo(function DocumentHtmlContent({
                   onClearMemory={onClearScratchPadMemory}
                   onEvaluate={onEvaluateScratchPad}
                   onSaveAnswer={onSaveScratchPadAnswer}
+                  onTranscribe={onTranscribeScratchPad}
+                  spokenAnswerAccess={spokenAnswerAccess}
                 />
               ) : null}
             </div>

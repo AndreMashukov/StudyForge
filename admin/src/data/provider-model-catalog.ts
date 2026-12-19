@@ -14,7 +14,15 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function uniqueModalities(modalities: LlmModality[]): LlmModality[] {
   return (
-    ['text', 'vision', 'image', 'embedding', 'decision', 'speech'] as const
+    [
+      'text',
+      'vision',
+      'image',
+      'embedding',
+      'decision',
+      'speech',
+      'transcription',
+    ] as const
   ).filter((modality) => modalities.includes(modality));
 }
 
@@ -73,6 +81,18 @@ function includesAny(haystack: string, needles: string[]): boolean {
   return needles.some((needle) => lower.includes(needle));
 }
 
+/**
+ * Whether a model can write down a recording. The models list does not say which
+ * models take audio. Tried against the API: Gemma refuses it, and these Gemini
+ * families refuse the instructions or the endpoint that spoken answers use.
+ */
+function acceptsRecordings(lowerId: string): boolean {
+  return (
+    lowerId.startsWith('gemini-') &&
+    !includesAny(lowerId, ['omni', 'computer-use', 'transcribe'])
+  );
+}
+
 function normalizeGeminiModels(payload: unknown): IProviderAvailableModel[] {
   if (!isRecord(payload) || !Array.isArray(payload.models)) {
     return [];
@@ -128,6 +148,9 @@ function normalizeGeminiModels(payload: unknown): IProviderAvailableModel[] {
     if (methods.includes('generateContent') || methods.length === 0) {
       // Gemini generateContent models are typically multimodal text+vision.
       modalities.push('text', 'vision');
+      if (!isImageModel && acceptsRecordings(lowerId)) {
+        modalities.push('transcription');
+      }
     }
 
     const model = buildModel(id, label, modalities);

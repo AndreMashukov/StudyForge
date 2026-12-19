@@ -13,6 +13,7 @@ export type LlmCapability =
   | 'documentFromScreenshot'
   | 'documentQuestion'
   | 'scratchPadQuestion'
+  | 'scratchPadTranscription'
   | 'documentRevise'
   | 'directoryScopedAgent'
   | 'diagramQuiz'

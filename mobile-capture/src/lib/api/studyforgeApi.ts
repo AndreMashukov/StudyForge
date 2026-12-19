@@ -24,6 +24,8 @@ import type {
   StartDocumentNarrationRequest,
   StartDocumentNarrationResponse,
   StartDocumentVoiceSessionRequest,
+  GenerationKind,
+  TranscribeScratchPadAnswerRequest,
 } from '@shared-types';
 import {
   approveAgentLibraryChangesResponseSchema,
@@ -38,6 +40,7 @@ import {
   listSuggestedAgentPromptsResponseSchema,
   startDocumentNarrationResponseSchema,
   startDocumentVoiceSessionResponseSchema,
+  transcribeScratchPadAnswerResponseSchema,
 } from '@shared-types';
 import { functions, waitForAppCheckReady } from '../firebase';
 import { fetchDirectoryTreeFromFirestore } from './directoryTreeFirestore';
@@ -46,6 +49,7 @@ import {
   generateFromScreenshotResponseSchema,
   IStartGenerationResponse,
   startGenerationResponseSchema,
+  usageFeaturesResponseSchema,
   getDirectoryTreeResponseSchema,
   ICreateDocumentResponse,
   IGenerateFromScreenshotResponse,
@@ -193,6 +197,33 @@ export async function saveScratchPadAnswer(
     60_000,
   );
   return response.data;
+}
+
+/** Writes down a spoken answer for the learner to edit. Empty without speech. */
+export async function transcribeScratchPadAnswer(
+  request: TranscribeScratchPadAnswerRequest,
+): Promise<string> {
+  const response = await callSharedFunction(
+    'transcribeScratchPadAnswer',
+    request,
+    transcribeScratchPadAnswerResponseSchema,
+    60_000,
+  );
+  return response.data.text;
+}
+
+/** Whether the learner's plan includes a feature. Says nothing about credits. */
+export async function isFeatureInPlan(kind: GenerationKind): Promise<boolean> {
+  const response = await callFunction(
+    'getUsageSummary',
+    {},
+    usageFeaturesResponseSchema,
+    30_000,
+  );
+  const feature = response.data.featureAvailability.find(
+    (entry) => entry.kind === kind,
+  );
+  return feature?.enabled !== false;
 }
 
 /** Starts a durable agent turn; the reply arrives through the turn doc (ADR 010). */

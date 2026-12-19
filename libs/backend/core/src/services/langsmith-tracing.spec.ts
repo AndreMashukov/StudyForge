@@ -1,8 +1,14 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const traceable = vi.hoisted(() => vi.fn((fn: unknown) => fn));
+vi.mock('langsmith/traceable', () => ({ traceable }));
+
 import {
   applyLangSmithProcessDefaults,
   flushLangSmithTraces,
   isLangSmithTracingEnabled,
+  redactTraceInputs,
+  withLangSmithTrace,
 } from './langsmith-tracing';
 
 describe('isLangSmithTracingEnabled', () => {
@@ -51,5 +57,76 @@ describe('isLangSmithTracingEnabled', () => {
     delete process.env.LANGSMITH_TRACING;
     delete process.env.LANGSMITH_API_KEY;
     await expect(flushLangSmithTraces()).resolves.toBeUndefined();
+  });
+});
+
+describe('redactTraceInputs', () => {
+  it('drops recordings but keeps the rest of a model request', () => {
+    const redacted = redactTraceInputs({
+      args: [
+        { apiKey: 'secret-key' },
+        {
+          model: 'gemini-3.5-flash-lite',
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                { text: 'Question: What is a cell?' },
+                { inlineData: { mimeType: 'audio/webm', data: 'VOICE' } },
+                { inlineData: { mimeType: 'image/png', data: 'PIXELS' } },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+
+    expect(redacted).toEqual({
+      args: [
+        { apiKey: '[redacted]' },
+        {
+          model: 'gemini-3.5-flash-lite',
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                { text: 'Question: What is a cell?' },
+                {
+                  inlineData: {
+                    mimeType: 'audio/webm',
+                    data: '[audio omitted]',
+                  },
+                },
+                { inlineData: { mimeType: 'image/png', data: 'PIXELS' } },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+  });
+});
+
+describe('withLangSmithTrace', () => {
+  beforeEach(() => traceable.mockClear());
+
+  it('leaves the result out of the trace only when asked to', () => {
+    const run = async () => ({ text: 'um lipids' });
+    withLangSmithTrace(run, { name: 'kept' });
+    withLangSmithTrace(run, { name: 'omitted', omitOutput: true });
+
+    const [[, kept], [, omitted]]: unknown[][] = traceable.mock.calls;
+    expect(kept).not.toHaveProperty('processOutputs');
+    expect(omitted).toMatchObject({ processOutputs: expect.any(Function) });
+    expect(
+      JSON.stringify(
+        typeof omitted === 'object' &&
+          omitted !== null &&
+          'processOutputs' in omitted &&
+          typeof omitted.processOutputs === 'function'
+          ? omitted.processOutputs({ text: 'um lipids' })
+          : null,
+      ),
+    ).toBe('{"output":"[output omitted]"}');
   });
 });

@@ -7,7 +7,9 @@ import {
   type SaveScratchPadAnswerResponse,
   resolveDocumentContentFormat,
 } from '@shared-types';
+import type { ISpokenAnswerClip } from '@studyforge/client-data/scratch-pad/spokenAnswerController';
 import { MarkdownRenderer, TocItem } from '../MarkdownRenderer';
+import type { SpokenAnswerAccess } from '../DocumentHtmlContent/SpokenAnswer';
 import { DocumentHtmlContent } from '../DocumentHtmlContent';
 import { extractBodyHtml } from '../../lib/document-html-enhance';
 
@@ -29,6 +31,12 @@ export interface IDocumentContentRenderer {
     sectionIndex: number,
     attempt: IScratchPadAttempt,
   ) => Promise<SaveScratchPadAnswerResponse>;
+  onTranscribeScratchPad?: (
+    sectionIndex: number,
+    question: string,
+    clip: ISpokenAnswerClip,
+  ) => Promise<string>;
+  spokenAnswerAccess?: SpokenAnswerAccess;
 }
 
 function generateHtmlToc(content: string): TocItem[] {
@@ -61,6 +69,8 @@ export function DocumentContentRenderer({
   onClearScratchPadMemory,
   onEvaluateScratchPad,
   onSaveScratchPadAnswer,
+  onTranscribeScratchPad,
+  spokenAnswerAccess,
 }: IDocumentContentRenderer) {
   const format = resolveDocumentContentFormat(contentFormat);
   const bodyHtml = useMemo(
@@ -89,6 +99,8 @@ export function DocumentContentRenderer({
         onClearScratchPadMemory={onClearScratchPadMemory}
         onEvaluateScratchPad={onEvaluateScratchPad}
         onSaveScratchPadAnswer={onSaveScratchPadAnswer}
+        onTranscribeScratchPad={onTranscribeScratchPad}
+        spokenAnswerAccess={spokenAnswerAccess}
       />
     );
   }

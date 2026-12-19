@@ -4,7 +4,9 @@
  * A script is eligible for a release only when it declares a Release phase in its header:
  *   @release-phase pre-functions    (new function code needs the migrated data)
  *   @release-phase post-functions   (new code handles both shapes; backfill afterwards)
- * and has no ledger entry. Scripts must dry-run by default and apply only with --write.
+ * and has no ledger entry. The LLM picks among eligible scripts, except that one also tagged
+ *   @release-required               (the release is wrong without it)
+ * always runs. Scripts must dry-run by default and apply only with --write.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -43,9 +45,17 @@ export function parsePhase(header: string): MigrationPhase | null {
   return isPhase(match[1]) ? match[1] : null;
 }
 
-export function readMigration(script: string, dir = MIGRATIONS_DIR): { header: string; phase: MigrationPhase | null } {
+/** Whether the script must run in the next release. Means nothing without a phase to run in. */
+export function parseRequired(header: string): boolean {
+  return /@release-required(?=\s|\*\/|$)/.test(header);
+}
+
+export function readMigration(
+  script: string,
+  dir = MIGRATIONS_DIR,
+): { header: string; phase: MigrationPhase | null; required: boolean } {
   const header = extractHeader(readFileSync(join(dir, script), 'utf8'));
-  return { header, phase: parsePhase(header) };
+  return { header, phase: parsePhase(header), required: parseRequired(header) };
 }
 
 // ---------------------------------------------------------------------------

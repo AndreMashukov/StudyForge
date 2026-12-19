@@ -8,7 +8,10 @@ import type {
   IRegenerateScratchPadQuestionRequest,
   ISaveScratchPadAnswerApiResponse,
   ISaveScratchPadAnswerRequest,
+  ITranscribeScratchPadAnswerApiResponse,
+  ITranscribeScratchPadAnswerRequest,
 } from './IScratchPadApi';
+import { readSpokenAnswerClip } from './spokenAnswerClips';
 
 export const scratchPadApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
@@ -52,6 +55,16 @@ export const scratchPadApi = baseApi.injectEndpoints({
         timeout: 60_000,
       }),
     }),
+    transcribeScratchPadAnswer: builder.mutation<
+      ITranscribeScratchPadAnswerApiResponse,
+      ITranscribeScratchPadAnswerRequest
+    >({
+      query: ({ clipId, ...request }) => ({
+        functionName: 'transcribeScratchPadAnswer',
+        data: { ...request, ...readSpokenAnswerClip(clipId) },
+        timeout: 60_000,
+      }),
+    }),
   }),
 });
 
@@ -60,4 +73,5 @@ export const {
   useClearScratchPadAvoidedQuestionsMutation,
   useEvaluateScratchPadAnswerMutation,
   useSaveScratchPadAnswerMutation,
+  useTranscribeScratchPadAnswerMutation,
 } = scratchPadApi;

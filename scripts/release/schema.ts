@@ -33,6 +33,8 @@ export interface IGraphHit {
 export interface IPendingMigration {
   script: string;
   phase: MigrationPhase | null;
+  /** Tagged @release-required: runs in the next release whatever the LLM picks. */
+  required: boolean;
   header: string;
   changedInDiff: boolean;
 }

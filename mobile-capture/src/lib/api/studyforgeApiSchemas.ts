@@ -147,6 +147,15 @@ export const startGenerationResponseSchema = z
   })
   .passthrough();
 
+/** The part of `getUsageSummary` that says what the learner's plan includes. */
+export const usageFeaturesResponseSchema = z.object({
+  data: z.object({
+    featureAvailability: z.array(
+      z.object({ kind: z.string(), enabled: z.boolean() }),
+    ),
+  }),
+});
+
 export function parseCallableResponse<T>(
   schema: z.ZodType<T>,
   data: unknown,

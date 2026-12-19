@@ -99,6 +99,7 @@ export const DocumentViewerPageContainer = () => {
     documentApi,
     contentApi,
     handlers,
+    spokenAnswerAccess,
     contentRef,
   } = useDocumentViewerPageContext();
   
@@ -479,6 +480,8 @@ export const DocumentViewerPageContainer = () => {
                       onClearScratchPadMemory={handlers.handleClearScratchPadMemory}
                       onEvaluateScratchPad={handlers.handleEvaluateScratchPad}
                       onSaveScratchPadAnswer={handlers.handleSaveScratchPadAnswer}
+                      onTranscribeScratchPad={handlers.handleTranscribeScratchPad}
+                      spokenAnswerAccess={spokenAnswerAccess}
                     />
                   </>
                 ) : (

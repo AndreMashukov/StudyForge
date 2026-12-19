@@ -8,6 +8,8 @@ import type {
   RegenerateScratchPadQuestionResponse,
   SaveScratchPadAnswerRequest,
   SaveScratchPadAnswerResponse,
+  TranscribeScratchPadAnswerRequest,
+  TranscribeScratchPadAnswerResponse,
 } from '@shared-types';
 
 export type IRegenerateScratchPadQuestionRequest =
@@ -30,3 +32,11 @@ export type IEvaluateScratchPadAnswerApiResponse =
 export type ISaveScratchPadAnswerRequest = SaveScratchPadAnswerRequest;
 export type ISaveScratchPadAnswerApiResponse =
   ApiResponse<SaveScratchPadAnswerResponse>;
+
+/** Names the recording instead of holding it. See `spokenAnswerClips`. */
+export type ITranscribeScratchPadAnswerRequest = Omit<
+  TranscribeScratchPadAnswerRequest,
+  'audioBase64' | 'mimeType'
+> & { clipId: string };
+export type ITranscribeScratchPadAnswerApiResponse =
+  ApiResponse<TranscribeScratchPadAnswerResponse>;

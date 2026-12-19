@@ -5,6 +5,8 @@ import {
   type IScratchPadAttempt,
   type SaveScratchPadAnswerResponse,
 } from '@shared-types';
+import type { ISpokenAnswerClip } from '@studyforge/client-data/scratch-pad/spokenAnswerController';
+import type { SpokenAnswerAccess } from '../../../components/DocumentHtmlContent/SpokenAnswer';
 import { TocItem } from '../../../components/MarkdownRenderer';
 
 export interface IDocumentViewerPageContext {
@@ -37,7 +39,14 @@ export interface IDocumentViewerPageContext {
       sectionIndex: number,
       attempt: IScratchPadAttempt,
     ) => Promise<SaveScratchPadAnswerResponse>;
+    handleTranscribeScratchPad: (
+      sectionIndex: number,
+      question: string,
+      clip: ISpokenAnswerClip,
+    ) => Promise<string>;
     isExporting: boolean;
   };
+  /** Whether the learner's plan lets them speak scratch pad answers. */
+  spokenAnswerAccess: SpokenAnswerAccess;
   contentRef: React.RefObject<HTMLDivElement | null>;
 }

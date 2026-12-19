@@ -56,6 +56,7 @@ export { regenerateScratchPadQuestion } from './endpoints/scratch-pad-question';
 export { clearScratchPadAvoidedQuestions } from './endpoints/scratch-pad-clear';
 export { evaluateScratchPadAnswerCallable } from './endpoints/scratch-pad-evaluate';
 export { saveScratchPadAnswer } from './endpoints/scratch-pad-save';
+export { transcribeScratchPadAnswer } from './endpoints/scratch-pad-transcribe';
 
 export { reviseDocumentWithAI } from './endpoints/document-revise';
 

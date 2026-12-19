@@ -33,6 +33,7 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: [
+      'src/store/api/ScratchPad/**/*.spec.ts',
       'src/store/slices/agentComposerSlice.spec.ts',
       'src/components/AgentPanel/**/*.spec.tsx',
       'src/pages/HomePage/**/*.spec.ts',

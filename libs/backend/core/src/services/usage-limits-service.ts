@@ -7,9 +7,9 @@ import {
   buildUsagePeriodResetAt,
   calculateAgentLoopCredits,
   calculateRemainingCredits,
-  DEFAULT_USAGE_CREDIT_COSTS,
   resolveLegacySetupQuotaDefaults,
   resolveLivePeriodAllowance,
+  resolveMissingFeaturePolicy,
 } from '@shared-types/usage-limits';
 import type {
   GenerationKind,
@@ -94,7 +94,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
-function parseFeaturePolicies(value: unknown): IUsageFeaturePolicies | null {
+export function parseFeaturePolicies(value: unknown): IUsageFeaturePolicies | null {
   if (!isRecord(value)) {
     return null;
   }
@@ -124,10 +124,7 @@ function parseFeaturePolicies(value: unknown): IUsageFeaturePolicies | null {
 
   for (const kind of ALL_GENERATION_KINDS) {
     if (!policies[kind]) {
-      policies[kind] = {
-        enabled: true,
-        creditCost: DEFAULT_USAGE_CREDIT_COSTS[kind],
-      };
+      policies[kind] = resolveMissingFeaturePolicy(kind);
     }
   }
 

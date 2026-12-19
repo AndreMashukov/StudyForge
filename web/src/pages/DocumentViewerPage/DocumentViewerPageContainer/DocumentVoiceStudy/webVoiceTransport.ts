@@ -1,4 +1,5 @@
 import type Vapi from '@vapi-ai/web';
+import { releaseSpokenAnswerMicrophone } from '@studyforge/client-data/scratch-pad/spokenAnswerController';
 import type {
   IVoiceTransport,
   VoiceEventListener,
@@ -21,6 +22,7 @@ export function createWebVoiceTransport(
           'NotSupportedError',
         );
       }
+      await releaseSpokenAnswerMicrophone();
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const track = stream.getAudioTracks()[0];
       if (closed || !track) {

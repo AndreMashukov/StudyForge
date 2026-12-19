@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { LLM_TIMEOUT_MS, PROJECT_NUMBER, WORKSPACE_AGENT_KNOWLEDGE_PATH } from './config';
 import { proposeWithLlm } from './llm';
+import { readMigration } from './migrations';
 import { isAllowedMember, mergePlan, newRetryWorkers, validateProposal } from './plan-core';
 import { renderPlanMarkdown } from './render';
 import type { IFunctionExport, IReleaseFacts } from './schema';
@@ -35,8 +36,8 @@ function facts(overrides: Partial<IReleaseFacts> = {}): IReleaseFacts {
     migrations: {
       ledgerSeeded: true,
       pending: [
-        { script: 'backfill-new.ts', phase: 'post-functions', header: '/** @release-phase post-functions */', changedInDiff: true },
-        { script: 'untagged.ts', phase: null, header: '/** no tag */', changedInDiff: false },
+        { script: 'backfill-new.ts', phase: 'post-functions', required: false, header: '/** @release-phase post-functions */', changedInDiff: true },
+        { script: 'untagged.ts', phase: null, required: false, header: '/** no tag */', changedInDiff: false },
       ],
     },
     diff: { text: '', truncatedFiles: [], omittedFiles: [] },
@@ -278,6 +279,21 @@ describe('mergePlan', () => {
     const plan = mergePlan(facts(), { ...emptyProposal, migrations: [{ script: 'backfill-new.ts', reason: 'backs new field' }] }, 'model');
     expect(plan.migrations).toEqual([{ script: 'backfill-new.ts', phase: 'post-functions', reason: 'backs new field' }]);
     expect(plan.manualActions.join('\n')).toContain('untagged.ts');
+  });
+
+  it('runs a required migration even when the LLM leaves it out', () => {
+    const required = { script: 'gate-feature.ts', phase: 'pre-functions' as const, required: true, header: '', changedInDiff: true };
+    const base = facts();
+    const withRequired = facts({ migrations: { ledgerSeeded: true, pending: [...base.migrations.pending, required] } });
+    expect(mergePlan(withRequired, emptyProposal, 'model').migrations).toEqual([
+      { script: 'gate-feature.ts', phase: 'pre-functions', reason: 'tagged @release-required' },
+    ]);
+    const picked = { ...emptyProposal, migrations: [{ script: 'gate-feature.ts', reason: 'gates the feature' }] };
+    expect(mergePlan(withRequired, picked, 'model').migrations).toHaveLength(1);
+  });
+
+  it('marks the spoken answer policy migration as required before functions', () => {
+    expect(readMigration('add-scratch-pad-transcription-feature-policies.ts')).toMatchObject({ phase: 'pre-functions', required: true });
   });
 
   it('deploy-all ships every function and every tagged pending migration without an LLM', () => {

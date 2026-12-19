@@ -184,6 +184,11 @@ export function mergePlan(facts: IReleaseFacts, proposal: LlmProposal | null, mo
       const phase = phaseOf.get(migration.script);
       if (phase) selected.push({ script: migration.script, phase, reason: migration.reason });
     }
+    for (const entry of facts.migrations.pending) {
+      if (entry.required && entry.phase && !selected.some(({ script }) => script === entry.script)) {
+        selected.push({ script: entry.script, phase: entry.phase, reason: 'tagged @release-required' });
+      }
+    }
   }
   selected.sort((a, b) => a.phase.localeCompare(b.phase) || a.script.localeCompare(b.script));
 
