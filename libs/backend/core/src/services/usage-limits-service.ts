@@ -49,6 +49,7 @@ import {
   commitDailySlideDeckReservation,
   refundDailySlideDeckReservation,
   reserveStorageBytesForContext,
+  type IUserStorageLimitContext,
   type IUserUsageLimitsContext,
 } from './usage-quota-service';
 import {
@@ -131,22 +132,21 @@ export function parseFeaturePolicies(value: unknown): IUsageFeaturePolicies | nu
   return policies;
 }
 
-function parseUsageLimitsSetup(
+/** Everything in a stored setup except its feature policies. */
+function parseSetupLimits(
   id: string,
   data: FirebaseFirestore.DocumentData,
-): IUsageLimitsSetup | null {
+): Omit<IUsageLimitsSetup, 'featurePolicies'> | null {
   const name = typeof data.name === 'string' ? data.name.trim() : '';
   const monthlyCreditAllowance =
     typeof data.monthlyCreditAllowance === 'number'
       ? data.monthlyCreditAllowance
       : NaN;
-  const featurePolicies = parseFeaturePolicies(data.featurePolicies);
 
   if (
     !name ||
     !Number.isFinite(monthlyCreditAllowance) ||
-    monthlyCreditAllowance < 0 ||
-    !featurePolicies
+    monthlyCreditAllowance < 0
   ) {
     return null;
   }
@@ -175,10 +175,18 @@ function parseUsageLimitsSetup(
     monthlyCreditAllowance,
     storageLimitBytes,
     dailySlideDeckLimit,
-    featurePolicies,
     updatedAt: typeof data.updatedAt === 'string' ? data.updatedAt : undefined,
     updatedBy: typeof data.updatedBy === 'string' ? data.updatedBy : undefined,
   };
+}
+
+function parseUsageLimitsSetup(
+  id: string,
+  data: FirebaseFirestore.DocumentData,
+): IUsageLimitsSetup | null {
+  const limits = parseSetupLimits(id, data);
+  const featurePolicies = parseFeaturePolicies(data.featurePolicies);
+  return limits && featurePolicies ? { ...limits, featurePolicies } : null;
 }
 
 function usagePeriodRef(userId: string, periodKey: string) {
@@ -373,9 +381,7 @@ async function syncUsageSummaryDocument(
   return summary;
 }
 
-async function resolveUserUsageContext(
-  userId: string,
-): Promise<IUserUsageLimitsContext> {
+async function readAssignedSetup(userId: string) {
   const userSnapshot = await getFirestore()
     .collection(USERS_COLLECTION)
     .doc(userId)
@@ -428,15 +434,29 @@ async function resolveUserUsageContext(
     );
   }
 
-  const setup = parseUsageLimitsSetup(
-    setupSnapshot.id,
-    setupSnapshot.data() ?? {},
+  return {
+    userGroupId,
+    llmSetupId,
+    setupId: setupSnapshot.id,
+    setupData: setupSnapshot.data() ?? {},
+  };
+}
+
+function invalidSetupError(): UsageLimitError {
+  return new UsageLimitError(
+    'Usage limits setup data is invalid.',
+    'USAGE_LIMITS_SETUP_NOT_FOUND',
   );
+}
+
+async function resolveUserUsageContext(
+  userId: string,
+): Promise<IUserUsageLimitsContext> {
+  const { userGroupId, llmSetupId, setupId, setupData } =
+    await readAssignedSetup(userId);
+  const setup = parseUsageLimitsSetup(setupId, setupData);
   if (!setup) {
-    throw new UsageLimitError(
-      'Usage limits setup data is invalid.',
-      'USAGE_LIMITS_SETUP_NOT_FOUND',
-    );
+    throw invalidSetupError();
   }
 
   return {
@@ -445,6 +465,23 @@ async function resolveUserUsageContext(
     llmSetupId,
     setup,
   };
+}
+
+/**
+ * The user's plan limits without its feature policies. Many functions store
+ * files but never check features. Reading the policies here would put the feature
+ * list in their bundles and redeploy them all whenever a feature is added.
+ */
+async function resolveUserStorageLimitContext(
+  userId: string,
+): Promise<IUserStorageLimitContext> {
+  const { setupId, setupData } = await readAssignedSetup(userId);
+  const setup = parseSetupLimits(setupId, setupData);
+  if (!setup) {
+    throw invalidSetupError();
+  }
+
+  return { userId, setup };
 }
 
 async function appendUsageEvent(params: {
@@ -1318,7 +1355,7 @@ export async function reserveUserStorageBytes(
     return;
   }
 
-  const context = await resolveUserUsageLimitsContext(userId);
+  const context = await resolveUserStorageLimitContext(userId);
   await reserveStorageBytesForContext(context, requestedBytes);
 }
 

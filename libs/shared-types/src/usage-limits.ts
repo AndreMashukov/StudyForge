@@ -262,7 +262,11 @@ export interface IUsageLimitsProfilePreset {
   disabledKinds?: GenerationKind[];
 }
 
-export const USAGE_LIMITS_PROFILE_PRESETS: IUsageLimitsProfilePreset[] = [
+/**
+ * The presets without their disabled features. Quota lookups read this list, so
+ * the storage check does not carry the feature list into every function that has it.
+ */
+const PRESET_LIMITS: Omit<IUsageLimitsProfilePreset, 'disabledKinds'>[] = [
   {
     id: 'free',
     name: 'Free',
@@ -270,7 +274,6 @@ export const USAGE_LIMITS_PROFILE_PRESETS: IUsageLimitsProfilePreset[] = [
     monthlyCreditAllowance: 150,
     storageLimitBytes: FREE_TIER_STORAGE_LIMIT_BYTES,
     dailySlideDeckLimit: 1,
-    disabledKinds: FREE_TIER_DISABLED_KINDS,
   },
   {
     id: 'standard',
@@ -297,6 +300,14 @@ export const USAGE_LIMITS_PROFILE_PRESETS: IUsageLimitsProfilePreset[] = [
     dailySlideDeckLimit: 100,
   },
 ];
+
+// The PURE mark lets esbuild drop this list from functions that never use it.
+export const USAGE_LIMITS_PROFILE_PRESETS: IUsageLimitsProfilePreset[] =
+  /* @__PURE__ */ PRESET_LIMITS.map((preset) =>
+    preset.id === 'free'
+      ? { ...preset, disabledKinds: FREE_TIER_DISABLED_KINDS }
+      : preset,
+  );
 
 export function createDefaultFeaturePolicies(options?: {
   disabledKinds?: GenerationKind[];
@@ -395,7 +406,7 @@ export function resolveLegacySetupQuotaDefaults(setupName: string): {
   storageLimitBytes: number;
   dailySlideDeckLimit: number;
 } {
-  const preset = USAGE_LIMITS_PROFILE_PRESETS.find(
+  const preset = PRESET_LIMITS.find(
     (entry) => entry.name.toLowerCase() === setupName.trim().toLowerCase(),
   );
   if (preset) {
@@ -412,9 +423,7 @@ export function resolvePresetQuotaDefaults(presetId: string): {
   storageLimitBytes: number;
   dailySlideDeckLimit: number;
 } {
-  const preset = USAGE_LIMITS_PROFILE_PRESETS.find(
-    (entry) => entry.id === presetId,
-  );
+  const preset = PRESET_LIMITS.find((entry) => entry.id === presetId);
   if (preset) {
     return {
       storageLimitBytes: preset.storageLimitBytes,

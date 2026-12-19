@@ -52,4 +52,15 @@ describe('shared types in Firebase bundles', () => {
     const bundles = await Promise.all(unrelated.map(bundleEndpoint));
     expect(unrelated.filter((_, index) => bundles[index].includes(marker))).toEqual([]);
   });
+
+  // These functions store or read files, so they carry the storage check, which needs
+  // only the plan's limits. With the feature list in it, each new feature redeploys them.
+  it('keeps the plan feature list out of functions that only check storage', async () => {
+    const marker = 'scratchPadTranscription';
+    expect(await bundleEndpoint('getUsageSummary')).toContain(marker);
+    const storageOnly = ['syncDocumentSearchRecord', 'clearScratchPadAvoidedQuestions', 'startDocumentVoice'];
+    const bundles = await Promise.all(storageOnly.map(bundleEndpoint));
+    expect(bundles.every((bundle) => bundle.includes('storageLimitBytes'))).toBe(true);
+    expect(storageOnly.filter((_, index) => bundles[index].includes(marker))).toEqual([]);
+  });
 });

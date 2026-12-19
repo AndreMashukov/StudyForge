@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   calculateAgentLoopCredits,
   calculateRemainingCredits,
+  FREE_TIER_DISABLED_KINDS,
   resolveLivePeriodAllowance,
+  USAGE_LIMITS_PROFILE_PRESETS,
 } from './usage-limits';
 
 describe('resolveLivePeriodAllowance', () => {
@@ -87,5 +89,21 @@ describe('calculateAgentLoopCredits', () => {
         reservedCredits: 50,
       }),
     ).toBe(1);
+  });
+});
+
+describe('USAGE_LIMITS_PROFILE_PRESETS', () => {
+  it('disables features on the Free preset only', () => {
+    expect(
+      USAGE_LIMITS_PROFILE_PRESETS.map(({ id, disabledKinds }) => [
+        id,
+        disabledKinds,
+      ]),
+    ).toEqual([
+      ['free', FREE_TIER_DISABLED_KINDS],
+      ['standard', undefined],
+      ['pro', undefined],
+      ['power', undefined],
+    ]);
   });
 });

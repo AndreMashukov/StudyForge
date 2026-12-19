@@ -38,6 +38,12 @@ export interface IUserUsageLimitsContext {
   setup: IUsageLimitsSetup;
 }
 
+/** What the storage check needs to know about a user's plan. */
+export interface IUserStorageLimitContext {
+  userId: string;
+  setup: Pick<IUsageLimitsSetup, 'storageLimitBytes'>;
+}
+
 /** The per-user stored-bytes counter, for callers that adjust it inside their own transaction. */
 export function storageUsageDocRef(userId: string) {
   return storageUsageRef(userId);
@@ -117,7 +123,7 @@ export async function assertStorageQuotaAvailable(params: {
 }
 
 export async function reserveStorageBytesForContext(
-  context: IUserUsageLimitsContext,
+  context: IUserStorageLimitContext,
   requestedBytes: number,
 ): Promise<void> {
   if (!Number.isFinite(requestedBytes) || requestedBytes <= 0) {
