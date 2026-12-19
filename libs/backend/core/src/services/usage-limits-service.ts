@@ -46,7 +46,9 @@ import { UsageLimitError } from './usage-limit-error';
 import {
   buildDailySlideDeckUsageSummary,
   buildStorageUsageSummary,
-  reserveUserStorageBytes,
+  commitDailySlideDeckReservation,
+  refundDailySlideDeckReservation,
+  reserveStorageBytesForContext,
   type IUserUsageLimitsContext,
 } from './usage-quota-service';
 import {
@@ -58,7 +60,6 @@ export { UsageLimitError } from './usage-limit-error';
 export {
   adjustUserStorageUsage,
   releaseUserStorageReservation,
-  reserveUserStorageBytes,
   settleUserStorageReservation,
 } from './usage-quota-service';
 
@@ -1307,6 +1308,23 @@ export async function resolveUserUsageLimitsContext(
   return resolveUserUsageContext(userId);
 }
 
+/**
+ * Atomically reserves storage capacity by increasing usedBytes under the setup limit.
+ * Call settleUserStorageReservation after a successful write, or
+ * releaseUserStorageReservation if the write fails.
+ */
+export async function reserveUserStorageBytes(
+  userId: string,
+  requestedBytes: number,
+): Promise<void> {
+  if (!Number.isFinite(requestedBytes) || requestedBytes <= 0) {
+    return;
+  }
+
+  const context = await resolveUserUsageLimitsContext(userId);
+  await reserveStorageBytesForContext(context, requestedBytes);
+}
+
 export async function assertUserStorageQuotaAvailable(
   userId: string,
   requestedBytes: number,
@@ -1321,8 +1339,6 @@ export async function settleJobUsageReservation(params: {
   dailySlideDeckReservationId?: string;
 }): Promise<void> {
   if (params.dailySlideDeckReservationId) {
-    const { commitDailySlideDeckReservation, refundDailySlideDeckReservation } =
-      await import('./usage-quota-service');
     if (params.succeeded) {
       await commitDailySlideDeckReservation(
         params.userId,

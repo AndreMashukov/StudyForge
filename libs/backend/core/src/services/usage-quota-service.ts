@@ -116,27 +116,7 @@ export async function assertStorageQuotaAvailable(params: {
   await reserveStorageBytesForContext(params.context, params.requestedBytes);
 }
 
-/**
- * Atomically reserves storage capacity by increasing usedBytes under the setup limit.
- * Call settleUserStorageReservation after a successful write, or
- * releaseUserStorageReservation if the write fails.
- */
-export async function reserveUserStorageBytes(
-  userId: string,
-  requestedBytes: number,
-): Promise<void> {
-  if (!Number.isFinite(requestedBytes) || requestedBytes <= 0) {
-    return;
-  }
-
-  const { resolveUserUsageLimitsContext } = await import(
-    './usage-limits-service'
-  );
-  const context = await resolveUserUsageLimitsContext(userId);
-  await reserveStorageBytesForContext(context, requestedBytes);
-}
-
-async function reserveStorageBytesForContext(
+export async function reserveStorageBytesForContext(
   context: IUserUsageLimitsContext,
   requestedBytes: number,
 ): Promise<void> {

@@ -39,3 +39,17 @@ describe('provider pricing in Firebase bundles', () => {
     expect(billing.includes('2027-01-01')).toBe(false);
   });
 });
+
+describe('shared types in Firebase bundles', () => {
+  // Unused shared code in a bundle redeploys that function whenever the code changes.
+  // Usual cause: an `await import()` of a local module, or a load-time side effect.
+  it('keeps scratch pad code out of unrelated functions', async () => {
+    // Part of scratchPadAttemptSchema. A schema is a call, so esbuild keeps it unless
+    // the whole module is dropped; an unused constant would go either way.
+    const marker = '.uuid(),question:';
+    expect(await bundleEndpoint('evaluateScratchPadAnswerCallable')).toContain(marker);
+    const unrelated = ['createBillingPortalSession', 'stripeBillingWebhook', 'createApiKey', 'generateQuiz'];
+    const bundles = await Promise.all(unrelated.map(bundleEndpoint));
+    expect(unrelated.filter((_, index) => bundles[index].includes(marker))).toEqual([]);
+  });
+});

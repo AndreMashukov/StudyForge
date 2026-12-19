@@ -36,6 +36,7 @@ import {
   parseUserBillingState,
   shouldAssignPaidPlan,
 } from './billing-state';
+import { getUserUsageSummary } from './usage-limits-service';
 
 export {
   billingStateRef,
@@ -1289,7 +1290,6 @@ async function syncUserSubscription(
 async function syncUsageSummaryAfterBillingChange(
   userId: string,
 ): Promise<void> {
-  const { getUserUsageSummary } = await import('./usage-limits-service');
   const ref = billingStateRef(userId);
   for (let attempt = 0; attempt < 5; attempt += 1) {
     const before = await ref.get();
