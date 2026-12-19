@@ -72,7 +72,11 @@ export function VoiceStudyNoteScreen() {
           </View>
         ) : note ? (
           <View className="gap-4">
-            <Heading level={1}>Voice Study transcript</Heading>
+            <Heading level={1}>
+              {note.kind === 'scratchPad'
+                ? `Scratch pad: ${note.heading}`
+                : 'Voice Study transcript'}
+            </Heading>
             <Text tone="muted">
               {note.documentTitle} · {formatLocalDateTime(note.endedAt)}
             </Text>
@@ -130,7 +134,9 @@ export function VoiceStudyNoteScreen() {
       >
         <View className="gap-3">
           <Text>
-            This permanently deletes the saved Voice Study transcript.
+            {note?.kind === 'scratchPad'
+              ? 'This permanently deletes your saved answers for this scratch pad.'
+              : 'This permanently deletes the saved Voice Study transcript.'}
           </Text>
           {deletion.isError ? (
             <Text tone="destructive">Could not delete the note.</Text>

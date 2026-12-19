@@ -1,5 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import type { IScratchPad } from '@shared-types';
+import { Link } from 'react-router-dom';
+import {
+  SCRATCH_PAD_ANSWER_MAX_LENGTH,
+  SCRATCH_PAD_QUESTION_CHANGED_CODE,
+  type EvaluateScratchPadAnswerResponse,
+  type IScratchPad,
+  type IScratchPadAttempt,
+  type SaveScratchPadAnswerResponse,
+} from '@shared-types';
 import { Button } from '../ui/Button';
 import { Badge } from '../ui/Badge';
 import { Textarea } from '../ui/Textarea';
@@ -20,8 +28,25 @@ export interface IDocumentScratchPadBox {
   onClearMemory?: (sectionIndex: number) => Promise<void>;
   onEvaluate?: (
     sectionIndex: number,
+    question: string,
     userAnswer: string,
-  ) => Promise<{ score: number; hint?: string }>;
+  ) => Promise<EvaluateScratchPadAnswerResponse>;
+  onSaveAnswer?: (
+    sectionIndex: number,
+    attempt: IScratchPadAttempt,
+  ) => Promise<SaveScratchPadAnswerResponse>;
+}
+
+function isQuestionChangedError(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'data' in error &&
+    typeof error.data === 'object' &&
+    error.data !== null &&
+    'code' in error.data &&
+    error.data.code === SCRATCH_PAD_QUESTION_CHANGED_CODE
+  );
 }
 
 export function DocumentScratchPadBox({
@@ -29,14 +54,16 @@ export function DocumentScratchPadBox({
   onRegenerate,
   onClearMemory,
   onEvaluate,
+  onSaveAnswer,
 }: IDocumentScratchPadBox) {
   const [mode, setMode] = useState<ScratchPadInteractionMode>('reveal');
   const [revealed, setRevealed] = useState(false);
   const [typedAnswer, setTypedAnswer] = useState('');
-  const [checkResult, setCheckResult] = useState<{
-    score: number;
-    hint?: string;
-  } | null>(null);
+  const [checkResult, setCheckResult] = useState<EvaluateScratchPadAnswerResponse | null>(null);
+  // Graded answers that did not reach Notes. Kept while the learner moves on, so
+  // editing the answer or getting a new question does not lose them.
+  const [unsavedAttempts, setUnsavedAttempts] = useState<IScratchPadAttempt[]>([]);
+  const [isSaving, setIsSaving] = useState(false);
   const [isRegenerating, setIsRegenerating] = useState(false);
   const [isClearing, setIsClearing] = useState(false);
   const [isChecking, setIsChecking] = useState(false);
@@ -104,20 +131,53 @@ export function DocumentScratchPadBox({
     setCheckResult(null);
     setErrorMessage(null);
     try {
-      const result = await onEvaluate(pad.sectionIndex, submitted);
+      const result = await onEvaluate(pad.sectionIndex, pad.question, submitted);
+      const { note } = result;
+      if (note?.status === 'failed') {
+        setUnsavedAttempts((current) => [...current, note.attempt]);
+      }
       if (typedAnswerRef.current.trim() !== submitted) {
         return;
       }
       setCheckResult(result);
-    } catch {
+    } catch (error) {
       if (typedAnswerRef.current.trim() !== submitted) {
         return;
       }
-      setErrorMessage('Could not evaluate your answer. Try again.');
+      setErrorMessage(
+        isQuestionChangedError(error)
+          ? 'This question was replaced while you were answering. Reload the document to see the new one.'
+          : 'Could not evaluate your answer. Try again.',
+      );
     } finally {
       setIsChecking(false);
     }
-  }, [busy, onEvaluate, pad.sectionIndex, typedAnswer]);
+  }, [busy, onEvaluate, pad.question, pad.sectionIndex, typedAnswer]);
+
+  const handleRetrySave = useCallback(async () => {
+    if (!onSaveAnswer || isSaving) {
+      return;
+    }
+    setIsSaving(true);
+    try {
+      for (const attempt of unsavedAttempts) {
+        const { noteId } = await onSaveAnswer(pad.sectionIndex, attempt);
+        setUnsavedAttempts((current) =>
+          current.filter(({ id }) => id !== attempt.id),
+        );
+        setCheckResult((current) =>
+          current?.note?.status === 'failed' &&
+          current.note.attempt.id === attempt.id
+            ? { ...current, note: { status: 'saved', noteId } }
+            : current,
+        );
+      }
+    } catch {
+      // The answer stays listed as unsaved, so the learner can try again.
+    } finally {
+      setIsSaving(false);
+    }
+  }, [isSaving, onSaveAnswer, pad.sectionIndex, unsavedAttempts]);
 
   return (
     <div
@@ -186,6 +246,7 @@ export function DocumentScratchPadBox({
             onChange={(event) => handleAnswerChange(event.target.value)}
             placeholder="Type your answer"
             rows={3}
+            maxLength={SCRATCH_PAD_ANSWER_MAX_LENGTH}
             className="min-h-[72px] resize-y text-sm"
           />
           <div className="flex flex-wrap items-center gap-2">
@@ -222,6 +283,15 @@ export function DocumentScratchPadBox({
                   </TooltipContent>
                 </Tooltip>
               </TooltipProvider>
+            ) : null}
+            {checkResult?.note?.status === 'saved' ? (
+              <Link
+                to={`/note/${checkResult.note.noteId}`}
+                state={{ fromSource: true }}
+                className="text-sm text-primary underline-offset-4 hover:underline"
+              >
+                Saved to Notes
+              </Link>
             ) : null}
           </div>
         </div>
@@ -272,6 +342,28 @@ export function DocumentScratchPadBox({
           </span>
         ) : null}
       </div>
+      {unsavedAttempts.length ? (
+        <div className="mt-2 flex flex-wrap items-center gap-2" role="alert">
+          <p className="text-sm text-destructive">
+            {unsavedAttempts.length === 1
+              ? 'Your answer was graded but not saved to Notes.'
+              : `${unsavedAttempts.length} graded answers were not saved to Notes.`}
+          </p>
+          {onSaveAnswer ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={isSaving}
+              onClick={() => {
+                void handleRetrySave();
+              }}
+            >
+              {isSaving ? 'Saving…' : 'Save again'}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
       {errorMessage ? (
         <p className="mt-2 text-sm text-destructive">{errorMessage}</p>
       ) : null}

@@ -27,7 +27,7 @@ An ordinary, user-chosen directory where captures land when they are not started
 _Avoid_: Captures folder, inbox
 
 **Scratch pad**:
-On AI Prompt documents, one short open recall question and hidden answer per lesson section (each main `h2`, excluding Glossary and Examples). Stored on the document record, not inside the HTML body. Optional at generation time via the Scratchpad toggle. Each pad can remember prior replaced questions (`avoidedQuestions`) so Generate a different question avoids repeats; Reset clears that list only. Learners use Reveal mode to show the stored answer, or Type mode to submit an answer for a 1 to 10 score and an optional hint when not perfect.
+On AI Prompt documents, one short open recall question and hidden answer per lesson section (each main `h2`, excluding Glossary and Examples). Stored on the document record, not inside the HTML body. Optional at generation time via the Scratchpad toggle. Each pad can remember prior replaced questions (`avoidedQuestions`) so Generate a different question avoids repeats; Reset clears that list only. Learners use Reveal mode to show the stored answer, or Type mode to submit an answer for a 1 to 10 score and an optional hint when not perfect. Each scored answer is saved to the pad's **Scratch pad note**.
 _Avoid_: inline quiz, document Q&A box
 
 **Narration**:
@@ -71,6 +71,10 @@ _Avoid_: content, output, generated doc
 **Voice Study note**:
 The private HTML transcript of a learner’s Voice Study conversation, linked to the document discussed and listed under Notes in the directory where the call began. The note stays in that directory when the document moves and is deleted with the document or the note’s directory.
 _Avoid_: recording, call summary, artifact
+
+**Scratch pad note**:
+The private note that keeps a learner's scored answers for one **scratch pad**, listed under Notes beside **Voice Study notes**. There is exactly one per pad. Each question appears once, with every checked answer, its score and its hint below it, oldest first; a replaced question starts a new heading in the same note. Only scored answers are saved, and the stored reference answer is not. An answer is graded only against the question the learner saw. If saving fails, the learner is told and can save the graded answer again without another charge. The note follows its document between directories and is deleted with the document, but stays when an edit removes the document's scratch pads.
+_Avoid_: draft, answer history, artifact
 
 **Directory item order**:
 How a directory's contents are listed, identical on web and mobile (`directory-item-order.ts` in shared types). **Documents**: the learner's drag order when any document has one (ordered documents first), then the rest newest first; new documents land at the top. **Artifacts**: one list of every type, newest first, like a NotebookLM Studio panel. Artifacts have no manual order; a stored `sortOrder` on an artifact is ignored.

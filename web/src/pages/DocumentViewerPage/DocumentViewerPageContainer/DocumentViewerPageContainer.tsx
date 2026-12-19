@@ -478,6 +478,7 @@ export const DocumentViewerPageContainer = () => {
                       onRegenerateScratchPad={handlers.handleRegenerateScratchPad}
                       onClearScratchPadMemory={handlers.handleClearScratchPadMemory}
                       onEvaluateScratchPad={handlers.handleEvaluateScratchPad}
+                      onSaveScratchPadAnswer={handlers.handleSaveScratchPadAnswer}
                     />
                   </>
                 ) : (

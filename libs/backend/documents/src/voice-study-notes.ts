@@ -4,7 +4,7 @@ import {
   randomUUID,
   timingSafeEqual,
 } from 'node:crypto';
-import { Timestamp } from 'firebase-admin/firestore';
+import { Timestamp, type DocumentSnapshot } from 'firebase-admin/firestore';
 import { z } from 'zod';
 import type { IVoiceStudyNoteSummary } from '@shared-types';
 import { FirestorePaths } from '@study-forge/backend-core/lib/firestore-paths';
@@ -69,7 +69,7 @@ export async function createVoiceStudySession(
   };
 }
 
-function htmlText(text: string) {
+export function htmlText(text: string) {
   return text
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -172,6 +172,14 @@ export async function saveVoiceStudyReport(
   });
 }
 
+export function isScratchPadNote(note: DocumentSnapshot) {
+  return note.get('kind') === 'scratchPad';
+}
+
+/**
+ * Deletes the notes of a removed document or folder. Scratch pad notes belong to
+ * their document, so removing a folder leaves them to the document's own cleanup.
+ */
 export async function deleteVoiceStudyNotes(
   userId: string,
   field: 'documentId' | 'directoryId',
@@ -181,15 +189,19 @@ export async function deleteVoiceStudyNotes(
   const query = FirestorePaths.notes(userId)
     .where(field, '==', id)
     .limit(pageSize);
+  let pageQuery = query;
   for (;;) {
-    const page = await query.get();
+    const page = await pageQuery.get();
     if (page.empty) return;
     const batch = query.firestore.batch();
-    for (const { ref } of page.docs) {
+    for (const note of page.docs) {
+      if (field === 'directoryId' && isScratchPadNote(note)) continue;
+      const { ref } = note;
       batch.delete(ref.collection('noteContent').doc('html'));
       batch.delete(ref);
     }
     await batch.commit();
     if (page.size < pageSize) return;
+    pageQuery = query.startAfter(page.docs[page.docs.length - 1]);
   }
 }

@@ -6,6 +6,8 @@ import type {
   EvaluateScratchPadAnswerResponse,
   RegenerateScratchPadQuestionRequest,
   RegenerateScratchPadQuestionResponse,
+  SaveScratchPadAnswerRequest,
+  SaveScratchPadAnswerResponse,
 } from '@shared-types';
 
 export type IRegenerateScratchPadQuestionRequest =
@@ -24,3 +26,7 @@ export type IClearScratchPadAvoidedQuestionsApiResponse =
 export type IEvaluateScratchPadAnswerRequest = EvaluateScratchPadAnswerRequest;
 export type IEvaluateScratchPadAnswerApiResponse =
   ApiResponse<EvaluateScratchPadAnswerResponse>;
+
+export type ISaveScratchPadAnswerRequest = SaveScratchPadAnswerRequest;
+export type ISaveScratchPadAnswerApiResponse =
+  ApiResponse<SaveScratchPadAnswerResponse>;

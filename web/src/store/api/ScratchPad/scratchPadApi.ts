@@ -6,6 +6,8 @@ import type {
   IEvaluateScratchPadAnswerRequest,
   IRegenerateScratchPadQuestionApiResponse,
   IRegenerateScratchPadQuestionRequest,
+  ISaveScratchPadAnswerApiResponse,
+  ISaveScratchPadAnswerRequest,
 } from './IScratchPadApi';
 
 export const scratchPadApi = baseApi.injectEndpoints({
@@ -40,6 +42,16 @@ export const scratchPadApi = baseApi.injectEndpoints({
         timeout: 120_000,
       }),
     }),
+    saveScratchPadAnswer: builder.mutation<
+      ISaveScratchPadAnswerApiResponse,
+      ISaveScratchPadAnswerRequest
+    >({
+      query: (data) => ({
+        functionName: 'saveScratchPadAnswer',
+        data,
+        timeout: 60_000,
+      }),
+    }),
   }),
 });
 
@@ -47,4 +59,5 @@ export const {
   useRegenerateScratchPadQuestionMutation,
   useClearScratchPadAvoidedQuestionsMutation,
   useEvaluateScratchPadAnswerMutation,
+  useSaveScratchPadAnswerMutation,
 } = scratchPadApi;

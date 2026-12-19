@@ -2209,15 +2209,7 @@ export {
   type IDocumentHtmlRenderSection,
   type ILessonSection,
 } from './document-html-sections';
-export type {
-  ClearScratchPadAvoidedQuestionsRequest,
-  ClearScratchPadAvoidedQuestionsResponse,
-  EvaluateScratchPadAnswerRequest,
-  EvaluateScratchPadAnswerResponse,
-  IScratchPad,
-  RegenerateScratchPadQuestionRequest,
-  RegenerateScratchPadQuestionResponse,
-} from './scratch-pad';
+export * from './scratch-pad';
 
 export type {
   ILlmGenerationFlowBaseSettings,

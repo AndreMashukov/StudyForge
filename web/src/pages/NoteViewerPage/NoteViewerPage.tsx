@@ -77,7 +77,11 @@ export function NoteViewerPage() {
         {note && !isError ? (
           <article className="space-y-6 px-2 pb-16">
             <header className="space-y-3 border-b border-border pb-4">
-              <h1 className="text-2xl font-semibold">Voice Study transcript</h1>
+              <h1 className="break-words text-2xl font-semibold">
+                {note.kind === 'scratchPad'
+                  ? `Scratch pad: ${note.heading}`
+                  : 'Voice Study transcript'}
+              </h1>
               <p className="break-words text-sm text-muted-foreground">
                 {note.documentTitle} ·{' '}
                 <time dateTime={note.endedAt}>
@@ -113,7 +117,9 @@ export function NoteViewerPage() {
             <DialogHeader>
               <DialogTitle>Delete note?</DialogTitle>
               <DialogDescription>
-                This permanently deletes the saved Voice Study transcript.
+                {note?.kind === 'scratchPad'
+                  ? 'This permanently deletes your saved answers for this scratch pad.'
+                  : 'This permanently deletes the saved Voice Study transcript.'}
               </DialogDescription>
             </DialogHeader>
             {deleteError ? (

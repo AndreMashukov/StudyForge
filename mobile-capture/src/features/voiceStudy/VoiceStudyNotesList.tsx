@@ -89,8 +89,16 @@ export function VoiceStudyNotesList({
         notes.map((note) => (
           <ItemRow
             key={note.id}
-            title={note.documentTitle}
-            subtitle={formatLocalDateTime(note.endedAt)}
+            title={
+              note.kind === 'scratchPad'
+                ? `Scratch pad: ${note.heading}`
+                : note.documentTitle
+            }
+            subtitle={
+              note.kind === 'scratchPad'
+                ? `${note.documentTitle} · ${formatLocalDateTime(note.endedAt)}`
+                : formatLocalDateTime(note.endedAt)
+            }
             icon="notes"
             onPress={() =>
               router.push({ pathname: '/note/[id]', params: { id: note.id } })

@@ -1,4 +1,10 @@
-import { DocumentContentFormat, DocumentEnhanced } from '@shared-types';
+import {
+  DocumentContentFormat,
+  DocumentEnhanced,
+  type EvaluateScratchPadAnswerResponse,
+  type IScratchPadAttempt,
+  type SaveScratchPadAnswerResponse,
+} from '@shared-types';
 import { TocItem } from '../../../components/MarkdownRenderer';
 
 export interface IDocumentViewerPageContext {
@@ -24,8 +30,13 @@ export interface IDocumentViewerPageContext {
     handleClearScratchPadMemory: (sectionIndex: number) => Promise<void>;
     handleEvaluateScratchPad: (
       sectionIndex: number,
+      question: string,
       userAnswer: string,
-    ) => Promise<{ score: number; hint?: string }>;
+    ) => Promise<EvaluateScratchPadAnswerResponse>;
+    handleSaveScratchPadAnswer: (
+      sectionIndex: number,
+      attempt: IScratchPadAttempt,
+    ) => Promise<SaveScratchPadAnswerResponse>;
     isExporting: boolean;
   };
   contentRef: React.RefObject<HTMLDivElement | null>;

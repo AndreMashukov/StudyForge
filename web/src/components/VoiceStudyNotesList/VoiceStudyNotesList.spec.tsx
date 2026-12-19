@@ -22,6 +22,13 @@ it('shows the Notes count and links to each transcript in the selected directory
           documentTitle: 'Cells',
           endedAt: '2026-12-01T05:00:00.000Z',
         },
+        {
+          id: 'scratch-pad-cells-0',
+          kind: 'scratchPad',
+          heading: 'Membranes',
+          documentTitle: 'Cells',
+          endedAt: '2026-12-01T04:00:00.000Z',
+        },
       ],
     },
   });
@@ -41,6 +48,7 @@ it('shows the Notes count and links to each transcript in the selected directory
   expect(markup.indexOf('>Notes<')).toBeLessThan(markup.indexOf('>Chats<'));
   expect(markup).toContain('href="/note/call-1"');
   expect(markup).toContain('>Cells<');
+  expect(markup).toContain('Scratch pad: Membranes');
   expect(useListNotes).toHaveBeenCalledWith(
     {
       userId: 'learner',

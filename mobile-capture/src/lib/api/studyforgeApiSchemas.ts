@@ -147,11 +147,6 @@ export const startGenerationResponseSchema = z
   })
   .passthrough();
 
-export const evaluateScratchPadAnswerResponseSchema = z.object({
-  success: z.boolean(),
-  data: z.object({ score: z.number(), hint: z.string().optional() }),
-});
-
 export function parseCallableResponse<T>(
   schema: z.ZodType<T>,
   data: unknown,
@@ -174,7 +169,4 @@ export type IGenerateFromScreenshotResponse = z.infer<
 >;
 export type IStartGenerationResponse = z.infer<
   typeof startGenerationResponseSchema
->;
-export type IEvaluateScratchPadAnswerResponse = z.infer<
-  typeof evaluateScratchPadAnswerResponseSchema
 >;

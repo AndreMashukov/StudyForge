@@ -10,6 +10,7 @@ export interface ITextInputField extends Pick<
   | 'keyboardType'
   | 'multiline'
   | 'numberOfLines'
+  | 'maxLength'
   | 'editable'
 > {
   className?: string;

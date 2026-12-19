@@ -12,6 +12,7 @@ export function TextInputField({
   keyboardType,
   multiline,
   numberOfLines,
+  maxLength,
   editable = true,
   className,
 }: ITextInputField) {
@@ -26,6 +27,7 @@ export function TextInputField({
       keyboardType={keyboardType}
       multiline={multiline}
       numberOfLines={numberOfLines}
+      maxLength={maxLength}
       editable={editable}
       textAlignVertical={multiline ? 'top' : 'center'}
       className={cn(

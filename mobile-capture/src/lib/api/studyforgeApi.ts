@@ -12,12 +12,15 @@ import type {
   CreateDocumentFromUrlRequest,
   CreateDocumentRequest,
   EvaluateScratchPadAnswerRequest,
+  EvaluateScratchPadAnswerResponse,
   GenerateFlashcardsRequest,
   GenerateFromScreenshotRequest,
   GenerateQuizRequest,
   EvaluateDocumentNarratabilityResponse,
   QuoteDocumentNarrationResponse,
   RemoveDocumentNarrationResponse,
+  SaveScratchPadAnswerRequest,
+  SaveScratchPadAnswerResponse,
   StartDocumentNarrationRequest,
   StartDocumentNarrationResponse,
   StartDocumentVoiceSessionRequest,
@@ -26,9 +29,11 @@ import {
   approveAgentLibraryChangesResponseSchema,
   cancelAgentTurnResponseSchema,
   evaluateDocumentNarratabilityResponseSchema,
+  evaluateScratchPadAnswerResponseSchema,
   NARRATION_PRICE_CHANGED_CODE,
   quoteDocumentNarrationResponseSchema,
   removeDocumentNarrationResponseSchema,
+  saveScratchPadAnswerResponseSchema,
   startAgentTurnResponseSchema,
   listSuggestedAgentPromptsResponseSchema,
   startDocumentNarrationResponseSchema,
@@ -38,9 +43,7 @@ import { functions, waitForAppCheckReady } from '../firebase';
 import { fetchDirectoryTreeFromFirestore } from './directoryTreeFirestore';
 import {
   createDocumentResponseSchema,
-  evaluateScratchPadAnswerResponseSchema,
   generateFromScreenshotResponseSchema,
-  IEvaluateScratchPadAnswerResponse,
   IStartGenerationResponse,
   startGenerationResponseSchema,
   getDirectoryTreeResponseSchema,
@@ -169,11 +172,24 @@ export async function generateFlashcards(
 
 export async function evaluateScratchPadAnswer(
   request: EvaluateScratchPadAnswerRequest,
-): Promise<IEvaluateScratchPadAnswerResponse['data']> {
-  const response = await callFunction(
+): Promise<EvaluateScratchPadAnswerResponse> {
+  const response = await callSharedFunction(
     'evaluateScratchPadAnswerCallable',
     request,
     evaluateScratchPadAnswerResponseSchema,
+    60_000,
+  );
+  return response.data;
+}
+
+/** Retries saving a graded answer to Notes, without grading or charging again. */
+export async function saveScratchPadAnswer(
+  request: SaveScratchPadAnswerRequest,
+): Promise<SaveScratchPadAnswerResponse> {
+  const response = await callSharedFunction(
+    'saveScratchPadAnswer',
+    request,
+    saveScratchPadAnswerResponseSchema,
     60_000,
   );
   return response.data;

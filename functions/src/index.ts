@@ -50,10 +50,12 @@ export { startDocumentVoice, documentVoiceReport } from './endpoints/document-vo
 export {
   deleteNotesForRemovedDocument,
   deleteNotesForRemovedDirectory,
+  moveNotesWithDocument,
 } from './triggers/voice-study-notes';
 export { regenerateScratchPadQuestion } from './endpoints/scratch-pad-question';
 export { clearScratchPadAvoidedQuestions } from './endpoints/scratch-pad-clear';
 export { evaluateScratchPadAnswerCallable } from './endpoints/scratch-pad-evaluate';
+export { saveScratchPadAnswer } from './endpoints/scratch-pad-save';
 
 export { reviseDocumentWithAI } from './endpoints/document-revise';
 

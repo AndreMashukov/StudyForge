@@ -60,8 +60,19 @@ export function VoiceStudyNotesList({ scope }: IVoiceStudyNotesList) {
                   className="shrink-0 text-muted-foreground"
                   aria-hidden="true"
                 />
-                <span className="min-w-0 flex-1 break-words font-medium">
-                  {note.documentTitle}
+                <span className="min-w-0 flex-1 break-words">
+                  {note.kind === 'scratchPad' ? (
+                    <>
+                      <span className="block font-medium">
+                        Scratch pad: {note.heading}
+                      </span>
+                      <span className="block text-sm text-muted-foreground">
+                        {note.documentTitle}
+                      </span>
+                    </>
+                  ) : (
+                    <span className="font-medium">{note.documentTitle}</span>
+                  )}
                 </span>
                 <time
                   className="shrink-0 text-xs text-muted-foreground"

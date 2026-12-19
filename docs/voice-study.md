@@ -2,7 +2,7 @@
 
 Open a document in the StudyForge web or mobile reader and select **Talk**. You can ask questions about the document in English, interrupt the tutor by speaking, mute your microphone, or select **Quiz me** for three spoken practice questions. The quiz ends with spoken feedback and a written recap.
 
-After a call with speech, StudyForge saves a private HTML transcript in **Notes**. Open it from the directory where the call started or from **Notes** in the document reader. A note links back to the document and keeps its original directory when the document moves. Deleting the note, its source document, or its original directory removes the saved transcript.
+After a call with speech, StudyForge saves a private HTML transcript in **Notes**. Open it from the directory where the call started or from **Notes** in the document reader. A note links back to the document and keeps its original directory when the document moves. Deleting the note, its source document, or its original directory removes the saved transcript. **Notes** also lists scratch pad notes, which follow their document instead (see `CONTEXT.md`).
 
 StudyForge owns document access, call creation, rate limits, and the reader UI. Vapi runs the live tutor. The browser exchanges audio with the call through a Daily room. Firebase handles the setup request and document lookup.
 

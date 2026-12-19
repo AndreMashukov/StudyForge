@@ -1,5 +1,10 @@
 import { memo, useEffect, useMemo, useState, type ReactNode } from 'react';
-import type { IScratchPad } from '@shared-types';
+import type {
+  EvaluateScratchPadAnswerResponse,
+  IScratchPad,
+  IScratchPadAttempt,
+  SaveScratchPadAnswerResponse,
+} from '@shared-types';
 import { splitDocumentHtmlRenderSections } from '@shared-types';
 import { MermaidDiagram } from '../MermaidDiagram';
 import { CodeBlock } from '../MarkdownRenderer/CodeBlock/CodeBlock';
@@ -193,6 +198,7 @@ export const DocumentHtmlContent = memo(function DocumentHtmlContent({
   onRegenerateScratchPad,
   onClearScratchPadMemory,
   onEvaluateScratchPad,
+  onSaveScratchPadAnswer,
 }: {
   html: string;
   className?: string;
@@ -201,8 +207,13 @@ export const DocumentHtmlContent = memo(function DocumentHtmlContent({
   onClearScratchPadMemory?: (sectionIndex: number) => Promise<void>;
   onEvaluateScratchPad?: (
     sectionIndex: number,
+    question: string,
     userAnswer: string,
-  ) => Promise<{ score: number; hint?: string }>;
+  ) => Promise<EvaluateScratchPadAnswerResponse>;
+  onSaveScratchPadAnswer?: (
+    sectionIndex: number,
+    attempt: IScratchPadAttempt,
+  ) => Promise<SaveScratchPadAnswerResponse>;
 }) {
   const sections = useMemo(() => splitDocumentHtmlRenderSections(html), [html]);
   const padBySection = useMemo(() => {
@@ -243,6 +254,7 @@ export const DocumentHtmlContent = memo(function DocumentHtmlContent({
                   onRegenerate={onRegenerateScratchPad}
                   onClearMemory={onClearScratchPadMemory}
                   onEvaluate={onEvaluateScratchPad}
+                  onSaveAnswer={onSaveScratchPadAnswer}
                 />
               ) : null}
             </div>

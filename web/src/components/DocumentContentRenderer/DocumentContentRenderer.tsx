@@ -1,7 +1,10 @@
 import { useEffect, useMemo } from 'react';
 import {
   DocumentContentFormat,
+  type EvaluateScratchPadAnswerResponse,
   type IScratchPad,
+  type IScratchPadAttempt,
+  type SaveScratchPadAnswerResponse,
   resolveDocumentContentFormat,
 } from '@shared-types';
 import { MarkdownRenderer, TocItem } from '../MarkdownRenderer';
@@ -19,8 +22,13 @@ export interface IDocumentContentRenderer {
   onClearScratchPadMemory?: (sectionIndex: number) => Promise<void>;
   onEvaluateScratchPad?: (
     sectionIndex: number,
+    question: string,
     userAnswer: string,
-  ) => Promise<{ score: number; hint?: string }>;
+  ) => Promise<EvaluateScratchPadAnswerResponse>;
+  onSaveScratchPadAnswer?: (
+    sectionIndex: number,
+    attempt: IScratchPadAttempt,
+  ) => Promise<SaveScratchPadAnswerResponse>;
 }
 
 function generateHtmlToc(content: string): TocItem[] {
@@ -52,6 +60,7 @@ export function DocumentContentRenderer({
   onRegenerateScratchPad,
   onClearScratchPadMemory,
   onEvaluateScratchPad,
+  onSaveScratchPadAnswer,
 }: IDocumentContentRenderer) {
   const format = resolveDocumentContentFormat(contentFormat);
   const bodyHtml = useMemo(
@@ -79,6 +88,7 @@ export function DocumentContentRenderer({
         onRegenerateScratchPad={onRegenerateScratchPad}
         onClearScratchPadMemory={onClearScratchPadMemory}
         onEvaluateScratchPad={onEvaluateScratchPad}
+        onSaveScratchPadAnswer={onSaveScratchPadAnswer}
       />
     );
   }

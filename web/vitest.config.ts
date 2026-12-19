@@ -40,6 +40,7 @@ export default defineConfig({
       'src/pages/DocumentViewerPage/**/*.spec.tsx',
       'src/pages/NoteViewerPage/**/*.spec.tsx',
       'src/components/VoiceStudyNotesList/*.spec.tsx',
+      'src/components/DocumentHtmlContent/*.spec.tsx',
       'src/services/dashboardArtifacts.spec.ts',
       'src/services/statistics*.spec.ts',
       'src/services/studyTimeTracker.spec.ts',

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { deleteApp, initializeApp } from 'firebase-admin/app';
@@ -29,6 +30,10 @@ import {
   deleteVoiceStudyNotes,
   saveVoiceStudyReport,
 } from '../libs/backend/documents/src/voice-study-notes';
+import {
+  moveScratchPadNotes,
+  saveScratchPadAttempt,
+} from '../libs/backend/documents/src/scratch-pad/scratch-pad-notes';
 
 const PROJECT_ID = 'demo-study-forge-rules-test';
 const OWNER_UID = 'owner-user';
@@ -52,6 +57,9 @@ async function seedDocument(
 }
 
 describe('firestore.rules client write hardening', () => {
+  const app = initializeApp({ projectId: PROJECT_ID });
+  const adminDb = getFirestore(app);
+
   beforeAll(async () => {
     testEnv = await initializeTestEnvironment({
       projectId: PROJECT_ID,
@@ -62,6 +70,7 @@ describe('firestore.rules client write hardening', () => {
   });
 
   afterAll(async () => {
+    await deleteApp(app);
     await testEnv.cleanup();
   });
 
@@ -75,8 +84,6 @@ describe('firestore.rules client write hardening', () => {
     const notePath = `${root}/notes/${callId}`;
     const contentPath = `${notePath}/noteContent/html`;
     const endedAt = '2026-12-01T05:00:00.000Z';
-    const app = initializeApp({ projectId: PROJECT_ID });
-    const adminDb = getFirestore(app);
     const report = {
       message: {
         type: 'end-of-call-report', endedAt, call: { id: callId },
@@ -96,8 +103,6 @@ describe('firestore.rules client write hardening', () => {
       if (directoryId) await adminDb.doc(`${root}/directories/${directoryId}`).set({ name: 'Biology' });
       return createVoiceStudySession(OWNER_UID, 'source', directoryId);
     }
-
-    afterAll(async () => { await deleteApp(app); });
 
     it('checks the token, binds the call, and saves a partial transcript once after disconnect', async () => {
       const session = await startSession('original');
@@ -193,6 +198,119 @@ describe('firestore.rules client write hardening', () => {
       expect(await saveVoiceStudyReport(session.credential, fallback)).toMatchObject({ outcome: 'already-processed' });
       expect((await adminDb.doc(notePath).get()).exists).toBe(false);
       expect((await adminDb.doc(contentPath).get()).exists).toBe(false);
+    });
+  });
+
+  describe('Scratch pad notes', () => {
+    const root = `users/${OWNER_UID}`;
+    const notePath = `${root}/notes/scratch-pad-source-2`;
+    const contentPath = `${notePath}/noteContent/html`;
+    const source = adminDb.doc(`${root}/documents/source`);
+    const question = 'Why is the membrane selective?';
+
+    function check(attempt: { id?: string; question: string; answer: string; score: number; hint?: string }) {
+      return saveScratchPadAttempt({
+        userId: OWNER_UID, documentId: 'source', sectionIndex: 2, heading: 'Membranes',
+        attempt: { id: randomUUID(), ...attempt },
+      });
+    }
+    async function savedHtml() {
+      return String((await adminDb.doc(contentPath).get()).get('html'));
+    }
+
+    beforeEach(async () => { await source.set({ title: 'Cells', directoryId: 'original' }); });
+    it('keeps one note per scratch pad and lists each answer under its question', async () => {
+      expect(await check({ question, answer: 'It has <holes>', score: 4, hint: 'Think & retry' }))
+        .toBe('scratch-pad-source-2');
+      await check({ question, answer: 'Lipid bilayer', score: 10 });
+      await check({ question: 'What is a channel?', answer: 'A protein', score: 8 });
+
+      expect((await adminDb.collection(`${root}/notes`).get()).size).toBe(1);
+      expect((await adminDb.doc(notePath).get()).data()).toMatchObject({
+        kind: 'scratchPad', heading: 'Membranes', documentId: 'source', documentTitle: 'Cells', directoryId: 'original',
+      });
+      const html = await savedHtml();
+      expect(html.split(question)).toHaveLength(2);
+      const order = [
+        question, 'It has &lt;holes&gt;', '4/10', 'Think &amp; retry',
+        'Lipid bilayer', '10/10', 'What is a channel?', 'A protein', '8/10',
+      ].map((text) => html.indexOf(text));
+      expect(order).not.toContain(-1);
+      expect(order).toEqual([...order].sort((a, b) => a - b));
+    });
+
+    it('saves a retried answer once, under its own question', async () => {
+      const attempt = { id: randomUUID(), question, answer: 'Saved late', score: 6 };
+      await check({ question, answer: 'First', score: 5 });
+      await check({ question: 'What is a channel?', answer: 'A protein', score: 8 });
+      expect(await check(attempt)).toBe('scratch-pad-source-2');
+      expect(await check(attempt)).toBe('scratch-pad-source-2');
+
+      const html = await savedHtml();
+      expect(html.split('Saved late')).toHaveLength(2);
+      expect(html.split(question)).toHaveLength(2);
+      expect(html.indexOf('Saved late')).toBeLessThan(html.indexOf('What is a channel?'));
+    });
+
+    it('keeps every answer when checks finish together', async () => {
+      await Promise.all(['one', 'two', 'three'].map((answer) => check({ question, answer, score: 5 })));
+      const html = await savedHtml();
+      for (const answer of ['one', 'two', 'three']) expect(html).toContain(`<br>${answer}</p>`);
+    });
+
+    it('drops the oldest answers before the note outgrows Firestore', async () => {
+      for (let index = 0; index < 20; index += 1) {
+        await check({ question, answer: `#${index} ${'&'.repeat(9_000)}`, score: 5 });
+      }
+      const html = await savedHtml();
+      expect(html).toContain('<br>#19 ');
+      expect(html).not.toContain('<br>#0 ');
+      expect(html).toContain(question);
+    });
+
+    it('moves with its document, survives its old folder, and is deleted with the document', async () => {
+      await check({ question, answer: 'Lipids', score: 7 });
+      await source.update({ directoryId: 'next' });
+      await moveScratchPadNotes(OWNER_UID, 'source');
+      expect((await adminDb.doc(notePath).get()).get('directoryId')).toBe('next');
+
+      await deleteVoiceStudyNotes(OWNER_UID, 'directoryId', 'next');
+      expect((await adminDb.doc(notePath).get()).exists).toBe(true);
+
+      await source.delete();
+      await deleteVoiceStudyNotes(OWNER_UID, 'documentId', 'source');
+      expect((await adminDb.doc(notePath).get()).exists).toBe(false);
+      expect((await adminDb.doc(contentPath).get()).exists).toBe(false);
+      expect(await check({ question, answer: 'Too late', score: 7 })).toBeNull();
+      expect((await adminDb.doc(notePath).get()).exists).toBe(false);
+    });
+
+    it('deletes every transcript in a folder that also holds many scratch pad notes', async () => {
+      const batch = adminDb.batch();
+      for (let index = 0; index < 260; index += 1) {
+        batch.set(adminDb.doc(`${root}/notes/a-${index}`), { kind: 'scratchPad', directoryId: 'original' });
+      }
+      batch.set(adminDb.doc(`${root}/notes/z-call`), { directoryId: 'original' });
+      await batch.commit();
+      await deleteVoiceStudyNotes(OWNER_UID, 'directoryId', 'original');
+      expect((await adminDb.doc(`${root}/notes/z-call`).get()).exists).toBe(false);
+      expect((await adminDb.collection(`${root}/notes`).count().get()).data().count).toBe(260);
+    });
+
+    it('lets only the owner read it, and starts fresh after the owner deletes it', async () => {
+      await check({ question, answer: 'First try', score: 3 });
+      const owner = testEnv.authenticatedContext(OWNER_UID, { email_verified: true }).firestore();
+      const other = testEnv.authenticatedContext(OTHER_UID, { email_verified: true }).firestore();
+      await assertSucceeds(getDoc(doc(owner, contentPath)));
+      await assertFails(getDoc(doc(other, contentPath)));
+      await assertFails(updateDoc(doc(owner, contentPath), { html: 'modified' }));
+
+      const batch = writeBatch(owner);
+      batch.delete(doc(owner, notePath));
+      batch.delete(doc(owner, contentPath));
+      await assertSucceeds(batch.commit());
+      await check({ question, answer: 'Second try', score: 9 });
+      expect(await savedHtml()).not.toContain('First try');
     });
   });
 

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { defineSecret } from 'firebase-functions/params';
 import { langsmithApiKey } from '../langsmith-secret';
@@ -7,12 +8,16 @@ import { throwCallableError } from '@study-forge/backend-core/lib/callable-error
 import { withUsageReservation } from '@study-forge/backend-generation/generation-limits';
 import { DocumentCrudService } from '@study-forge/backend-documents/document-crud';
 import { evaluateScratchPadAnswer } from '@study-forge/backend-documents/scratch-pad';
+import { saveScratchPadAttempt } from '@study-forge/backend-documents/scratch-pad/scratch-pad-notes';
 import { extractBodyHtml } from '@study-forge/backend-documents/document-html/html-utils';
 import { resolveEffectiveRules } from '@study-forge/backend-directories/rule-resolution';
 import {
   type EvaluateScratchPadAnswerRequest,
   type EvaluateScratchPadAnswerResponse,
+  type IScratchPadAttempt,
   RuleApplicability,
+  SCRATCH_PAD_ANSWER_MAX_LENGTH,
+  SCRATCH_PAD_QUESTION_CHANGED_CODE,
   resolveDocumentContentFormat,
   splitLessonH2Sections,
 } from '@shared-types';
@@ -48,6 +53,12 @@ export const evaluateScratchPadAnswerCallable = onCall(
       if (!trimmedAnswer) {
         throw new HttpsError('invalid-argument', 'Answer cannot be empty.');
       }
+      if (trimmedAnswer.length > SCRATCH_PAD_ANSWER_MAX_LENGTH) {
+        throw new HttpsError(
+          'invalid-argument',
+          `Answer is too long. Keep it under ${SCRATCH_PAD_ANSWER_MAX_LENGTH} characters.`,
+        );
+      }
 
       const document = await DocumentCrudService.getDocumentWithContent(
         userId,
@@ -77,6 +88,13 @@ export const evaluateScratchPadAnswerCallable = onCall(
       );
       if (!existingPad) {
         throw new HttpsError('not-found', 'No scratch pad found for this section.');
+      }
+      if (data.question !== undefined && data.question !== existingPad.question) {
+        throw new HttpsError(
+          'failed-precondition',
+          'This question was replaced while you were answering. Reload the document to see the new one.',
+          { code: SCRATCH_PAD_QUESTION_CHANGED_CODE },
+        );
       }
 
       const bodyHtml = extractBodyHtml(document.content?.trim() ?? '');
@@ -123,6 +141,32 @@ export const evaluateScratchPadAnswerCallable = onCall(
         },
       );
 
+      const attempt: IScratchPadAttempt = {
+        id: randomUUID(),
+        question: existingPad.question,
+        answer: trimmedAnswer,
+        score: evaluation.score,
+        ...(evaluation.hint ? { hint: evaluation.hint } : {}),
+      };
+      let noteId: string | null = null;
+      try {
+        noteId = await saveScratchPadAttempt({
+          userId,
+          documentId: data.documentId,
+          sectionIndex: data.sectionIndex,
+          heading: lessonSection.heading,
+          attempt,
+        });
+      } catch (error) {
+        // The score is already paid for, so return it and let the client retry the save.
+        logger.error('Failed to save scratch pad note', {
+          userId,
+          documentId: data.documentId,
+          sectionIndex: data.sectionIndex,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+
       logger.info('Scratch pad answer evaluated', {
         userId,
         documentId: data.documentId,
@@ -135,6 +179,9 @@ export const evaluateScratchPadAnswerCallable = onCall(
         data: {
           score: evaluation.score,
           hint: evaluation.hint,
+          note: noteId
+            ? { status: 'saved', noteId }
+            : { status: 'failed', attempt },
         } satisfies EvaluateScratchPadAnswerResponse,
       };
     } catch (error) {

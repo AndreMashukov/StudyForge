@@ -2,11 +2,12 @@ import { useCallback } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { TocItem, exportToPDF } from '../../../../components/MarkdownRenderer';
 import { downloadMarkdownFile } from '../../../../utils/downloadUtils';
-import { DocumentEnhanced } from '@shared-types';
+import { DocumentEnhanced, type IScratchPadAttempt } from '@shared-types';
 import {
   useClearScratchPadAvoidedQuestionsMutation,
   useEvaluateScratchPadAnswerMutation,
   useRegenerateScratchPadQuestionMutation,
+  useSaveScratchPadAnswerMutation,
 } from '../../../../store/api/ScratchPad/scratchPadApi';
 import {
   setTocItems,
@@ -32,6 +33,7 @@ export const useDocumentViewerPageHandlers = ({
   const [clearScratchPadAvoidedQuestions] =
     useClearScratchPadAvoidedQuestionsMutation();
   const [evaluateScratchPadAnswer] = useEvaluateScratchPadAnswerMutation();
+  const [saveScratchPadAnswer] = useSaveScratchPadAnswerMutation();
 
   const handleTocGenerated = useCallback(
     (toc: TocItem[]) => {
@@ -121,25 +123,41 @@ export const useDocumentViewerPageHandlers = ({
   );
 
   const handleEvaluateScratchPad = useCallback(
-    async (sectionIndex: number, userAnswer: string) => {
+    async (sectionIndex: number, question: string, userAnswer: string) => {
       if (!document?.id) {
         throw new Error('Document not loaded');
       }
       const response = await evaluateScratchPadAnswer({
         documentId: document.id,
         sectionIndex,
+        question,
         userAnswer,
         ruleIds: document.appliedRuleIds,
       }).unwrap();
       if (!response.success || !response.data) {
         throw new Error('Evaluation failed');
       }
-      return {
-        score: response.data.score,
-        hint: response.data.hint,
-      };
+      return response.data;
     },
     [document, evaluateScratchPadAnswer],
+  );
+
+  const handleSaveScratchPadAnswer = useCallback(
+    async (sectionIndex: number, attempt: IScratchPadAttempt) => {
+      if (!document?.id) {
+        throw new Error('Document not loaded');
+      }
+      const response = await saveScratchPadAnswer({
+        documentId: document.id,
+        sectionIndex,
+        attempt,
+      }).unwrap();
+      if (!response.success || !response.data) {
+        throw new Error('Saving failed');
+      }
+      return response.data;
+    },
+    [document, saveScratchPadAnswer],
   );
 
   return {
@@ -151,6 +169,7 @@ export const useDocumentViewerPageHandlers = ({
     handleRegenerateScratchPad,
     handleClearScratchPadMemory,
     handleEvaluateScratchPad,
+    handleSaveScratchPadAnswer,
     isExporting,
   };
 };

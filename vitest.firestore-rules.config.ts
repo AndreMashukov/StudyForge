@@ -5,6 +5,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '@study-forge/backend-core': resolve(__dirname, 'libs/backend/core/src'),
+      '@shared-types': resolve(__dirname, 'libs/shared-types/src/index.ts'),
     },
   },
   test: {
