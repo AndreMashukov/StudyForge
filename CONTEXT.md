@@ -196,7 +196,7 @@ Admin-managed connection to an LLM provider, including its credential state, sup
 _Avoid_: provider type (when meaning a configured connection), active provider
 
 **Provider model catalog**:
-The set of available models uploaded onto a provider connection (from the provider’s list-models response), each with an ID, display label, and supported LLM modalities. Admin uses this catalog to populate model dropdowns for connection defaults and LLM setup routes; models not in the catalog are invalid for save.
+The set of available models uploaded onto a provider connection (from the provider’s list-models response), each with an ID, display label, and supported LLM modalities. Admin uses this catalog to populate model dropdowns for connection defaults and LLM setup routes; a connection default must be in the catalog to be saved, while an LLM setup route that is not in it only shows a warning, because the catalog can be out of date.
 _Avoid_: model list (alone), available models (when meaning the connection-owned catalog), model allowlist
 
 **Provider kind**:

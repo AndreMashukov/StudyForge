@@ -21,10 +21,7 @@ import {
   readOpenRouterConnection,
   readTogetherConnection,
 } from './model-settings';
-import {
-  assertModelInCatalog,
-  parseAvailableModels,
-} from './provider-model-catalog';
+import { parseAvailableModels } from './provider-model-catalog';
 import { toIsoString } from './firestore-iso';
 
 const CONNECTIONS_COLLECTION = 'llmProviderConnections';
@@ -154,6 +151,11 @@ export async function listProviderConnectionsForModality(
   return catalog.filter((entry) => entry.supportedModalities.includes(modality));
 }
 
+/**
+ * Does not check the model against the synced catalog. The catalog can be older
+ * than the provider's real model list, so a missing model is only a warning
+ * (see `buildProviderWarnings`) and never blocks saving a setup.
+ */
 export async function validateModalityRoute(
   route: ILlmModalityRoute,
   modality: LlmModality,
@@ -175,14 +177,6 @@ export async function validateModalityRoute(
   if (!connection.apiKeyConfigured) {
     throw new Error(`${label}: ${connection.label} credentials are not configured.`);
   }
-
-  assertModelInCatalog(
-    connection.availableModels,
-    route.model,
-    modality,
-    label,
-    connection.label
-  );
 }
 
 export function getPrimaryConnectionIds(): readonly string[] {

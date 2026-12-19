@@ -2,7 +2,6 @@
 
 import type { IProviderConnectionCatalogEntry } from '@shared-types';
 import {
-  ADMIN_CONFIGURABLE_GENERATION_KINDS,
   DEFAULT_DOCUMENT_NARRATION_VOICE,
   GENERATION_KIND_METADATA,
 } from '@shared-types';
@@ -22,10 +21,7 @@ import {
   redirectToAdminLogin,
 } from '@admin/auth/client-login-redirect';
 import { deleteLlmSetup, saveLlmSetup } from '@admin/mutations/llm-setups';
-import {
-  filterModelsForModality,
-  isModelInCatalogForModality,
-} from '@admin/domain/provider-model-catalog/ui';
+import { filterModelsForModality } from '@admin/domain/provider-model-catalog/ui';
 import {
   Card,
   CardContent,
@@ -214,39 +210,6 @@ function GenerationKindRow({
   );
 }
 
-function hasInvalidCatalogSelections(
-  values: ILlmSetupFormValues,
-  providerConnections: IProviderConnectionCatalogEntry[],
-): string | null {
-  for (const kind of ADMIN_CONFIGURABLE_GENERATION_KINDS) {
-    const route = values.generationRoutes[kind];
-    const metadata = GENERATION_KIND_METADATA[kind];
-    const connection = providerConnections.find(
-      (entry) => entry.id === route.connectionId,
-    );
-
-    if (!connection) {
-      return `${metadata.label}: selected provider connection does not exist.`;
-    }
-
-    if (connection.availableModels.length === 0) {
-      return `${metadata.label}: ${connection.label} has no uploaded model catalog. Test or save the provider connection first.`;
-    }
-
-    if (
-      !isModelInCatalogForModality(
-        connection.availableModels,
-        route.model,
-        metadata.requiredModality,
-      )
-    ) {
-      return `${metadata.label}: model "${route.model}" is not in the ${connection.label} catalog for ${metadata.requiredModality}.`;
-    }
-  }
-
-  return null;
-}
-
 export function LlmSetupForm({
   setupId,
   defaultValues,
@@ -267,16 +230,6 @@ export function LlmSetupForm({
   const handleSubmit = form.handleSubmit(async (values) => {
     setIsSubmitting(true);
     setNotice(null);
-
-    const catalogError = hasInvalidCatalogSelections(
-      values,
-      providerConnections,
-    );
-    if (catalogError) {
-      setNotice(catalogError);
-      setIsSubmitting(false);
-      return;
-    }
 
     try {
       const payload = {

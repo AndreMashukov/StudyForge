@@ -101,7 +101,8 @@ export function ConnectionModelSelect<
       </Select>
       {showInvalidOption ? (
         <p className="text-xs text-destructive">
-          Selected model is not in the uploaded catalog for {modality}.
+          Selected model is not in the uploaded catalog for {modality}. Test the
+          provider connection to refresh the catalog.
         </p>
       ) : null}
       {catalogModels.length === 0 ? (
