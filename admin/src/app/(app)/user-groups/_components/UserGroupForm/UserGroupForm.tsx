@@ -13,8 +13,7 @@ import {
 import { deleteUserGroup, saveUserGroup } from '@admin/mutations/user-groups';
 import { Card, CardContent, CardHeader, CardTitle } from '@admin/components/ui/Card';
 import { Input } from '@admin/components/ui/Input';
-import { SelectContent, SelectItem, SelectTrigger, SelectValue } from '@study-forge/ui';
-import { Select } from '@admin/components/ui/Select';
+import { Combobox } from '@admin/components/ui/Combobox';
 
 const userGroupFormSchema = z.object({
   name: z.string().trim().min(1, 'Name is required'),
@@ -133,34 +132,34 @@ export function UserGroupForm({
 
           <div className="space-y-2">
             <Label htmlFor="llmSetupId">LLM setup</Label>
-            <Select control={form.control} name="llmSetupId">
-              <SelectTrigger id="llmSetupId" aria-label="LLM setup">
-                <SelectValue placeholder="Select a setup" />
-              </SelectTrigger>
-              <SelectContent>
-                {setupOptions.map((setup) => (
-                  <SelectItem key={setup.id} value={setup.id}>
-                    {setup.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <Combobox
+              control={form.control}
+              name="llmSetupId"
+              id="llmSetupId"
+              aria-label="LLM setup"
+              placeholder="Select a setup"
+              searchPlaceholder="Search setups…"
+              options={setupOptions.map((setup) => ({
+                value: setup.id,
+                label: setup.name,
+              }))}
+            />
           </div>
 
           <div className="space-y-2">
             <Label htmlFor="usageLimitsSetupId">Usage limits setup</Label>
-            <Select control={form.control} name="usageLimitsSetupId">
-              <SelectTrigger id="usageLimitsSetupId" aria-label="Usage limits setup">
-                <SelectValue placeholder="Select a setup" />
-              </SelectTrigger>
-              <SelectContent>
-                {usageLimitsSetupOptions.map((setup) => (
-                  <SelectItem key={setup.id} value={setup.id}>
-                    {setup.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <Combobox
+              control={form.control}
+              name="usageLimitsSetupId"
+              id="usageLimitsSetupId"
+              aria-label="Usage limits setup"
+              placeholder="Select a setup"
+              searchPlaceholder="Search setups…"
+              options={usageLimitsSetupOptions.map((setup) => ({
+                value: setup.id,
+                label: setup.name,
+              }))}
+            />
           </div>
 
           <div className="rounded-lg border border-border p-4">

@@ -2,7 +2,7 @@ import { fieldStyles } from '../Field/fieldStyles';
 
 export const selectTriggerStyles =
   fieldStyles +
-  ' justify-between gap-2 [&>span]:line-clamp-1 ' +
+  ' justify-between gap-2 text-left [&>span]:line-clamp-1 ' +
   'data-[placeholder]:text-muted-foreground ' +
   'data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50';
 

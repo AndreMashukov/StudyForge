@@ -9,8 +9,7 @@ import {
 } from '@admin/auth/client-login-redirect';
 import { assignUserGroup } from '@admin/mutations/users';
 import { Card, CardContent, CardHeader, CardTitle } from '@admin/components/ui/Card';
-import { SelectContent, SelectItem, SelectTrigger, SelectValue } from '@study-forge/ui';
-import { Select } from '@admin/components/ui/Select';
+import { Combobox } from '@admin/components/ui/Combobox';
 
 export interface IUserGroupAssignmentFormProps {
   userId: string;
@@ -64,21 +63,18 @@ export function UserGroupAssignmentForm({
         <form className="space-y-4" onSubmit={handleSubmit}>
           <div className="space-y-2">
             <Label htmlFor="userGroupId">User group</Label>
-            <Select
+            <Combobox
+              id="userGroupId"
+              aria-label="User group"
+              placeholder="Unassigned"
+              searchPlaceholder="Search groups…"
               value={selectedGroupId || undefined}
               onValueChange={setSelectedGroupId}
-            >
-              <SelectTrigger id="userGroupId" aria-label="User group">
-                <SelectValue placeholder="Unassigned" />
-              </SelectTrigger>
-              <SelectContent>
-                {groupOptions.map((group) => (
-                  <SelectItem key={group.id} value={group.id}>
-                    {group.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+              options={groupOptions.map((group) => ({
+                value: group.id,
+                label: group.name,
+              }))}
+            />
           </div>
 
           {notice ? <p className="text-sm text-destructive">{notice}</p> : null}

@@ -6,8 +6,7 @@ import {
   filterModelsForModality,
   isModelInCatalogForModality,
 } from '@admin/domain/provider-model-catalog/ui';
-import { SelectContent, SelectItem, SelectTrigger, SelectValue } from '@study-forge/ui';
-import { Select } from '@admin/components/ui/Select';
+import { Combobox, type IComboboxOption } from '@admin/components/ui/Combobox';
 
 const EMPTY_MODEL_VALUE = '__none__';
 
@@ -51,54 +50,47 @@ export function ConnectionModelSelect<
   if (!hasCatalog) {
     return (
       <div className="space-y-1">
-        <Select control={control} name={name} disabled>
-          <SelectTrigger aria-label={ariaLabel} disabled>
-            <SelectValue placeholder="No models synced" />
-          </SelectTrigger>
-          <SelectContent>
-            {currentValue ? (
-              <SelectItem value={currentValue}>{currentValue}</SelectItem>
-            ) : (
-              <SelectItem value={EMPTY_MODEL_VALUE} disabled>
-                No models synced
-              </SelectItem>
-            )}
-          </SelectContent>
-        </Select>
+        <Combobox
+          control={control}
+          name={name}
+          disabled
+          aria-label={ariaLabel}
+          placeholder="No models synced"
+          options={
+            currentValue ? [{ value: currentValue, label: currentValue }] : []
+          }
+        />
         <p className="text-xs text-muted-foreground">{emptyHint}</p>
       </div>
     );
   }
 
+  const options: IComboboxOption[] = [
+    ...(allowEmpty ? [{ value: EMPTY_MODEL_VALUE, label: 'None' }] : []),
+    ...(showInvalidOption
+      ? [{ value: currentValue, label: `${currentValue} (not in catalog)` }]
+      : []),
+    ...catalogModels.map((model) => ({
+      value: model.id,
+      label:
+        model.label === model.id ? model.id : `${model.label} (${model.id})`,
+    })),
+  ];
+
   return (
     <div className="space-y-1">
-      <Select
+      <Combobox
         control={control}
         name={name}
         disabled={disabled}
+        aria-label={ariaLabel}
+        placeholder="Select model"
+        searchPlaceholder="Search models…"
+        options={options}
         transformValue={(nextValue) =>
           nextValue === EMPTY_MODEL_VALUE ? '' : nextValue
         }
-      >
-        <SelectTrigger aria-label={ariaLabel} disabled={disabled}>
-          <SelectValue placeholder="Select model" />
-        </SelectTrigger>
-        <SelectContent>
-          {allowEmpty ? (
-            <SelectItem value={EMPTY_MODEL_VALUE}>None</SelectItem>
-          ) : null}
-          {showInvalidOption ? (
-            <SelectItem value={currentValue}>
-              {currentValue} (not in catalog)
-            </SelectItem>
-          ) : null}
-          {catalogModels.map((model) => (
-            <SelectItem key={model.id} value={model.id}>
-              {model.label === model.id ? model.id : `${model.label} (${model.id})`}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+      />
       {showInvalidOption ? (
         <p className="text-xs text-destructive">
           Selected model is not in the uploaded catalog for {modality}. Test the

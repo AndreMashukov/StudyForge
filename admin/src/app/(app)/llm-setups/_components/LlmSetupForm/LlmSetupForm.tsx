@@ -29,13 +29,7 @@ import {
   CardTitle,
 } from '@admin/components/ui/Card';
 import { Input } from '@admin/components/ui/Input';
-import {
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@study-forge/ui';
-import { Select } from '@admin/components/ui/Select';
+import { Combobox } from '@admin/components/ui/Combobox';
 import { ConnectionModelSelect } from '@admin/components/connections/ConnectionModelSelect';
 import {
   type ILlmSetupFormValues,
@@ -71,6 +65,17 @@ function defaultModelForConnection(
 
   const models = filterModelsForModality(connection.availableModels, modality);
   return models[0]?.id ?? '';
+}
+
+function formatConnectionLabel(
+  connection: IProviderConnectionCatalogEntry,
+): string {
+  const credentials = connection.apiKeyConfigured
+    ? ''
+    : ' — missing credentials';
+  const models =
+    connection.availableModels.length === 0 ? ' — models not synced' : '';
+  return `${connection.label} (${connection.providerKind})${credentials}${models}`;
 }
 
 function generationRouteField(
@@ -119,9 +124,16 @@ function GenerationKindRow({
         </p>
       </td>
       <td className="px-3 py-3 align-top">
-        <Select
+        <Combobox
           control={control}
           name={connectionField}
+          aria-label={`${metadata.label} provider connection`}
+          placeholder="Select connection"
+          searchPlaceholder="Search connections…"
+          options={filteredConnections.map((connection) => ({
+            value: connection.id,
+            label: formatConnectionLabel(connection),
+          }))}
           onValueChange={(nextConnectionId) => {
             const nextConnection = connections.find(
               (connection) => connection.id === nextConnectionId,
@@ -135,22 +147,7 @@ function GenerationKindRow({
               shouldValidate: true,
             });
           }}
-        >
-          <SelectTrigger aria-label={`${metadata.label} provider connection`}>
-            <SelectValue placeholder="Select connection" />
-          </SelectTrigger>
-          <SelectContent>
-            {filteredConnections.map((connection) => (
-              <SelectItem key={connection.id} value={connection.id}>
-                {connection.label} ({connection.providerKind})
-                {!connection.apiKeyConfigured ? ' — missing credentials' : ''}
-                {connection.availableModels.length === 0
-                  ? ' — models not synced'
-                  : ''}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        />
       </td>
       <td className="px-3 py-3 align-top">
         <ConnectionModelSelect
@@ -164,26 +161,19 @@ function GenerationKindRow({
         />
       </td>
       <td className="px-3 py-3 align-top">
-        <Select
+        <Combobox
           control={control}
           name={workflowField}
           transformValue={parseWorkflowValue}
-        >
-          <SelectTrigger aria-label={`${metadata.label} workflow`}>
-            <SelectValue placeholder="Select workflow" />
-          </SelectTrigger>
-          <SelectContent>
-            {workflowOptions.map((workflow) => (
-              <SelectItem
-                key={workflow}
-                value={workflow}
-                disabled={isWorkflowOptionDisabled(kind, workflow)}
-              >
-                {formatWorkflowOptionLabel(kind, workflow)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+          aria-label={`${metadata.label} workflow`}
+          placeholder="Select workflow"
+          searchPlaceholder="Search workflows…"
+          options={workflowOptions.map((workflow) => ({
+            value: workflow,
+            label: formatWorkflowOptionLabel(kind, workflow),
+            disabled: isWorkflowOptionDisabled(kind, workflow),
+          }))}
+        />
         {workflowHelpText ? (
           <p className="mt-1 text-xs text-muted-foreground">
             {workflowHelpText}
@@ -336,7 +326,10 @@ export function LlmSetupForm({
                       <th className="px-3 py-2 font-medium" scope="col">
                         Generation kind
                       </th>
-                      <th className="px-3 py-2 font-medium" scope="col">
+                      <th
+                        className="min-w-64 px-3 py-2 font-medium"
+                        scope="col"
+                      >
                         Provider connection
                       </th>
                       <th className="px-3 py-2 font-medium" scope="col">

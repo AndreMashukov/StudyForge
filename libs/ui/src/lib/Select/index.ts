@@ -22,3 +22,4 @@ export type {
   ISelectTrigger,
   ISelectValue,
 } from './ISelect';
+export { selectContentStyles, selectTriggerStyles } from './Select.styles';

@@ -31,6 +31,8 @@ export {
   SelectSeparator,
   SelectTrigger,
   SelectValue,
+  selectContentStyles,
+  selectTriggerStyles,
 } from './lib/Select';
 export type {
   ISelect,
