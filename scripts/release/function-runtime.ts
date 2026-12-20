@@ -33,7 +33,7 @@ async function withSourceAt<T>(
     const archive = join(directory, 'source.tar');
     runOrThrow('git', ['archive', '--format=tar', '--output', archive, revision], { cwd: checkout });
     runOrThrow('tar', ['-xf', archive, '-C', directory]);
-    // Dependency and toolchain changes have a separate deploy rule. Both sides of
+    // root-dependencies.ts checks package and toolchain changes. Both sides of
     // the source comparison deliberately resolve the same installed packages.
     for (const dependencyDirectory of ['node_modules', 'functions/node_modules']) {
       const target = resolve(checkout, dependencyDirectory);

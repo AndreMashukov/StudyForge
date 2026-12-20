@@ -29,6 +29,6 @@ Code validates the proposal against allowlists and merges it with the determinis
 
 - A MiniMax outage blocks every release, web-only ones included. `workflow_dispatch` with `deploy_all=true` skips the LLM.
 - The pipeline never deletes functions or indexes and never grants project-level IAM. These appear in the plan as manual actions.
-- Changes to shared build inputs such as the root lockfile select all functions. Changes to a codebase's runtime dependencies or deployment configuration select its functions. Support CDC has its own deployment package and uses the same Firebase initialization as the default codebase.
+- Changes to shared build inputs select all functions. A root `package.json` or `yarn.lock` change does so only when a bundled package or build tool may resolve differently, or when the check can't tell. Changes to a codebase's runtime dependencies or deployment configuration select its functions. Support CDC has its own deployment package and uses the same Firebase initialization as the default codebase.
 - Index builds aren't awaited, so a new query can fail with `FAILED_PRECONDITION` for a few minutes after a release.
 - Each migration script declares `@release-phase pre-functions|post-functions`. Untagged scripts never run automatically.

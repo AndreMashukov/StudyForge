@@ -60,7 +60,11 @@ Set the `RELEASE_WORKSPACE_KNOWLEDGE_DOCUMENT_ID` Actions secret in the `product
 
 The default codebase builds from `functions/src/index.ts`. The support codebase builds the six Support CDC triggers from `functions/support/src/index.ts` and uses its own runtime package and lockfile. The release compares JavaScript for each exported function at the base and head, including the initialization code from its entry point. PR previews show the previous file-level graph count alongside the comparison.
 
-Changes to runtime dependencies or deployment configuration select the affected codebase. Changes to shared build inputs still select all codebases. Adding exact TypeScript aliases with no overlap with existing aliases uses the compiled comparison. If comparison fails, the planner selects every function in the affected codebase. A change in codebase selects the existing function for an update, including when its JavaScript is identical.
+Changes to runtime dependencies or deployment configuration select the affected codebase. Changes to shared build inputs still select all codebases.
+
+A change to the root `package.json` or `yarn.lock` selects all codebases only when it can change a function bundle: a package bundled from the root `node_modules` or a build tool (`FUNCTION_TOOLCHAIN_PACKAGES` in `config.ts`) resolves differently, or a `package.json` setting other than dependencies changes. Adding a UI-only package selects nothing. If the check can't tell, it selects every function. `root-dependencies.ts` has the rules.
+
+Adding exact TypeScript aliases with no overlap with existing aliases uses the compiled comparison. If comparison fails, the planner selects every function in the affected codebase. A change in codebase selects the existing function for an update, including when its JavaScript is identical.
 
 ## First-time setup
 

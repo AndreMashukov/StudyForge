@@ -30,15 +30,19 @@ export const LEDGER_COLLECTION = '_releaseMigrations';
 export const LEDGER_META_DOC = '_releaseMeta/migrationLedger';
 
 /**
- * These files can change the toolchain or bundled dependencies across codebases.
- * The source comparison uses the same installed toolchain on both sides.
+ * These files can change how every codebase is built.
+ * Root package.json and yarn.lock changes are checked in root-dependencies.ts.
  */
 export const FORCE_ALL_FUNCTION_PATHS = [
-  'package.json',
-  'yarn.lock',
   'functions/esbuild.config.mjs',
   'functions/esbuild.externals.mjs',
 ];
+
+/**
+ * Root packages that build or deploy functions. The source comparison uses the same
+ * installed toolchain on both sides, so a change to any of these selects all functions.
+ */
+export const FUNCTION_TOOLCHAIN_PACKAGES = ['esbuild', 'typescript', 'nx', 'firebase-tools'];
 
 export const RULES_FILES = {
   firestoreRules: 'firestore.rules',

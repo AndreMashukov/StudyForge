@@ -34,6 +34,7 @@ import { onlyAddsTypeScriptAliases } from './function-build-config';
 import { compareFunctionRevisions } from './function-runtime';
 import { changedFiles, diffExcerpt, fileAt } from './git';
 import { listMigrationScripts, readLedger, readMigration } from './migrations';
+import { readBundledPackages, ROOT_LOCKFILE, ROOT_MANIFEST, rootDependencyReasons } from './root-dependencies';
 import type { IFunctionExport, IGraphHit, IPendingMigration, IReleaseFacts } from './schema';
 import { workspaceAgentKnowledgeFacts } from './workspace-agent-knowledge';
 
@@ -154,6 +155,15 @@ async function main(): Promise<void> {
   if (deployAll) forceAllReasons.push('deploy_all');
   for (const path of FORCE_ALL_FUNCTION_PATHS) {
     if (changedSet.has(path)) forceAllReasons.push(`${path} changed (affects the whole bundle)`);
+  }
+  if (changedSet.has(ROOT_MANIFEST) || changedSet.has(ROOT_LOCKFILE)) {
+    try {
+      const at = (rev: string) => ({ manifest: fileAt(rev, ROOT_MANIFEST), lockfile: fileAt(rev, ROOT_LOCKFILE) });
+      forceAllReasons.push(...rootDependencyReasons(at(baseSha), at(headSha), await readBundledPackages()));
+    } catch (error) {
+      const message = error instanceof Error ? error.message.split('\n')[0] : String(error);
+      forceAllReasons.push(`Could not check root dependency changes: ${message}`);
+    }
   }
   const typeScriptConfig = 'tsconfig.base.json';
   if (
