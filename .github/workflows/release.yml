@@ -5,6 +5,7 @@
 #   push → main         : test → plan → deploy (unattended)
 #   workflow_dispatch   : same as push; deploy_all=true skips the LLM and ships everything
 #   mobile-only diff    : skip production planning and deploy
+#   all-skip plan       : the deploy job does not start (a skipped job still counts as a successful run)
 name: Release
 
 on:
@@ -86,6 +87,7 @@ jobs:
       migrations_pre: ${{ steps.outputs.outputs.migrations_pre }}
       migrations_post: ${{ steps.outputs.outputs.migrations_post }}
       workspace_agent_knowledge: ${{ steps.outputs.outputs.workspace_agent_knowledge }}
+      deploy: ${{ steps.outputs.outputs.deploy }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -204,7 +206,8 @@ jobs:
       github.event_name != 'pull_request' &&
       needs.test.result == 'success' &&
       needs.plan.result == 'success' &&
-      needs.plan.outputs.mobile_only == 'false'
+      needs.plan.outputs.mobile_only == 'false' &&
+      needs.plan.outputs.deploy == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     environment: production

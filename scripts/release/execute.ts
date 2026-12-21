@@ -85,7 +85,9 @@ function writeOutputs(plan: IReleasePlan): void {
     migrations_post: String(plan.migrations.some((entry) => entry.phase === 'post-functions')),
     workspace_agent_knowledge: String(Boolean(plan.workspaceAgentKnowledgeHash)),
   };
-  const text = Object.entries(lines).map(([key, value]) => `${key}=${value}`).join('\n');
+  // One flag for the whole deploy job, so an all-skip plan does not start it at all.
+  const deploy = String(Object.values(lines).includes('true'));
+  const text = Object.entries({ ...lines, deploy }).map(([key, value]) => `${key}=${value}`).join('\n');
   if (target) appendFileSync(target, `${text}\n`);
   console.log(text);
 }
