@@ -39,7 +39,7 @@ import {
   estimateContextTokens,
 } from './prompt-builder/withContextFiles';
 import { validateContentForArtifactGeneration } from '../llm/content-validation';
-import { resolveGeminiThinkingBudget } from '../llm/gemini-thinking-budget';
+import { resolveGeminiThinkingBudget } from '@shared-types/gemini-thinking-budget';
 import { trackedGeminiGenerateContent } from '../llm/tracked-gemini-generate';
 
 const GEMINI_PRO_MODEL = 'gemini-pro-latest';

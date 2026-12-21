@@ -1,4 +1,7 @@
-import { DEFAULT_LLM_GENERATION_SETTINGS } from '@shared-types/llm-generation-settings';
+import {
+  buildOpenRouterChatBody,
+  buildOpenRouterImageBody,
+} from '@shared-types/llm-provider-requests';
 import { normalizeOpenAiCompatibleUsage } from '@study-forge/backend-core/services/provider-cost';
 import type { LlmProviderClient } from './llm-provider-client';
 import type {
@@ -42,17 +45,11 @@ export class OpenRouterProviderClient implements LlmProviderClient {
     const startedAt = Date.now();
     const url = `${this.baseUrl.replace(/\/$/, '')}/chat/completions`;
 
-    const body = JSON.stringify({
-      model: request.config.model,
-      messages: [{ role: 'user', content: request.prompt }],
-      temperature:
-        request.config.temperature ?? DEFAULT_LLM_GENERATION_SETTINGS.temperature,
-      top_p: request.config.topP,
-      max_tokens: request.config.maxOutputTokens ?? 16384,
-      ...(request.config.disableReasoning
-        ? { reasoning: { enabled: false } }
-        : {}),
-    });
+    const body = JSON.stringify(
+      buildOpenRouterChatBody(request.config, [
+        { role: 'user', content: request.prompt },
+      ]),
+    );
 
     const response = await fetch(url, {
       method: 'POST',
@@ -94,9 +91,8 @@ export class OpenRouterProviderClient implements LlmProviderClient {
     const url = `${this.baseUrl.replace(/\/$/, '')}/chat/completions`;
     const detail = request.detail ?? 'auto';
 
-    const body = JSON.stringify({
-      model: request.config.model,
-      messages: [
+    const body = JSON.stringify(
+      buildOpenRouterChatBody(request.config, [
         {
           role: 'user',
           content: [
@@ -110,15 +106,8 @@ export class OpenRouterProviderClient implements LlmProviderClient {
             },
           ],
         },
-      ],
-      temperature:
-        request.config.temperature ?? DEFAULT_LLM_GENERATION_SETTINGS.temperature,
-      top_p: request.config.topP,
-      max_tokens: request.config.maxOutputTokens ?? 16384,
-      ...(request.config.disableReasoning
-        ? { reasoning: { enabled: false } }
-        : {}),
-    });
+      ]),
+    );
 
     const response = await fetch(url, {
       method: 'POST',
@@ -159,24 +148,13 @@ export class OpenRouterProviderClient implements LlmProviderClient {
     const startedAt = Date.now();
     const url = `${this.baseUrl.replace(/\/$/, '')}/chat/completions`;
 
-    const imageConfig =
-      request.imageConfig?.aspectRatio || request.imageConfig?.imageSize
-        ? {
-            ...(request.imageConfig.aspectRatio
-              ? { aspect_ratio: request.imageConfig.aspectRatio }
-              : {}),
-            ...(request.imageConfig.imageSize
-              ? { image_size: request.imageConfig.imageSize }
-              : {}),
-          }
-        : undefined;
-
-    const body = JSON.stringify({
-      model: request.config.model,
-      messages: [{ role: 'user', content: request.prompt }],
-      modalities: ['image', 'text'],
-      ...(imageConfig ? { image_config: imageConfig } : {}),
-    });
+    const body = JSON.stringify(
+      buildOpenRouterImageBody({
+        model: request.config.model,
+        prompt: request.prompt,
+        ...request.imageConfig,
+      }),
+    );
 
     const response = await fetch(url, {
       method: 'POST',

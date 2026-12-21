@@ -5,13 +5,16 @@ import {
 import type { ILlmGenerationRuntimeSettings } from '@shared-types';
 import { DEFAULT_LLM_GENERATION_SETTINGS } from '@shared-types/llm-generation-settings';
 import {
+  buildToolChatBody,
+  buildToolChatBodyExtras,
+} from '@shared-types/llm-provider-requests';
+import {
   normalizeGeminiUsageMetadata,
   normalizeOpenAiCompatibleUsage,
   recordLlmProviderResult,
 } from '@study-forge/backend-core/services/provider-cost';
 import { withLangSmithTrace } from '@study-forge/backend-core/services/langsmith-tracing';
 import type { ResolvedRoute } from './types';
-import { togetherReasoningBodyExtras } from './together-reasoning-body';
 
 const GEMINI_OPENAI_COMPAT_BASE_URL =
   'https://generativelanguage.googleapis.com/v1beta/openai';
@@ -213,18 +216,10 @@ export function buildToolChatProviderBodyExtras(
   route: ResolvedRoute,
   settings: ILlmGenerationRuntimeSettings,
 ): Record<string, unknown> {
-  if (route.providerType === 'together') {
-    return togetherReasoningBodyExtras(route.model, settings.disableReasoning);
-  }
-
-  if (route.providerType === 'minimax') {
-    return {
-      reasoning_split: true,
-      ...(settings.disableReasoning ? { thinking: { type: 'disabled' } } : {}),
-    };
-  }
-
-  return {};
+  return buildToolChatBodyExtras(route.providerType, {
+    ...settings,
+    model: route.model,
+  });
 }
 
 /**
@@ -350,26 +345,13 @@ export function buildToolChatRequestBody(input: {
   stream: boolean;
   settings: ILlmGenerationRuntimeSettings;
 }): Record<string, unknown> {
-  const body: Record<string, unknown> = {
-    model: input.route.model,
+  return buildToolChatBody({
+    providerKind: input.route.providerType,
+    config: { ...input.settings, model: input.route.model },
     messages: normalizeMessagesForWire(input.messages),
+    tools: input.tools,
     stream: input.stream,
-    temperature: input.settings.temperature,
-    top_p: input.settings.topP,
-    max_tokens: input.settings.maxOutputTokens,
-    ...buildToolChatProviderBodyExtras(input.route, input.settings),
-  };
-
-  if (input.stream && input.route.providerType === 'together') {
-    body.stream_options = { include_usage: true };
-  }
-
-  if (input.tools.length > 0) {
-    body.tools = input.tools;
-    body.tool_choice = 'auto';
-  }
-
-  return body;
+  });
 }
 
 function mapToolChatFinishReason(finishReason?: string): 'ok' | 'truncated' {

@@ -2,7 +2,7 @@ import type { ScrapedContent } from '@shared-types';
 import { GeminiService } from '../gemini/gemini';
 import type { DiagramQuizGenerationResponse } from './generation-response-types';
 import { applyLlmGenerationDefaults } from './llm-generation-defaults';
-import { resolveLlmGenerationProfile } from './llm-generation-profile-map';
+import { resolveLlmGenerationProfile } from '@shared-types/llm-generation-profile-map';
 
 /**
  * One-shot diagram quiz generation via the internal Gemini adapter.

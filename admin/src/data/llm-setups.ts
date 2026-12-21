@@ -50,7 +50,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
-function parseGenerationRoute(value: unknown): IGenerationRoute | null {
+export function parseGenerationRoute(value: unknown): IGenerationRoute | null {
   if (!isRecord(value)) {
     return null;
   }
@@ -139,7 +139,7 @@ function parseLlmSetup(
   };
 }
 
-async function validateGenerationRoute(
+export async function validateGenerationRoute(
   kind: GenerationKind,
   route: IGenerationRoute,
 ): Promise<IGenerationRoute> {

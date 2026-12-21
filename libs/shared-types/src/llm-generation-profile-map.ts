@@ -1,8 +1,11 @@
-import type { LlmGenerationProfileId } from '@shared-types';
-import type { LlmCapability } from './types';
+import type { GenerationKind } from './generation-kind-metadata';
+import type { LlmGenerationProfileId } from './llm-generation-settings';
+
+/** Generation kinds plus internal steps that inherit a kind's route. */
+type ProfiledCapability = GenerationKind | 'diagramQuizAgent';
 
 const CAPABILITY_PROFILE_MAP: Partial<
-  Record<LlmCapability, LlmGenerationProfileId>
+  Record<ProfiledCapability, LlmGenerationProfileId>
 > = {
   quiz: 'structuredArtifact',
   sequenceQuiz: 'structuredArtifact',
@@ -25,7 +28,7 @@ const CAPABILITY_PROFILE_MAP: Partial<
 };
 
 export function resolveLlmGenerationProfile(
-  capability: LlmCapability,
+  capability: ProfiledCapability,
 ): LlmGenerationProfileId | undefined {
   return CAPABILITY_PROFILE_MAP[capability];
 }

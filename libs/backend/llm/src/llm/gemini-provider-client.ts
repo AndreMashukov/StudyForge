@@ -10,7 +10,7 @@ import type {
   LlmVisionRequest,
   LlmVisionResult,
 } from './types';
-import { resolveGeminiThinkingBudget } from './gemini-thinking-budget';
+import { resolveGeminiThinkingBudget } from '@shared-types/gemini-thinking-budget';
 
 export class GeminiProviderClient implements LlmProviderClient {
   constructor(

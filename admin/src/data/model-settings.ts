@@ -637,6 +637,52 @@ async function readStoredTogetherApiKey(): Promise<string> {
   return decryptSecret(readEncryptedSecret(snapshot.data(), 'Together'));
 }
 
+export interface IProviderCallTarget {
+  apiKey: string;
+  baseUrl?: string;
+  imageGenerationUrl?: string;
+}
+
+/** Stored credentials and endpoints of a connection, for calling its provider. */
+export async function readProviderCallTarget(
+  connectionId: string,
+  providerLabel: string,
+): Promise<IProviderCallTarget> {
+  await requireAdminSession();
+
+  if (!isLlmSettingsEncryptionConfigured()) {
+    throw new Error('LLM_SETTINGS_ENCRYPTION_KEY is not configured.');
+  }
+
+  const db = getAdminFirestore();
+  const [connectionSnapshot, secretSnapshot] = await Promise.all([
+    db.collection(OPENROUTER_CONNECTIONS_COLLECTION).doc(connectionId).get(),
+    db.collection(OPENROUTER_SECRETS_COLLECTION).doc(connectionId).get(),
+  ]);
+
+  if (!connectionSnapshot.exists) {
+    throw new Error(`${providerLabel} connection has not been saved yet.`);
+  }
+  if (!secretSnapshot.exists) {
+    throw new Error(`${providerLabel} API key is not configured.`);
+  }
+
+  const data = connectionSnapshot.data();
+  return {
+    apiKey: decryptSecret(
+      readEncryptedSecret(secretSnapshot.data(), providerLabel),
+    ),
+    baseUrl:
+      typeof data?.baseUrl === 'string' && data.baseUrl
+        ? data.baseUrl
+        : undefined,
+    imageGenerationUrl:
+      typeof data?.imageGenerationUrl === 'string' && data.imageGenerationUrl
+        ? data.imageGenerationUrl
+        : undefined,
+  };
+}
+
 async function updateValidationStatus(
   connectionRef: admin.firestore.DocumentReference,
   actorUid: string,

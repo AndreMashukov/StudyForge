@@ -1,6 +1,7 @@
 import type {
   GenerationKind,
   GenerationWorkflow,
+  IGenerationRoute,
   IGenerationRoutes,
   IProviderConnectionCatalogEntry,
   LlmModality,
@@ -67,22 +68,28 @@ export function createEmptyGenerationRouteFormValues(): Record<
   return routes;
 }
 
+export function toGenerationRoute(
+  kind: GenerationKind,
+  entry: ILlmSetupFormValues['generationRoutes'][GenerationKind],
+): IGenerationRoute {
+  const metadata = GENERATION_KIND_METADATA[kind];
+  const voice = entry.voice?.trim();
+  return {
+    connectionId: entry.connectionId.trim(),
+    model: entry.model.trim(),
+    modality: metadata.requiredModality,
+    workflow: entry.workflow,
+    ...(metadata.requiredModality === 'speech' && voice ? { voice } : {}),
+  };
+}
+
 export function toGenerationRoutes(
   values: ILlmSetupFormValues,
 ): IGenerationRoutes {
   const routes = {} as IGenerationRoutes;
 
   for (const kind of ADMIN_CONFIGURABLE_GENERATION_KINDS) {
-    const entry = values.generationRoutes[kind];
-    const metadata = GENERATION_KIND_METADATA[kind];
-    const voice = entry.voice?.trim();
-    routes[kind] = {
-      connectionId: entry.connectionId.trim(),
-      model: entry.model.trim(),
-      modality: metadata.requiredModality,
-      workflow: entry.workflow,
-      ...(metadata.requiredModality === 'speech' && voice ? { voice } : {}),
-    };
+    routes[kind] = toGenerationRoute(kind, values.generationRoutes[kind]);
   }
 
   return routes;

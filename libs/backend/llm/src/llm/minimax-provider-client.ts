@@ -3,7 +3,10 @@ import type {
   IMiniMaxProviderConnection,
   IProviderUsageUnits,
 } from '@shared-types';
-import { DEFAULT_LLM_GENERATION_SETTINGS } from '@shared-types/llm-generation-settings';
+import {
+  buildMiniMaxChatBody,
+  buildMiniMaxImageBody,
+} from '@shared-types/llm-provider-requests';
 import { normalizeOpenAiCompatibleUsage } from '@study-forge/backend-core/services/provider-cost';
 import type { LlmProviderClient } from './llm-provider-client';
 import { fitMiniMaxImagePrompt } from './llm-image-prompt-utils';
@@ -232,16 +235,11 @@ export class MiniMaxProviderClient implements LlmProviderClient {
     const url = `${this.baseUrl.replace(/\/$/, '')}/chat/completions`;
     const maxOutputTokens = config.maxOutputTokens ?? 16384;
 
-    const body = JSON.stringify({
-      model: config.model,
-      messages: [{ role: 'user', content }],
-      temperature:
-        config.temperature ?? DEFAULT_LLM_GENERATION_SETTINGS.temperature,
-      top_p: config.topP,
-      max_tokens: maxOutputTokens,
-      reasoning_split: true,
-      ...(disableReasoning ? { thinking: { type: 'disabled' } } : {}),
-    });
+    const body = JSON.stringify(
+      buildMiniMaxChatBody({ ...config, maxOutputTokens, disableReasoning }, [
+        { role: 'user', content },
+      ]),
+    );
 
     const response = await fetch(url, {
       method: 'POST',
@@ -295,13 +293,13 @@ export class MiniMaxProviderClient implements LlmProviderClient {
     const startedAt = Date.now();
     const prompt = fitMiniMaxImagePrompt(request.prompt);
 
-    const body = JSON.stringify({
-      model: request.config.model,
-      prompt,
-      aspect_ratio: request.imageConfig?.aspectRatio ?? '16:9',
-      response_format: 'base64',
-      n: 1,
-    });
+    const body = JSON.stringify(
+      buildMiniMaxImageBody({
+        model: request.config.model,
+        prompt,
+        aspectRatio: request.imageConfig?.aspectRatio,
+      }),
+    );
 
     const response = await fetch(this.imageGenerationUrl, {
       method: 'POST',

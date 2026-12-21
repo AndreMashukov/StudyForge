@@ -45,6 +45,7 @@ import {
   parseWorkflowValue,
   toGenerationRoutes,
 } from './LlmSetupForm.form';
+import { RouteTestButton } from './RouteTestButton';
 
 export type { ILlmSetupFormValues } from './LlmSetupForm.form';
 
@@ -196,6 +197,9 @@ function GenerationKindRow({
           </div>
         ) : null}
       </td>
+      <td className="px-3 py-3 align-top">
+        <RouteTestButton kind={kind} control={control} />
+      </td>
     </tr>
   );
 }
@@ -316,6 +320,12 @@ export function LlmSetupForm({
             <Input id="description" control={form.control} name="description" />
           </div>
 
+          <p className="text-sm text-muted-foreground">
+            Test route sends one small real request with the selected connection
+            and model, saved or not. The provider charges for it, and image
+            routes generate one image.
+          </p>
+
           {groups.map((group) => (
             <div key={group.id} className="space-y-3">
               <h3 className="text-sm font-medium">{group.label}</h3>
@@ -337,6 +347,12 @@ export function LlmSetupForm({
                       </th>
                       <th className="px-3 py-2 font-medium" scope="col">
                         Workflow
+                      </th>
+                      <th
+                        className="min-w-48 px-3 py-2 font-medium"
+                        scope="col"
+                      >
+                        Test
                       </th>
                     </tr>
                   </thead>

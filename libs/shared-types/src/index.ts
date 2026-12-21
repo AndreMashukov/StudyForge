@@ -2261,6 +2261,20 @@ export {
   type LlmGenerationProfileId,
 } from './llm-generation-settings';
 
+export { resolveLlmGenerationProfile } from './llm-generation-profile-map';
+export { resolveGeminiThinkingBudget } from './gemini-thinking-budget';
+export { topPInsideTogetherErrorRange } from './together-top-p';
+export {
+  buildMiniMaxChatBody,
+  buildMiniMaxImageBody,
+  buildOpenRouterChatBody,
+  buildOpenRouterImageBody,
+  buildTogetherChatBody,
+  buildTogetherImageBody,
+  buildToolChatBody,
+  type ILlmChatRequestConfig,
+} from './llm-provider-requests';
+
 /** Admin picker entry for LLM setup route configuration. */
 export interface IProviderConnectionCatalogEntry {
   id: string;

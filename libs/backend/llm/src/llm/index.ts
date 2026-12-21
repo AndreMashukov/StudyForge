@@ -53,7 +53,7 @@ export {
   applyLlmGenerationDefaults,
   type IApplyLlmGenerationDefaultsOptions,
 } from './llm-generation-defaults';
-export { resolveLlmGenerationProfile } from './llm-generation-profile-map';
+export { resolveLlmGenerationProfile } from '@shared-types/llm-generation-profile-map';
 export {
   buildRoutedTextConfig,
   generateExternalProviderText,

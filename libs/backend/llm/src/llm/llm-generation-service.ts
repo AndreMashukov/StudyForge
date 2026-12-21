@@ -66,7 +66,7 @@ import {
   trackLlmProviderVisionResult,
 } from './llm-provider-call-tracking';
 import { applyLlmGenerationDefaults } from './llm-generation-defaults';
-import { resolveLlmGenerationProfile } from './llm-generation-profile-map';
+import { resolveLlmGenerationProfile } from '@shared-types/llm-generation-profile-map';
 import { normalizeScreenshotImage } from './screenshot-image-utils';
 import { parseSlideDeckOutlineJson } from './llm-slide-outline-parser';
 import type { IParsedFlashcardItem } from './flashcard-response-parser';

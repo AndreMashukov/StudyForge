@@ -1,13 +1,18 @@
 import * as functions from 'firebase-functions';
-import { DEFAULT_LLM_GENERATION_SETTINGS } from '@shared-types/llm-generation-settings';
+import {
+  buildTogetherChatBody,
+  buildTogetherImageBody,
+  resolveTogetherImageDimensions,
+  TOGETHER_IMAGE_STEPS,
+  type ILlmChatRequestConfig,
+} from '@shared-types/llm-provider-requests';
+import { topPInsideTogetherErrorRange } from '@shared-types/together-top-p';
 import { buildImageMegapixelUsage } from '@study-forge/backend-core/services/provider-cost';
 import type { LlmProviderClient } from './llm-provider-client';
 import {
   consumeTogetherChatCompletionStream,
   type ITogetherStreamedChatResult,
 } from './together-chat-stream';
-import { togetherReasoningBodyExtras } from './together-reasoning-body';
-import { topPInsideTogetherErrorRange } from './together-top-p';
 import type {
   LlmImageRequest,
   LlmImageResult,
@@ -142,63 +147,13 @@ async function fetchTogetherChatCompletionStream(
   );
 }
 
-function resolveTogetherImageDimensions(aspectRatio?: string): {
-  width: number;
-  height: number;
-} {
-  switch (aspectRatio) {
-    case '16:9':
-      return { width: 1024, height: 576 };
-    case '9:16':
-      return { width: 576, height: 1024 };
-    case '4:3':
-      return { width: 1024, height: 768 };
-    case '3:4':
-      return { width: 768, height: 1024 };
-    case '1:1':
-    default:
-      return { width: 1024, height: 1024 };
-  }
-}
-
-function buildTogetherChatBody(input: {
-  model: string;
-  messages: unknown[];
-  temperature?: number;
-  topP?: number;
-  maxOutputTokens?: number;
-  disableReasoning?: boolean;
-}): string {
-  return JSON.stringify({
-    model: input.model,
-    messages: input.messages,
-    // Some Together models (e.g. Qwen3.7-Plus) reject non-streaming requests.
-    // Artifact generation still buffers the full text before parse/persist.
-    stream: true,
-    // Together omits token usage on SSE chunks unless this is set. The extra
-    // trailing usage event is required for provider-cost estimates.
-    stream_options: { include_usage: true },
-    temperature:
-      input.temperature ?? DEFAULT_LLM_GENERATION_SETTINGS.temperature,
-    top_p: input.topP,
-    max_tokens: input.maxOutputTokens ?? 16384,
-    ...togetherReasoningBodyExtras(input.model, input.disableReasoning),
-  });
-}
-
 async function requestTogetherChatStream(params: {
   url: string;
   apiKey: string;
   errorLabel: string;
   timeoutMs?: number;
-  body: {
-    model: string;
-    messages: unknown[];
-    temperature?: number;
-    topP?: number;
-    maxOutputTokens?: number;
-    disableReasoning?: boolean;
-  };
+  config: ILlmChatRequestConfig;
+  messages: unknown[];
 }): Promise<ITogetherStreamedChatResult> {
   const post = (topP: number | undefined) =>
     fetchTogetherChatCompletionStream(
@@ -210,24 +165,29 @@ async function requestTogetherChatStream(params: {
           'Content-Type': 'application/json',
           Accept: 'text/event-stream',
         },
-        body: buildTogetherChatBody({ ...params.body, topP }),
+        body: JSON.stringify(
+          buildTogetherChatBody({ ...params.config, topP }, params.messages),
+        ),
       },
       params.errorLabel,
       params.timeoutMs,
     );
 
   try {
-    return await post(params.body.topP);
+    return await post(params.config.topP);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    const clampedTopP = topPInsideTogetherErrorRange(params.body.topP, message);
+    const clampedTopP = topPInsideTogetherErrorRange(
+      params.config.topP,
+      message,
+    );
     if (clampedTopP === undefined) {
       throw error;
     }
 
     functions.logger.warn('Retrying Together chat with clamped top_p', {
-      model: params.body.model,
-      topP: params.body.topP,
+      model: params.config.model,
+      topP: params.config.topP,
       clampedTopP,
     });
     return post(clampedTopP);
@@ -256,14 +216,8 @@ export class TogetherProviderClient implements LlmProviderClient {
       apiKey: this.apiKey,
       errorLabel: 'Together API error',
       timeoutMs: request.config.requestTimeoutMs,
-      body: {
-        model: request.config.model,
-        messages: [{ role: 'user', content: request.prompt }],
-        temperature: request.config.temperature,
-        topP: request.config.topP,
-        maxOutputTokens: request.config.maxOutputTokens,
-        disableReasoning: request.config.disableReasoning,
-      },
+      config: request.config,
+      messages: [{ role: 'user', content: request.prompt }],
     });
 
     if (!streamed.text) {
@@ -296,28 +250,22 @@ export class TogetherProviderClient implements LlmProviderClient {
       apiKey: this.apiKey,
       errorLabel: 'Together vision API error',
       timeoutMs: request.config.requestTimeoutMs,
-      body: {
-        model: request.config.model,
-        messages: [
-          {
-            role: 'user',
-            content: [
-              { type: 'text', text: request.prompt },
-              {
-                type: 'image_url',
-                image_url: {
-                  url: request.imageDataUrl,
-                  detail,
-                },
+      config: request.config,
+      messages: [
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: request.prompt },
+            {
+              type: 'image_url',
+              image_url: {
+                url: request.imageDataUrl,
+                detail,
               },
-            ],
-          },
-        ],
-        temperature: request.config.temperature,
-        topP: request.config.topP,
-        maxOutputTokens: request.config.maxOutputTokens,
-        disableReasoning: request.config.disableReasoning,
-      },
+            },
+          ],
+        },
+      ],
     });
 
     if (!streamed.text) {
@@ -345,15 +293,13 @@ export class TogetherProviderClient implements LlmProviderClient {
       request.imageConfig?.aspectRatio,
     );
 
-    const body = JSON.stringify({
-      model: request.config.model,
-      prompt: request.prompt,
-      width,
-      height,
-      steps: 4,
-      n: 1,
-      response_format: 'base64',
-    });
+    const body = JSON.stringify(
+      buildTogetherImageBody({
+        model: request.config.model,
+        prompt: request.prompt,
+        aspectRatio: request.imageConfig?.aspectRatio,
+      }),
+    );
 
     const payload = await fetchJsonWithTimeout(
       this.imageGenerationsUrl,
@@ -379,7 +325,11 @@ export class TogetherProviderClient implements LlmProviderClient {
       model: request.config.model,
       providerType: 'together',
       connectionId: this.connectionId,
-      usage: buildImageMegapixelUsage({ width, height, steps: 4 }),
+      usage: buildImageMegapixelUsage({
+        width,
+        height,
+        steps: TOGETHER_IMAGE_STEPS,
+      }),
       durationMs: Date.now() - startedAt,
     };
   }
