@@ -100,6 +100,27 @@ describe('provider-rate-catalog-parse', () => {
     expect(catalog.length).toBeGreaterThan(2);
   });
 
+  it('syncs MiniMax rates from fallbacks when /models carries no prices', () => {
+    const catalog = buildProviderRateCatalogForSync('minimax', {
+      object: 'list',
+      data: [{ id: 'MiniMax-M3', object: 'model', owned_by: 'minimax' }],
+    });
+
+    const m3 = catalog.find((entry) => entry.model === 'MiniMax-M3');
+    expect(catalog.every((entry) => entry.providerKind === 'minimax')).toBe(
+      true,
+    );
+    expect(m3).toMatchObject({
+      meter: 'token',
+      inputUsdPer1M: 0.3,
+      outputUsdPer1M: 1.2,
+      cachedInputUsdPer1M: 0.06,
+    });
+    expect(lookupFallbackRate('minimax', 'MiniMax-M3', 'token')?.model).toBe(
+      'MiniMax-M3',
+    );
+  });
+
   it('returns no API entries when the payload has no pricing', () => {
     expect(
       extractRateCatalogEntriesFromProviderPayload('gemini', {

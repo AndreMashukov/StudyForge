@@ -9,6 +9,7 @@ export {
   GEMINI_3_8_FLASH_LITE_TTS_MODEL,
   GEMINI_TTS_PRICING_URL,
   lookupFallbackRate,
+  MINIMAX_PRICING_URL,
 } from './provider-rate-fallbacks';
 export {
   buildProviderRateCatalogForSync,

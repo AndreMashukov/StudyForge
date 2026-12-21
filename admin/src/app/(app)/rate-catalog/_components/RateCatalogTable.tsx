@@ -1,5 +1,14 @@
 import type { IProviderRateCatalogEntry } from '@shared-types';
-import { GEMINI_TTS_PRICING_URL } from '@study-forge/provider-pricing';
+import {
+  GEMINI_TTS_PRICING_URL,
+  MINIMAX_PRICING_URL,
+} from '@study-forge/provider-pricing';
+
+/** Pricing pages shown by name instead of as a raw URL. */
+const SOURCE_LINK_LABELS: Record<string, string> = {
+  [GEMINI_TTS_PRICING_URL]: 'Google standard',
+  [MINIMAX_PRICING_URL]: 'MiniMax pay-as-you-go',
+};
 
 function formatUsd(value: number): string {
   return new Intl.NumberFormat('en-US', {
@@ -58,9 +67,9 @@ export function RateCatalogTable({ entries }: IRateCatalogTableProps) {
                 {entry.effectiveFrom ?? '—'}
               </td>
               <td className="py-2 pr-4 text-muted-foreground">
-                {entry.source === GEMINI_TTS_PRICING_URL ? (
-                  <a className="underline" href={GEMINI_TTS_PRICING_URL}>
-                    Google standard
+                {entry.source && SOURCE_LINK_LABELS[entry.source] ? (
+                  <a className="underline" href={entry.source}>
+                    {SOURCE_LINK_LABELS[entry.source]}
                   </a>
                 ) : (
                   (entry.source ?? 'N/A')
