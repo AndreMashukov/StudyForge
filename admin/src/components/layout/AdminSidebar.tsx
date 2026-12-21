@@ -13,6 +13,7 @@ import {
   LogOut,
   Receipt,
   ScrollText,
+  Tags,
   Users,
   UsersRound,
 } from 'lucide-react';
@@ -43,6 +44,7 @@ const aiNavItems = [
   { href: '/rule-blueprints', label: 'Rule blueprints', icon: ScrollText },
   { href: '/usage-limits-setups', label: 'Usage limits', icon: Gauge },
   { href: '/provider-costs', label: 'Provider costs', icon: Receipt },
+  { href: '/rate-catalog', label: 'Rate catalog', icon: Tags },
   { href: '/provider-connections', label: 'Provider connections', icon: Cable },
 ];
 

@@ -7,7 +7,6 @@ import {
   listRecentAdminProviderCostPeriodKeys,
   readAdminProviderCostPeriod,
 } from '@admin/data/provider-costs';
-import { readProviderRateCatalog } from '@admin/data/provider-rate-catalog';
 import { buildUsagePeriodKey } from '@shared-types';
 import { ProviderCostsOverview } from './_components/ProviderCostsOverview';
 
@@ -26,10 +25,7 @@ function isUsagePeriodKey(value: string): boolean {
 }
 
 async function ProviderCostsSection({ periodKey }: IProviderCostsSectionProps) {
-  const [period, rateCatalog] = await Promise.all([
-    readAdminProviderCostPeriod(periodKey),
-    readProviderRateCatalog(),
-  ]);
+  const period = await readAdminProviderCostPeriod(periodKey);
   const routeSummaries = period ? buildRouteSummaries(period) : [];
   const generationKindBuckets = period
     ? groupBucketsByGenerationKindLabel(period.byGenerationKind)
@@ -41,7 +37,6 @@ async function ProviderCostsSection({ periodKey }: IProviderCostsSectionProps) {
       periodKey={periodKey}
       routeSummaries={routeSummaries}
       generationKindBuckets={generationKindBuckets}
-      rateCatalog={rateCatalog}
     />
   );
 }
