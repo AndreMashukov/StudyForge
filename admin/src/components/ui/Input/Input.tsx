@@ -24,5 +24,6 @@ export function Input<
     );
   }
 
-  return <BaseInput {...props} />;
+  // Keep `name` outside react-hook-form too, so plain <form> submits include the field.
+  return <BaseInput {...props} name={name} />;
 }
