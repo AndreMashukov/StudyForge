@@ -34,6 +34,11 @@ export {
 export { JsonSanitizer } from './json-sanitizer';
 export { generateDiagramQuizDirect } from './diagram-quiz-direct-generation';
 export {
+  shuffleQuizResponseOptions,
+  shuffleDiagramQuizResponseOptions,
+  type RandomSource,
+} from './answer-option-shuffle';
+export {
   resolveTextGenerationModelLabel,
   resolveScreenshotGenerationModelLabel,
   resolveSlideDeckGenerationModelLabel,

@@ -188,20 +188,9 @@ export class GeminiService {
 
       const client = this.getClient();
 
-      // Generate random correct answer pattern (up to 30 questions)
-      // Assuming typical quiz length of 8-12 questions, we generate 30 to cover all cases
-      const randomCorrectAnswers =
-        QuizPromptBuilder.generateRandomCorrectAnswers(30);
-
-      functions.logger.info('Generated random correct answer pattern', {
-        patternLength: randomCorrectAnswers.length,
-        pattern: randomCorrectAnswers.slice(0, 12).join(','), // Log first 12 for debugging
-      });
-
       const prompt = QuizPromptBuilder.buildQuizPrompt(
         content,
         additionalPrompt,
-        randomCorrectAnswers,
       );
       functions.logger.debug('Sending request to Gemini AI', {
         contentLength: content.content.length,
@@ -262,12 +251,9 @@ export class GeminiService {
       JsonSanitizer.validateContentForSafeGeneration(content.content);
 
       const client = this.getClient();
-      const randomCorrectAnswers =
-        DiagramQuizPromptBuilder.generateRandomCorrectAnswers(20);
       const prompt = DiagramQuizPromptBuilder.buildDiagramQuizPrompt(
         content,
         additionalPrompt,
-        randomCorrectAnswers,
       );
 
       const response = await trackedGeminiGenerateContent(client, {
@@ -1048,76 +1034,6 @@ ${markdownContent}
       }
 
       this.validateQuestionHint(question, 'Quiz', index);
-    });
-
-    // Validate answer distribution
-    this.validateAnswerDistribution(
-      parsed.questions as Array<{ correctAnswer: number }>,
-    );
-  }
-
-  /**
-   * Validate answer distribution follows the balanced distribution rules
-   */
-  private static validateAnswerDistribution(
-    questions: Array<{ correctAnswer: number }>,
-  ): void {
-    const totalQuestions = questions.length;
-    if (totalQuestions === 0) return;
-
-    const distribution = [0, 0, 0, 0]; // A, B, C, D
-    questions.forEach((q) => distribution[q.correctAnswer]++);
-
-    const minExpected = Math.floor(totalQuestions * 0.2); // 20%
-    const maxExpected = Math.ceil(totalQuestions * 0.4); // 40%
-
-    distribution.forEach((count, index) => {
-      const option = String.fromCharCode(65 + index); // A, B, C, D
-      if (count < minExpected) {
-        functions.logger.warn(
-          `Answer distribution warning: Option ${option} is correct only ${count} times (${(
-            (count / totalQuestions) *
-            100
-          ).toFixed(1)}%). Consider rebalancing.`,
-        );
-      }
-      if (count > maxExpected) {
-        functions.logger.warn(
-          `Answer distribution warning: Option ${option} is correct ${count} times (${(
-            (count / totalQuestions) *
-            100
-          ).toFixed(1)}%). Consider rebalancing.`,
-        );
-      }
-    });
-
-    // Check for consecutive same answers (anti-clustering)
-    let consecutiveCount = 1;
-    let maxConsecutive = 1;
-    for (let i = 1; i < questions.length; i++) {
-      if (questions[i].correctAnswer === questions[i - 1].correctAnswer) {
-        consecutiveCount++;
-        maxConsecutive = Math.max(maxConsecutive, consecutiveCount);
-      } else {
-        consecutiveCount = 1;
-      }
-    }
-
-    if (maxConsecutive > 2) {
-      functions.logger.warn(
-        `Answer clustering detected: ${maxConsecutive} consecutive questions have the same correct answer. Consider rebalancing.`,
-      );
-    }
-
-    functions.logger.info('Answer distribution analysis:', {
-      total: totalQuestions,
-      distribution: {
-        A: distribution[0],
-        B: distribution[1],
-        C: distribution[2],
-        D: distribution[3],
-      },
-      maxConsecutive,
     });
   }
 

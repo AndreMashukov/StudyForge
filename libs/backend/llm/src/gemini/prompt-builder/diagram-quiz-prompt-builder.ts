@@ -10,33 +10,22 @@ import { buildQuizMathInstruction } from './quiz-math-prompt-builder';
  * Prompt builder for diagram quizzes: each answer option is a Mermaid diagram.
  */
 export class DiagramQuizPromptBuilder {
-  static generateRandomCorrectAnswers(questionCount: number): number[] {
-    const maxQuestions = Math.min(questionCount, 20);
-    const randomAnswers: number[] = [];
-    for (let i = 0; i < maxQuestions; i++) {
-      randomAnswers.push(Math.floor(Math.random() * 4));
-    }
-    return randomAnswers;
-  }
-
   static buildDiagramQuizPrompt(
     content: ScrapedContent,
-    additionalPrompt?: string,
-    randomCorrectAnswers: number[] = []
+    additionalPrompt?: string
   ): string {
     if (additionalPrompt?.trim()) {
-      return this.buildFromCustomRules(content, additionalPrompt, randomCorrectAnswers);
+      return this.buildFromCustomRules(content, additionalPrompt);
     }
-    return this.buildDefaultPrompt(content, randomCorrectAnswers);
+    return this.buildDefaultPrompt(content);
   }
 
   private static buildFromCustomRules(
     content: ScrapedContent,
-    customRules: string,
-    randomCorrectAnswers: number[] = []
+    customRules: string
   ): string {
     const contentSection = this.formatContentSection(content);
-    const distribution = this.getRandomAnswerDistributionRules(randomCorrectAnswers);
+    const distribution = this.getCorrectAnswerPlacementRules();
     const syntaxRules = this.getDiagramSyntaxRules();
     const jsonRules = this.getJsonFormatRules();
     const example = this.getExampleStructure();
@@ -57,13 +46,10 @@ ${example}
 ${this.getFinalInstructions()}`;
   }
 
-  private static buildDefaultPrompt(
-    content: ScrapedContent,
-    randomCorrectAnswers: number[] = []
-  ): string {
+  private static buildDefaultPrompt(content: ScrapedContent): string {
     const base = this.getBaseInstructions();
     const contentSection = this.formatContentSection(content);
-    const distribution = this.getRandomAnswerDistributionRules(randomCorrectAnswers);
+    const distribution = this.getCorrectAnswerPlacementRules();
     const jsonRules = this.getJsonFormatRules();
     const example = this.getExampleStructure();
     return `${base}
@@ -125,18 +111,20 @@ ${content.author ? `**AUTHOR:** ${content.author}` : ''}
 ${content.content}
 
 **TASK:**
-Create **5 to 8** questions. For each question, output **exactly 4** Mermaid diagrams in array \`diagrams\` (indices 0–3 = A–D), a **correctAnswer** index (0–3), and:
+Create **5 to 8** questions. For each question, output **exactly 4** Mermaid diagrams in array \`diagrams\` (indices 0–3 = A–D), **correctAnswer** (always 0, see below), and:
 ${buildQuizHintFieldInstruction('Compare the arrow direction, labels, and missing links before choosing.')}`;
   }
 
-  private static getRandomAnswerDistributionRules(randomAnswers: number[]): string {
-    const letters = randomAnswers.map((i) => String.fromCharCode(65 + i));
-    const seq = letters.map((l, idx) => `Q${idx + 1}-${l}`).join(', ');
-    return `**CORRECT ANSWER POSITIONS (MANDATORY):**
-Use this pattern so answers are not all "A":
-${seq}
-
-For question N, option at index matching the letter above must be the factually correct diagram.`;
+  /**
+   * The model always puts the correct diagram first. The server shuffles option
+   * order after generation (see answer-option-shuffle.ts), so the answer key
+   * cannot drift away from the diagram it names.
+   */
+  private static getCorrectAnswerPlacementRules(): string {
+    return `**CORRECT ANSWER PLACEMENT (MANDATORY):**
+- For EVERY question, the FIRST option (index 0) MUST be the factually correct one, and \`correctAnswer\` MUST be 0.
+- Options at index 1, 2 and 3 are the plausible but wrong distractors.
+- Do NOT vary the position of the correct option. The application shuffles option order after generation.`;
   }
 
   private static getJsonFormatRules(): string {
@@ -145,7 +133,7 @@ For question N, option at index matching the letter above must be the factually 
 - **No backticks** in any string value.
 - **No unescaped double quotes** inside string values.
 - \`diagrams\` must be a string array of length **4** for every question — each string is full Mermaid source.
-- \`correctAnswer\` is integer 0, 1, 2, or 3.
+- \`correctAnswer\` is always 0 (\`diagrams[0]\` is the correct diagram).
 - \`knowledge\` is required with \`subjectName\`, \`knowledgeDomainName\`, and \`topicTags\` (1-5 short strings).
 ${buildQuizHintJsonRule()}
 ${buildQuizMathInstruction({ scope: 'question-and-hint' })}`;
@@ -175,12 +163,12 @@ ${buildQuizMathInstruction({ scope: 'question-and-hint' })}`;
     {
       "question": "Which diagram shows the correct stack state?",
       "diagrams": [
-        "flowchart BT\\n  subgraph topFrame[\\"Top Frame\\"]\\n    A(op: +)\\n  end\\n  subgraph bottomFrame[\\"Bottom Frame\\"]\\n    B(op: -)\\n  end\\n  bottomFrame --> topFrame",
         "flowchart BT\\n  subgraph topFrame[\\"Top Frame\\"]\\n    A(op: -)\\n  end\\n  subgraph bottomFrame[\\"Bottom Frame\\"]\\n    B(op: +)\\n  end\\n  bottomFrame --> topFrame",
+        "flowchart BT\\n  subgraph topFrame[\\"Top Frame\\"]\\n    A(op: +)\\n  end\\n  subgraph bottomFrame[\\"Bottom Frame\\"]\\n    B(op: -)\\n  end\\n  bottomFrame --> topFrame",
         "flowchart BT\\n  subgraph topFrame[\\"Top Frame\\"]\\n    A(op: +)\\n  end\\n  subgraph bottomFrame[\\"Bottom Frame\\"]\\n    B(op: +)\\n  end\\n  bottomFrame --> topFrame",
         "flowchart BT\\n  subgraph topFrame[\\"Top Frame\\"]\\n    A(op: -)\\n  end\\n  subgraph bottomFrame[\\"Bottom Frame\\"]\\n    B(op: -)\\n  end\\n  topFrame --> bottomFrame"
       ],
-      "correctAnswer": 1,
+      "correctAnswer": 0,
       "knowledge": {
         "subjectName": "Stack state diagrams",
         "knowledgeDomainName": "Programming concepts",
@@ -202,10 +190,9 @@ ${buildQuizMathInstruction({ scope: 'question-and-hint' })}`;
   static buildDiagramQuizQuestionPlanPrompt(
     content: ScrapedContent,
     additionalPrompt: string | undefined,
-    randomCorrectAnswers: number[],
     questionCount: number
   ): string {
-    const distribution = this.getRandomAnswerDistributionRules(randomCorrectAnswers.slice(0, questionCount));
+    const distribution = this.getCorrectAnswerPlacementRules();
     const contentSection = this.formatContentSectionForPlans(content, questionCount);
     const customSection = additionalPrompt?.trim() ? `${additionalPrompt.trim()}\n\n` : '';
 
@@ -279,7 +266,7 @@ Each future question will have four Mermaid diagram answer options. In this step
 
 For each question provide:
 - \`question\`: the stem shown to the learner
-- \`correctAnswer\`: integer 0–3 (which option will be correct)
+- \`correctAnswer\`: always 0 (\`optionPlans[0]\` is the correct option)
 - \`optionPlans\`: array of exactly 4 short strings describing what each diagram option should depict
 - \`hint\`: short non-spoiler clue
 - \`knowledge\`: subjectName, knowledgeDomainName, topicTags (1–5 strings)
@@ -309,7 +296,7 @@ ${content.content}
 - **No backticks** in any string value.
 - **No unescaped double quotes** inside string values.
 - \`optionPlans\` must be a string array of length **4**.
-- \`correctAnswer\` is integer 0, 1, 2, or 3.
+- \`correctAnswer\` is always 0 (\`optionPlans[0]\` describes the correct diagram).
 - \`hint\` is a required non-empty string.
 - \`knowledge\` is required with \`subjectName\`, \`knowledgeDomainName\`, and \`topicTags\`.
 ${buildQuizHintJsonRule()}

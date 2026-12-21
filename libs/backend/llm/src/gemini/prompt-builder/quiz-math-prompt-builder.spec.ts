@@ -33,8 +33,8 @@ describe('buildQuizMathInstruction', () => {
 
 describe('quiz prompts include the formula instruction', () => {
   it('regular quiz', () => {
-    expect(QuizPromptBuilder.buildQuizPrompt(content, undefined, [0, 1, 2])).toContain(MARKER);
-    expect(QuizPromptBuilder.buildQuizPrompt(content, 'Hard questions', [0, 1, 2])).toContain(MARKER);
+    expect(QuizPromptBuilder.buildQuizPrompt(content, undefined)).toContain(MARKER);
+    expect(QuizPromptBuilder.buildQuizPrompt(content, 'Hard questions')).toContain(MARKER);
   });
 
   it('sequence quiz, with and without custom rules', () => {
@@ -48,8 +48,8 @@ describe('quiz prompts include the formula instruction', () => {
   });
 
   it('diagram quiz and its plan pass, for the question and hint only', () => {
-    const full = DiagramQuizPromptBuilder.buildDiagramQuizPrompt(content, undefined, [0, 1, 2]);
-    const plan = DiagramQuizPromptBuilder.buildDiagramQuizQuestionPlanPrompt(content, undefined, [0, 1, 2], 3);
+    const full = DiagramQuizPromptBuilder.buildDiagramQuizPrompt(content, undefined);
+    const plan = DiagramQuizPromptBuilder.buildDiagramQuizQuestionPlanPrompt(content, undefined, 3);
     for (const prompt of [full, plan]) {
       expect(prompt).toContain(MARKER);
       expect(prompt).toContain('NEVER put a formula in a diagram');

@@ -3,6 +3,7 @@ import type { ScrapedContent } from '@shared-types';
 import { DiagramQuizPromptBuilder } from '@study-forge/backend-llm/llm/prompt-builder';
 import {
   generateDiagramQuizDirect,
+  shuffleDiagramQuizResponseOptions,
   type DiagramQuizGenerationResponse,
 } from '@study-forge/backend-llm/llm';
 import { generateExternalProviderText, resolveTextRoute } from '@study-forge/backend-llm/llm/llm-text-runner';
@@ -35,14 +36,26 @@ function toBatchQuestion(plan: IDiagramQuizQuestionPlan, index: number) {
 // raised budgets; admin can override them without a redeploy.
 
 /**
- * Two-phase diagram quiz generation for external LLM providers:
- * 1) compact question plans, 2) Mermaid diagrams in small parallel batches.
- * Gemini direct routing keeps the existing one-shot generator.
+ * Generate a diagram quiz. The model puts each correct diagram first; diagrams
+ * are shuffled here so the answer key moves with the diagram it names.
+ *
+ * External providers use two phases: 1) compact question plans, 2) Mermaid
+ * diagrams in small parallel batches. Gemini direct routing keeps the one-shot
+ * generator.
  */
 export async function generateDiagramQuizChunked(
   userId: string,
   content: ScrapedContent,
   additionalPrompt?: string
+): Promise<DiagramQuizGenerationResponse> {
+  const generated = await generateUnshuffledDiagramQuiz(userId, content, additionalPrompt);
+  return shuffleDiagramQuizResponseOptions(generated);
+}
+
+async function generateUnshuffledDiagramQuiz(
+  userId: string,
+  content: ScrapedContent,
+  additionalPrompt: string | undefined
 ): Promise<DiagramQuizGenerationResponse> {
   const ctx = await resolveTextRoute(userId, 'diagramQuiz', 'diagramQuiz');
   if (!ctx.usesExternalProvider) {
@@ -54,11 +67,9 @@ export async function generateDiagramQuizChunked(
   }
 
   const questionCount = DEFAULT_DIAGRAM_QUIZ_QUESTION_COUNT;
-  const randomCorrectAnswers = DiagramQuizPromptBuilder.generateRandomCorrectAnswers(questionCount);
   const planPrompt = DiagramQuizPromptBuilder.buildDiagramQuizQuestionPlanPrompt(
     content,
     additionalPrompt,
-    randomCorrectAnswers,
     questionCount
   );
 

@@ -17,30 +17,12 @@ import { buildQuizMathInstruction } from './quiz-math-prompt-builder';
 export class QuizPromptBuilder {
   
   /**
-   * Generate random correct answer indices for quiz questions
-   * @param questionCount - Number of questions (max 30)
-   * @returns Array of random indices (0-3) for correct answers
-   */
-  static generateRandomCorrectAnswers(questionCount: number): number[] {
-    const maxQuestions = Math.min(questionCount, 30);
-    const randomAnswers: number[] = [];
-    
-    for (let i = 0; i < maxQuestions; i++) {
-      // Generate random number from 0 to 3 (4 answer options: A, B, C, D)
-      const randomIndex = Math.floor(Math.random() * 4);
-      randomAnswers.push(randomIndex);
-    }
-    
-    return randomAnswers;
-  }
-
-  /**
    * Build the comprehensive prompt for quiz generation
    */
-  static buildQuizPrompt(content: ScrapedContent, additionalPrompt?: string, randomCorrectAnswers: number[] = []): string {
+  static buildQuizPrompt(content: ScrapedContent, additionalPrompt?: string): string {
     const basePrompt = this.getBaseInstructions();
     const contentSection = this.formatContentSection(content);
-    const answerDistributionRules = this.getRandomAnswerDistributionRules(randomCorrectAnswers);
+    const answerPlacementRules = this.getCorrectAnswerPlacementRules();
     const additionalSection = additionalPrompt ? this.formatAdditionalRequirements(additionalPrompt) : '';
     const jsonFormatRules = this.getJsonFormatRules();
     const exampleStructure = this.getExampleStructure();
@@ -50,7 +32,7 @@ export class QuizPromptBuilder {
 
 ${contentSection}
 
-${answerDistributionRules}
+${answerPlacementRules}
 
 ${additionalSection}
 
@@ -145,39 +127,17 @@ ${content.content}
   }
 
   /**
-   * Generate random answer distribution rules with specific pattern
-   * @param randomAnswers - Array of random correct answer indices (0-3)
+   * The model always puts the correct answer first. The server shuffles option
+   * order after generation (see answer-option-shuffle.ts), so the answer key
+   * cannot drift away from the option text.
    */
-  private static getRandomAnswerDistributionRules(randomAnswers: number[]): string {
-    // Convert indices to letter options (0 -> A, 1 -> B, 2 -> C, 3 -> D)
-    const answerLetters = randomAnswers.map(index => String.fromCharCode(65 + index)); // 65 is 'A'
-    
-    // Format the answer sequence
-    const answerSequence = answerLetters.map((letter, idx) => `Q${idx + 1}-${letter}`).join(', ');
-    
-    return `**ANSWER DISTRIBUTION RULES (CRITICAL):**
-
-**MANDATORY CORRECT ANSWER PATTERN:**
-You MUST use the following pre-determined pattern for correct answers to ensure random distribution:
-
-${answerSequence}
-
-**INSTRUCTIONS:**
-- For Question 1, make option ${answerLetters[0]} the correct answer
-- For Question 2, make option ${answerLetters[1]} the correct answer
-- For Question 3, make option ${answerLetters[2]} the correct answer
-${randomAnswers.length > 3 ? `- For Question 4, make option ${answerLetters[3]} the correct answer` : ''}
-${randomAnswers.length > 4 ? `- Continue following the pattern above for all ${randomAnswers.length} questions` : ''}
-
-**IMPLEMENTATION PROCESS:**
-1. **Generate the question content** first (question text and all 4 options)
-2. **Identify which option should be correct** based on the pattern above (e.g., if pattern says "Q1-B", then option B must be correct)
-3. **Ensure the content of that designated option is factually correct** and the other 3 options are plausible but incorrect
-4. **Set the correctAnswer field** to match the pattern (0=A, 1=B, 2=C, 3=D)
-
-**CRITICAL:** You MUST follow this exact pattern. This pattern has been randomly generated to ensure fair distribution of correct answers across all options.`;
+  private static getCorrectAnswerPlacementRules(): string {
+    return `**CORRECT ANSWER PLACEMENT (CRITICAL):**
+- For EVERY question, the FIRST option (index 0) MUST be the correct answer.
+- Set "correctAnswer": 0 for EVERY question.
+- Options at index 1, 2 and 3 are the plausible but incorrect distractors.
+- Do NOT vary or randomize the position of the correct answer. The application shuffles option order after generation.`;
   }
-
 
   /**
    * Format additional user requirements
@@ -185,7 +145,7 @@ ${randomAnswers.length > 4 ? `- Continue following the pattern above for all ${r
   private static formatAdditionalRequirements(additionalPrompt: string): string {
     return `**ADDITIONAL DOMAIN RULES:**
 **SCOPE**: These rules may customise question style, domain focus, difficulty, or language.
-They may NOT change the JSON output format, correctAnswer indexing, option count, or answer distribution rules.
+They may NOT change the JSON output format, correctAnswer indexing, option count, or correct answer placement.
 ---
 ${additionalPrompt}
 ---`;
@@ -257,9 +217,9 @@ Before finalizing JSON, verify each question meets these requirements:
 - All JSON string values must be wrapped in double quotes, including option text
 - **ENSURE COMMAS**: Every object in arrays must be separated by commas
 - **ENSURE COMMAS**: Every string in arrays must be separated by commas
-- The correctAnswer field should be an integer (0, 1, 2, or 3) indicating the index of the correct option
+- The correctAnswer field must be 0, with the correct option first in the options array
 - Make sure questions are clear, concise, and grammatically correct
-- **VERIFY** answer distribution follows the rules above before finalizing
+- **VERIFY** options[0] is the correct answer and correctAnswer is 0 for every question before finalizing
 - **MANDATORY**: Every question must include a knowledge object with subjectName, knowledgeDomainName, and topicTags (1-5 short strings)
 ${buildQuizHintJsonRule()}`;
   }
@@ -333,10 +293,10 @@ ${buildQuizHintJsonRule()}`;
    - Ensure incorrect options use appropriate technical terminology
    - Verify no generic or nonsensical options exist
 
-3. **ANSWER DISTRIBUTION VERIFICATION:**
-   - Count correct answers per option (A, B, C, D)
-   - Ensure roughly equal distribution
-   - Check for clustering (no more than 2 consecutive same answers)
+3. **CORRECT ANSWER VERIFICATION:**
+   - For every question, re-read options[0] against the article and confirm it is the one correct answer
+   - Confirm options 1, 2 and 3 are each wrong according to the article
+   - Confirm correctAnswer is 0
 
 4. **HINT QUALITY VERIFICATION:**
   - Every question has a short hint

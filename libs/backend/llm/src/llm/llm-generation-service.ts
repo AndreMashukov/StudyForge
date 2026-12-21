@@ -10,6 +10,7 @@ import type {
 } from '@shared-types';
 import { resolveDocumentContentFormat } from '@shared-types';
 import { DEFAULT_LLM_GENERATION_SETTINGS } from '@shared-types/llm-generation-settings';
+import { shuffleQuizResponseOptions } from './answer-option-shuffle';
 import {
   GeminiService,
   JsonSanitizer,
@@ -331,11 +332,30 @@ export class LlmGenerationService {
     );
   }
 
+  /**
+   * Generate a multiple-choice quiz. The model puts each correct answer first;
+   * options are shuffled here so the answer key moves with the option text.
+   */
   static async generateQuiz(
     userId: string,
     content: ScrapedContent,
     additionalPrompt?: string,
     capability: LlmCapability = 'quiz',
+  ): Promise<GeminiQuizResponse> {
+    const generated = await LlmGenerationService.generateUnshuffledQuiz(
+      userId,
+      content,
+      additionalPrompt,
+      capability,
+    );
+    return shuffleQuizResponseOptions(generated);
+  }
+
+  private static async generateUnshuffledQuiz(
+    userId: string,
+    content: ScrapedContent,
+    additionalPrompt: string | undefined,
+    capability: LlmCapability,
   ): Promise<GeminiQuizResponse> {
     const ctx = await resolveTextRoute(userId, capability, 'quiz');
     const profile =
@@ -353,12 +373,7 @@ export class LlmGenerationService {
       );
     }
 
-    const randomAnswers = QuizPromptBuilder.generateRandomCorrectAnswers(30);
-    const prompt = QuizPromptBuilder.buildQuizPrompt(
-      content,
-      additionalPrompt,
-      randomAnswers,
-    );
+    const prompt = QuizPromptBuilder.buildQuizPrompt(content, additionalPrompt);
     const text = await generateExternalProviderText(
       ctx,
       prompt,
