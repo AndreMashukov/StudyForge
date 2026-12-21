@@ -4,7 +4,7 @@
 #   pull_request → main : plan only; posts the Release plan as a sticky PR comment
 #   push → main         : test → plan → deploy (unattended)
 #   workflow_dispatch   : same as push; deploy_all=true skips the LLM and ships everything
-#   mobile/admin-only   : skip production planning and deploy (admin ships via Vercel)
+#   mobile/admin-only   : skip production planning and deploy (admin ships via Firebase App Hosting)
 #   all-skip plan       : the deploy job does not start (a skipped job still counts as a successful run)
 name: Release
 
@@ -114,14 +114,14 @@ jobs:
           fi
 
           # Paths that never reach this Firebase release: the mobile app (store builds) and
-          # admin (Vercel). Nothing outside them imports from them.
+          # admin (Firebase App Hosting rolls it out separately). Nothing outside them imports from them.
           changed=$(git diff --name-only --no-renames "$NX_BASE...$NX_HEAD")
           production=$(git diff --name-only --no-renames "$NX_BASE...$NX_HEAD" -- . \
             ':(exclude)mobile-capture/' ':(exclude)libs/mobile-ui/' ':(exclude)admin/')
           if [[ -n "$changed" && -z "$production" ]]; then
             echo 'no_production=true' >> "$GITHUB_OUTPUT"
             mkdir -p .release
-            echo 'Production release skipped because all changes are mobile-only or admin-only (admin deploys to Vercel).' > .release/plan.md
+            echo 'Production release skipped because all changes are mobile-only or admin-only (admin deploys through Firebase App Hosting).' > .release/plan.md
           else
             echo 'no_production=false' >> "$GITHUB_OUTPUT"
           fi

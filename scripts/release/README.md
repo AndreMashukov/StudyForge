@@ -5,7 +5,7 @@
 | Event | What runs |
 |---|---|
 | PR → `main` | Plan only. A sticky PR comment shows the **Release plan** or why it was skipped. |
-| push → `main` | test → plan → deploy, unattended. Mobile-only and admin-only changes run the affected tests and skip production planning and deployment (admin deploys to Vercel). When the plan skips every target, the deploy job does not start. |
+| push → `main` | test → plan → deploy, unattended. Mobile-only and admin-only changes run the affected tests and skip production planning and deployment (admin deploys through Firebase App Hosting). When the plan skips every target, the deploy job does not start. |
 | `workflow_dispatch` | Same as push. `deploy_all=true` skips the LLM and ships everything. |
 
 The no-production check uses the same Git range as the planner. It skips production
