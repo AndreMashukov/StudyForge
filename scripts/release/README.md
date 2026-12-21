@@ -5,14 +5,14 @@
 | Event | What runs |
 |---|---|
 | PR → `main` | Plan only. A sticky PR comment shows the **Release plan** or why it was skipped. |
-| push → `main` | test → plan → deploy, unattended. Mobile-only changes run the affected tests and skip production planning and deployment. When the plan skips every target, the deploy job does not start. |
+| push → `main` | test → plan → deploy, unattended. Mobile-only and admin-only changes run the affected tests and skip production planning and deployment (admin deploys to Vercel). When the plan skips every target, the deploy job does not start. |
 | `workflow_dispatch` | Same as push. `deploy_all=true` skips the LLM and ships everything. |
 
-The mobile-only check uses the same Git range as the planner. It skips production
+The no-production check uses the same Git range as the planner. It skips production
 release work when the range is nonempty and every changed path is under
-`mobile-capture/` or `libs/mobile-ui/`. On a push, the range starts at the last
+`mobile-capture/`, `libs/mobile-ui/` or `admin/`. On a push, the range starts at the last
 successful release, so earlier unreleased changes still count. An explicit
-`deploy_all=true` bypasses the mobile-only check.
+`deploy_all=true` bypasses the no-production check.
 
 ## How a plan is made
 

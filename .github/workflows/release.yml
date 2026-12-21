@@ -4,7 +4,7 @@
 #   pull_request → main : plan only; posts the Release plan as a sticky PR comment
 #   push → main         : test → plan → deploy (unattended)
 #   workflow_dispatch   : same as push; deploy_all=true skips the LLM and ships everything
-#   mobile-only diff    : skip production planning and deploy
+#   mobile/admin-only   : skip production planning and deploy (admin ships via Vercel)
 #   all-skip plan       : the deploy job does not start (a skipped job still counts as a successful run)
 name: Release
 
@@ -79,7 +79,7 @@ jobs:
       id-token: write      # WIF
       pull-requests: write # sticky plan comment
     outputs:
-      mobile_only: ${{ steps.scope.outputs.mobile_only }}
+      no_production: ${{ steps.scope.outputs.no_production }}
       web: ${{ steps.outputs.outputs.web }}
       rules: ${{ steps.outputs.outputs.rules }}
       functions: ${{ steps.outputs.outputs.functions }}
@@ -109,64 +109,67 @@ jobs:
           DEPLOY_ALL: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_all && 'true' || 'false' }}
         run: |
           if [[ "$DEPLOY_ALL" == 'true' ]]; then
-            echo 'mobile_only=false' >> "$GITHUB_OUTPUT"
+            echo 'no_production=false' >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
+          # Paths that never reach this Firebase release: the mobile app (store builds) and
+          # admin (Vercel). Nothing outside them imports from them.
           changed=$(git diff --name-only --no-renames "$NX_BASE...$NX_HEAD")
-          non_mobile=$(git diff --name-only --no-renames "$NX_BASE...$NX_HEAD" -- . ':(exclude)mobile-capture/' ':(exclude)libs/mobile-ui/')
-          if [[ -n "$changed" && -z "$non_mobile" ]]; then
-            echo 'mobile_only=true' >> "$GITHUB_OUTPUT"
+          production=$(git diff --name-only --no-renames "$NX_BASE...$NX_HEAD" -- . \
+            ':(exclude)mobile-capture/' ':(exclude)libs/mobile-ui/' ':(exclude)admin/')
+          if [[ -n "$changed" && -z "$production" ]]; then
+            echo 'no_production=true' >> "$GITHUB_OUTPUT"
             mkdir -p .release
-            echo 'Production release skipped because all changes are mobile-only.' > .release/plan.md
+            echo 'Production release skipped because all changes are mobile-only or admin-only (admin deploys to Vercel).' > .release/plan.md
           else
-            echo 'mobile_only=false' >> "$GITHUB_OUTPUT"
+            echo 'no_production=false' >> "$GITHUB_OUTPUT"
           fi
 
       - uses: actions/setup-node@v4
-        if: steps.scope.outputs.mobile_only == 'false'
+        if: steps.scope.outputs.no_production == 'false'
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: 'yarn'
 
-      - if: steps.scope.outputs.mobile_only == 'false'
+      - if: steps.scope.outputs.no_production == 'false'
         run: yarn install --frozen-lockfile --ignore-engines
 
-      - if: steps.scope.outputs.mobile_only == 'false'
+      - if: steps.scope.outputs.no_production == 'false'
         run: yarn install --frozen-lockfile --ignore-engines
         working-directory: functions
 
-      - if: steps.scope.outputs.mobile_only == 'false'
+      - if: steps.scope.outputs.no_production == 'false'
         run: yarn install --frozen-lockfile --ignore-engines
         working-directory: functions/support
 
       - name: Check release pipeline code
-        if: steps.scope.outputs.mobile_only == 'false'
+        if: steps.scope.outputs.no_production == 'false'
         run: yarn release:typecheck && yarn release:test
 
       - name: Build functions bundle (for export discovery)
-        if: steps.scope.outputs.mobile_only == 'false'
+        if: steps.scope.outputs.no_production == 'false'
         run: yarn nx run functions:build
 
       # The plan job is read-only for every event: preview SA (functions list, ledger, secret names).
       - uses: google-github-actions/auth@v2
-        if: steps.scope.outputs.mobile_only == 'false'
+        if: steps.scope.outputs.no_production == 'false'
         with:
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
           service_account: ${{ vars.GCP_RELEASE_PREVIEW_SA }}
 
       - uses: google-github-actions/setup-gcloud@v2
-        if: steps.scope.outputs.mobile_only == 'false'
+        if: steps.scope.outputs.no_production == 'false'
 
       - name: Collect release facts
-        if: steps.scope.outputs.mobile_only == 'false'
+        if: steps.scope.outputs.no_production == 'false'
         env:
           DEPLOY_ALL: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_all && '--deploy-all' || '' }}
           PREVIEW: ${{ github.event_name == 'pull_request' && '--preview' || '' }}
         run: yarn tsx scripts/release/facts.ts --base "$NX_BASE" --head "$NX_HEAD" --out .release/facts.json $DEPLOY_ALL $PREVIEW
 
       - name: Plan release (MiniMax)
-        if: steps.scope.outputs.mobile_only == 'false'
+        if: steps.scope.outputs.no_production == 'false'
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           ANTHROPIC_BASE_URL: ${{ vars.ANTHROPIC_BASE_URL }}
@@ -186,7 +189,7 @@ jobs:
           path: .release/plan.md
 
       - id: outputs
-        if: github.event_name != 'pull_request' && steps.scope.outputs.mobile_only == 'false'
+        if: github.event_name != 'pull_request' && steps.scope.outputs.no_production == 'false'
         run: yarn --silent tsx scripts/release/execute.ts outputs --plan .release/plan.json
 
       - uses: actions/upload-artifact@v4
@@ -206,7 +209,7 @@ jobs:
       github.event_name != 'pull_request' &&
       needs.test.result == 'success' &&
       needs.plan.result == 'success' &&
-      needs.plan.outputs.mobile_only == 'false' &&
+      needs.plan.outputs.no_production == 'false' &&
       needs.plan.outputs.deploy == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
