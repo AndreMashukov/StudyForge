@@ -6,6 +6,7 @@ import type {
 } from '../../artifact-definition';
 import {
   hasBlockerFailures,
+  mergeFailuresIntoDiagnostics,
   runArtifactGates,
 } from '../../artifact-definition';
 import type { DiagramQuizState } from '../diagram-quiz-state';
@@ -72,6 +73,9 @@ export async function finalizeNode(
       gateFailures = gateResult.failures;
     }
     const hasBlockers = hasBlockerFailures(gateFailures);
+    if (diagnostics) {
+      mergeFailuresIntoDiagnostics(diagnostics, gateFailures);
+    }
     const shouldFail =
       outcome === 'failed' ||
       draft === undefined ||
@@ -110,6 +114,8 @@ export async function finalizeNode(
       [ARTIFACT_PIPELINE_STATE_KEYS.failureMessage]: shouldFail
         ? resolvedFailureMessage
         : null,
+      [ARTIFACT_PIPELINE_STATE_KEYS.gateFailures]: gateFailures,
+      [ARTIFACT_PIPELINE_STATE_KEYS.diagnostics]: diagnostics,
     } as FinalizeNodeResult;
     logNodeExitOk(NODE_NAME, state);
     return nodeResult;

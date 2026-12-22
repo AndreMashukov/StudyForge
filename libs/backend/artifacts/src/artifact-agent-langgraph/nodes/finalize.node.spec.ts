@@ -92,6 +92,11 @@ describe('diagram-quiz finalizeNode', () => {
     const result = await finalizeNode(state);
 
     expect(definition.markFailed).toHaveBeenCalledOnce();
+    expect(definition.markFailed).toHaveBeenCalledWith(expect.objectContaining({
+      diagnostics: expect.objectContaining({
+        residuals: [{ gateId: 'mermaidParse', severity: 'blocker', message: 'parse failed' }],
+      }),
+    }));
     expect(definition.persistCompleted).not.toHaveBeenCalled();
     expect(result[ARTIFACT_PIPELINE_STATE_KEYS.outcome]).toBe('failed');
   });

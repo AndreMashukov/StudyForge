@@ -29,6 +29,7 @@ import {
   DocumentPromptBuilder,
   DocumentQuestionPromptBuilder,
   DocumentRevisePromptBuilder,
+  DiagramQuizPromptBuilder,
   SlideDeckPromptBuilder,
   SequenceQuizPromptBuilder,
   MatchQuizPromptBuilder,
@@ -1519,6 +1520,8 @@ ${JSON.stringify(failingQuestions)}
 
 Full quiz for context (do not rewrite unchanged questions):
 ${JSON.stringify(params.draft)}
+
+${DiagramQuizPromptBuilder.getDiagramSyntaxRulesExcerpt()}
 
 Return ONLY valid JSON with this shape:
 {

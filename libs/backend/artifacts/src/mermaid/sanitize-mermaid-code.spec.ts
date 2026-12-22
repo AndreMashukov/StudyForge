@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { validateMermaidDiagram } from './validate-mermaid-diagram';
 import {
   findSingleQuotedBracketLabels,
   sanitizeMermaidCode,
@@ -85,5 +86,35 @@ describe('findSingleQuotedBracketLabels', () => {
   cfg["include_contents=none"]
   A["path/with'apostrophe"]`;
     expect(findSingleQuotedBracketLabels(source)).toEqual([]);
+  });
+});
+
+describe('class diagram style assignments', () => {
+  it('preserves the classes and palette while correcting an invalid quiz style assignment', async () => {
+    const source = `classDiagram
+  class Reader {
+    +read()
+  }
+  class Writer
+  Reader --> Writer
+  classDef neutral fill:#4a5568,color:#fff,stroke:#2d3748
+  class Reader,Writer neutral`;
+    const expected = source.replace('class Reader,Writer neutral', 'cssClass "Reader,Writer" neutral');
+    const result = await validateMermaidDiagram(source);
+    expect(result.ok).toBe(true);
+    expect(result.sanitized).toBe(expected);
+    expect(sanitizeMermaidCode(expected)).toBe(expected);
+  });
+
+  it('preserves flowchart style assignments and valid class declarations', () => {
+    const flowchart = `flowchart TD
+  A --> B
+  class A,B neutral`;
+    const classDiagram = `classDiagram
+  class Reader
+  class Writer:::neutral
+  cssClass "Reader,Writer" neutral`;
+    expect(sanitizeMermaidCode(flowchart)).toBe(flowchart);
+    expect(sanitizeMermaidCode(classDiagram)).toBe(classDiagram);
   });
 });

@@ -135,6 +135,7 @@ export const diagramQuizRepairStrategy: ArtifactRepairStrategy<IDiagramQuizDraft
     const failureMessage =
       failures.find(
         (failure) =>
+          failure.severity === 'blocker' &&
           failure.repairTarget?.questionIndex === questionIndex &&
           (failure.repairTarget.diagramIndex ?? diagramIndex) === diagramIndex
       )?.message || 'Diagram failed validation';
