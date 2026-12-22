@@ -29,4 +29,6 @@ export const SEALED_INLINE_ANNOTATION_CONTRACT_LINES = [
   '- Do not use <ruby>, <rt>, or a separate pinyin line.',
   '- Do not put one word on each line. Keep each sentence as continuous text.',
   '- Leave code blocks unchanged. Do not annotate English words or punctuation.',
+  '- Use inline annotations throughout the visible text, including Chinese titles, headings, grammar tables, diagram labels outside code blocks, and poems. For example: “把” [bǎ - disposal marker] and “的”字结构 [de zì jié gòu - de-structure].',
+  '- If a rule requests separate Chinese, pinyin, and English lines, replace the separate pronunciation and translation lines with inline annotations while preserving the section content. For a poem, preserve its title, requested script, and individual verse lines. Example verse: 春風 [chūn fēng - spring breeze] 拂 [fú - brush] 柳 [liǔ - willow]。',
 ] as const;

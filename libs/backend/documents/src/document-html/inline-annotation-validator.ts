@@ -1,8 +1,9 @@
 import { rulesTextRequiresInlineAnnotation } from '@shared-types';
 import type { DocumentRule, ValidationFinding } from './types';
 
-const CJK_TOKEN = /[\u4e00-\u9fff0-9]*[\u4e00-\u9fff][\u4e00-\u9fff0-9]*/g;
-const INLINE_ANNOTATION = /^\s*\[[^[\]\n]+?\s-\s[^[\]\n]+\]/;
+// A quoted particle may itself be part of a word or phrase, as in “的”字结构.
+const CJK_TOKEN = /[\u4e00-\u9fff0-9]*[\u4e00-\u9fff][\u4e00-\u9fff0-9]*(?:[”’」』"'][\u4e00-\u9fff0-9]+)*/g;
+const INLINE_ANNOTATION = /^[”’」』"']?\s*\[[^[\]\n]+?\s-\s[^[\]\n]+\]/;
 const TONE_MARK = /[āáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜńňḿ]/i;
 const RUBY_TAG = /<\s*\/?\s*(?:ruby|rt)\b/i;
 const LANGUAGE_CODE_BLOCK =

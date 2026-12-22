@@ -8,7 +8,11 @@ import type {
   DocumentQuestionContext,
   DocumentReviseContext,
 } from '@shared-types';
-import { resolveDocumentContentFormat } from '@shared-types';
+import {
+  resolveDocumentContentFormat,
+  rulesTextRequiresInlineAnnotation,
+  SEALED_INLINE_ANNOTATION_CONTRACT_LINES,
+} from '@shared-types';
 import { DEFAULT_LLM_GENERATION_SETTINGS } from '@shared-types/llm-generation-settings';
 import { shuffleQuizResponseOptions } from './answer-option-shuffle';
 import {
@@ -1584,6 +1588,10 @@ Include ONLY the listed indexes. Each diagram must be valid Mermaid source.`;
       workflow: routeResolution.workflow,
     });
 
+    const inlineAnnotationContract = rulesTextRequiresInlineAnnotation(rulesText)
+      ? `\n\n[SEALED INLINE ANNOTATION CONTRACT - overrides conflicting formatting instructions]\n${SEALED_INLINE_ANNOTATION_CONTRACT_LINES.join('\n')}`
+      : '';
+
     // Keep this review lightweight. Full rewrites happen in a separate refine pass.
     const prompt = `Review this screenshot-derived document draft against the user's prompt and PROMPT rules.
 
@@ -1591,7 +1599,7 @@ User prompt:
 ${userPrompt?.trim() || '(none)'}
 
 Rules:
-${rulesText?.trim() || '(none)'}
+${rulesText?.trim() || '(none)'}${inlineAnnotationContract}
 
 Draft:
 ${draft}
@@ -1634,6 +1642,10 @@ Respond with JSON only (no full document rewrite):
       usesExternalProvider: routeResolution.route.providerType !== 'gemini',
     };
 
+    const inlineAnnotationContract = rulesTextRequiresInlineAnnotation(rulesText)
+      ? `\n\n[SEALED INLINE ANNOTATION CONTRACT - overrides conflicting formatting instructions]\n${SEALED_INLINE_ANNOTATION_CONTRACT_LINES.join('\n')}\n- Preserve every already-correct annotation. Correct the reported findings and all other occurrences of the same issues before returning the full document.`
+      : '';
+
     const prompt = `Rewrite the screenshot-derived draft so it FULLY satisfies the Domain Rules.
 
 User prompt:
@@ -1653,7 +1665,7 @@ Requirements:
 - Apply Domain Rules exactly as written. Do not add assumptions beyond what the rules require.
 - Preserve code blocks and any content the Domain Rules say to leave unchanged.
 - Do NOT invent a comprehensive learning guide, glossary, or tutorial unless Domain Rules ask for it.
-- Do NOT include Mermaid, Plotly, or LaTeX unless Domain Rules ask for them.`;
+- Do NOT include Mermaid, Plotly, or LaTeX unless Domain Rules ask for them.${inlineAnnotationContract}`;
 
     const profile = 'deterministicUtility';
     const runtimeConfig = buildGenerationConfig(

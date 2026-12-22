@@ -238,6 +238,31 @@ describe('screenshot document rule enforcement', () => {
     );
   });
 
+  it('repairs remaining annotation failures using the latest draft and findings', async () => {
+    const inlineRules = [
+      '```inline-annotation',
+      '男子 [nánzǐ - man]',
+      '```',
+      'Append a Traditional Chinese closing poem with separate Chinese, pinyin, and English lines.',
+    ].join('\n');
+    const original = '<p>“的”字结构 [de zì jié gòu - de-structure]</p><p>把</p><p>閉包尋蹤<br>bì bāo xún zōng<br>Tracing closures</p>';
+    const partial = '<p>“的”字结构 [de zì jié gòu - de-structure]</p><p>把 [bǎ - disposal marker]</p><p>閉包尋蹤<br>bì bāo xún zōng<br>Tracing closures</p>';
+    const repaired = '<p>“的”字结构 [de zì jié gòu - de-structure]</p><p>把 [bǎ - disposal marker]</p><p>閉包尋蹤 [bì bāo xún zōng - tracing closures]</p>';
+    mocks.resolveRules.mockResolvedValue({ text: inlineRules, ruleIds: ['mandarin-transform'] });
+    mocks.generate.mockResolvedValue(original);
+    mocks.review.mockResolvedValue({ passed: false, summary: 'Missing annotations' });
+    mocks.refine.mockResolvedValueOnce(original).mockResolvedValueOnce(partial).mockResolvedValueOnce(repaired);
+
+    await runScreenshotDocumentAgentPipeline(job, payload);
+
+    expect(mocks.refine).toHaveBeenCalledTimes(3);
+    expect(mocks.refine).toHaveBeenNthCalledWith(3, resolution, partial, inlineRules, expect.stringContaining('Missing: 閉包尋蹤'), undefined);
+    expect(mocks.refine.mock.calls[2][3]).not.toContain('Missing: 把');
+    expect(mocks.complete).toHaveBeenCalledWith('user-1', 'doc-1', repaired, expect.objectContaining({
+      generationDiagnostics: expect.objectContaining({ repairCount: 3 }),
+    }));
+  });
+
   it('does not save a draft that still stacks pinyin after rewriting', async () => {
     const inlineRules = [
       '```inline-annotation',
@@ -255,6 +280,7 @@ describe('screenshot document rule enforcement', () => {
     await expect(runScreenshotDocumentAgentPipeline(job, payload)).rejects.toThrow(
       'Screenshot inline annotation check failed',
     );
+    expect(mocks.refine).toHaveBeenCalledTimes(2);
     expect(mocks.complete).not.toHaveBeenCalled();
   });
 });

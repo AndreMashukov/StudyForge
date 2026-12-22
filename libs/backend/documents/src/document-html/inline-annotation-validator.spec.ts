@@ -19,6 +19,27 @@ describe('validateInlineAnnotationOutput', () => {
     expect(validateInlineAnnotationOutput(html, [RULE])).toHaveLength(0);
   });
 
+  it.each([
+    '“的”字结构 [de zì jié gòu - de-structure]',
+    '“把”字句 [bǎ zì jù - ba-construction]',
+    '以 [yǐ - with] “因为” [yīn wèi - because] 或 [huò - or] “但” [dàn - but]',
+    '「把」 [bǎ - disposal marker]',
+    '&quot;因为&quot; [yīn wèi - because]',
+  ])('accepts an inline annotation for a quoted word or phrase: %s', (content) => {
+    expect(validateInlineAnnotationOutput(`<p>${content}</p>`, [RULE])).toHaveLength(0);
+  });
+
+  it.each([
+    '“的”字结构',
+    '“因为” [yīn wèi]',
+    '“因为” “但” [dàn - but]',
+    '| 把 | --> | Object | --> | Verb Phrase |',
+  ])('still rejects missing annotations in quoted phrases and schemas: %s', (content) => {
+    expect(validateInlineAnnotationOutput(`<p>${content}</p>`, [RULE])).toEqual(
+      expect.arrayContaining([expect.objectContaining({ code: 'INLINE_ANNOTATION_MISSING' })]),
+    );
+  });
+
   it('accepts code blocks without annotations', () => {
     const html = [
       '<p>函式 [hán shì - function]</p>',

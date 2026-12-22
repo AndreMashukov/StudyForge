@@ -16,6 +16,7 @@ import { validateInlineAnnotationOutput } from '../document-html/inline-annotati
 import { formatValidationFindings } from '../document-html/types';
 
 const AGENT_DEFINITION_VERSION = 'screenshot-document-v2';
+const MAX_INLINE_ANNOTATION_REPAIRS = 2;
 
 export async function runScreenshotDocumentAgentPipeline(
   job: GenerationJob,
@@ -232,54 +233,59 @@ async function enforceInlineAnnotation(params: {
   job: GenerationJob;
 }): Promise<string> {
   const rules = [{ name: 'Applied Rules', content: params.rulesText }];
-  const findings = validateInlineAnnotationOutput(params.draft, rules);
-  if (findings.length === 0) {
-    return params.draft;
-  }
+  let draft = params.draft;
+  let findings = validateInlineAnnotationOutput(draft, rules);
 
-  const summary = formatValidationFindings(findings);
-  params.diagnostics.residuals.push({
-    gateId: 'inlineAnnotation',
-    severity: 'warning',
-    message: summary,
-  });
+  for (
+    let attempt = 0;
+    findings.length > 0 && attempt < MAX_INLINE_ANNOTATION_REPAIRS;
+    attempt += 1
+  ) {
+    const summary = formatValidationFindings(findings);
+    params.diagnostics.residuals.push({
+      gateId: 'inlineAnnotation',
+      severity: 'warning',
+      message: summary,
+    });
 
-  const refineStartMs = Date.now();
-  let refined = '';
-  try {
-    refined = await LlmGenerationService.refineScreenshotDocumentForRules(
-      params.routeResolution,
-      params.draft,
-      params.rulesText,
-      summary,
-      params.userPrompt,
-    );
-    if (!refined.trim()) {
-      throw new Error('Rule refinement returned empty content');
+    const refineStartMs = Date.now();
+    try {
+      const refined = await LlmGenerationService.refineScreenshotDocumentForRules(
+        params.routeResolution,
+        draft,
+        params.rulesText,
+        summary,
+        params.userPrompt,
+      );
+      if (!refined.trim()) {
+        throw new Error('Rule refinement returned empty content');
+      }
+      draft = refined;
+      params.diagnostics.repairCount += 1;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      logger.error('Screenshot inline annotation rewrite failed', {
+        userId: params.job.userId,
+        jobId: params.job.id,
+        documentId: params.job.recordId,
+        error: message,
+        durationMs: Date.now() - refineStartMs,
+      });
+      throw new Error(`Screenshot rule transformation failed: ${message}`);
+    } finally {
+      recordModelUsage(params.diagnostics, {
+        role: 'refiner',
+        capability: 'documentFromScreenshot',
+        model: params.routeResolution.route.model,
+        durationMs: Date.now() - refineStartMs,
+      });
     }
-    params.diagnostics.repairCount += 1;
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    logger.error('Screenshot inline annotation rewrite failed', {
-      userId: params.job.userId,
-      jobId: params.job.id,
-      documentId: params.job.recordId,
-      error: message,
-      durationMs: Date.now() - refineStartMs,
-    });
-    throw new Error(`Screenshot rule transformation failed: ${message}`);
-  } finally {
-    recordModelUsage(params.diagnostics, {
-      role: 'refiner',
-      capability: 'documentFromScreenshot',
-      model: params.routeResolution.route.model,
-      durationMs: Date.now() - refineStartMs,
-    });
+
+    findings = validateInlineAnnotationOutput(draft, rules);
   }
 
-  const remaining = validateInlineAnnotationOutput(refined, rules);
-  if (remaining.length > 0) {
-    const message = formatValidationFindings(remaining);
+  if (findings.length > 0) {
+    const message = formatValidationFindings(findings);
     params.diagnostics.residuals.push({
       gateId: 'inlineAnnotation',
       severity: 'blocker',
@@ -288,7 +294,7 @@ async function enforceInlineAnnotation(params: {
     throw new Error(`Screenshot inline annotation check failed: ${message}`);
   }
 
-  return refined;
+  return draft;
 }
 
 function resolveScreenshotTitle({
