@@ -36,6 +36,8 @@ export default defineConfig({
       'src/store/api/ScratchPad/**/*.spec.ts',
       'src/store/slices/agentComposerSlice.spec.ts',
       'src/components/AgentPanel/**/*.spec.tsx',
+      'src/components/CompactRuleSelector/*.spec.tsx',
+      'src/components/CreateArtifactModal/*.spec.tsx',
       'src/pages/HomePage/**/*.spec.ts',
       'src/pages/DocumentsPage/libraryNavigation.spec.tsx',
       'src/pages/DocumentViewerPage/**/*.spec.tsx',

@@ -28,7 +28,10 @@ export function useCreateArtifactModalSubmit({
 
   const submit = useCallback(
     (formData: CreateArtifactFormSchema) => {
-      if (!formData.documentIds?.length || !directoryId) {
+      if (
+        !formData.documentIds?.length || !directoryId || formData.ruleIds === undefined
+        || (artifactType === 'cards' && formData.descriptionRuleIds === undefined)
+      ) {
         return false;
       }
 

@@ -3,7 +3,7 @@ const PLANNED_FLASHCARD_COUNT = 12;
 
 const HTML_SAFETY_RULES = `HTML SAFETY RULES (apply to frontHtml, backHtml, and descriptionHtml):
 - Return HTML fragments only — no full documents (<html>, <head>, <body>).
-- Allowed tags: p, strong, em, b, i, ul, ol, li, h3, h4, code, pre, table, thead, tbody, tr, th, td, br, span, div, blockquote.
+- Allowed tags: p, strong, em, b, i, ul, ol, li, h1, h2, h3, h4, code, pre, table, thead, tbody, tr, th, td, br, span, div, blockquote.
 - Do NOT include <script>, <iframe>, <style>, <link>, or event handler attributes (onclick, onload, etc.).
 - Do NOT include external stylesheets or inline style attributes.`;
 
@@ -88,10 +88,11 @@ ${learnedTerms
 - Prefer terms essential for understanding the material.`;
 
     const rulesSection = rules?.trim()
-      ? `[DOMAIN RULES — presentation context only; do not change JSON shape]
+      ? `[DOMAIN RULES — guide term selection, including any requested language; do not change JSON shape]
 ---
 ${rules.trim()}
----`
+---
+Select terms that support the requested card format and language, even when the source document covers a different subject.`
       : '';
 
     const excludedSection =
@@ -158,12 +159,17 @@ ${rules.trim()}
 
     const frontBackRules = isLanguageLearning
       ? `- "term" MUST match the planned term exactly (bare target-language word/phrase only).
-- "front" is presentation only (emoji/romanization allowed).
-- "back" is meaning/translation for the learner.
-- Keep descriptions compact.`
-      : `- "front" should present the concept or question.
-- "back" should contain a clear definition or answer.
-- Keep descriptions compact.`;
+- "front" is presentation only, following any Domain Rules.
+- "back" is meaning/translation for the learner, following any Domain Rules.`
+      : rules?.trim() ? '' : `- "front" should present the concept or question.
+- "back" should contain a clear definition or answer.`;
+
+    const presentationRules = rules?.trim()
+      ? '- Follow the supplied Domain Rules for the format, language, and content of front/frontHtml and back/backHtml, including all requested headings and sections.'
+      : '';
+    const descriptionLengthRule = descriptionRules?.trim()
+      ? '- Follow the supplied description rules for both description fields, including every requested section and the required level of detail.'
+      : '- Keep descriptions compact.';
 
     const strictNote = strict
       ? '- STRICT MODE: return valid JSON only. Every listed index must appear exactly once.'
@@ -176,6 +182,8 @@ ${rules.trim()}
 - "index" must match the slot index from the list below.
 ${isLanguageLearning ? '- "term" must exactly match the planned term for that slot.' : ''}
 ${frontBackRules}
+${presentationRules}
+${descriptionLengthRule}
 ${HTML_SAFETY_RULES}
 ${strictNote}
 ${targetLanguageName ? `- Target language: ${targetLanguageName}.` : ''}

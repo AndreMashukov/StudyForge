@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronDown, Tag } from "lucide-react";
 import { Checkbox } from "../ui/Checkbox";
+import { Button } from "../ui/Button";
 import {
   useGetApplicableRulesQuery,
   useSetRuleAlwaysApplyMutation,
@@ -22,7 +23,7 @@ export const CompactRuleSelector = ({
   onSelectionChange,
   label = "Prompts",
 }: ICompactRuleSelector) => {
-  const { data, isLoading, isSuccess } = useGetApplicableRulesQuery({
+  const { currentData: data, isFetching, isSuccess, isError, refetch } = useGetApplicableRulesQuery({
     directoryId,
     operation,
   });
@@ -42,15 +43,16 @@ export const CompactRuleSelector = ({
 
   // Start from the folder's default prompts once per directory/operation
   useEffect(() => {
-    if (!isSuccess || initializedKeyRef.current === selectionKey) {
+    if (!isSuccess || !data || initializedKeyRef.current === selectionKey) {
       return;
     }
     initializedKeyRef.current = selectionKey;
-    if (selectedRuleIds.length === 0 && defaultRuleIds && defaultRuleIds.length > 0) {
-      onSelectionChange(defaultRuleIds);
+    if (selectedRuleIds.length === 0) {
+      onSelectionChange(defaultRuleIds ?? []);
     }
   }, [
     isSuccess,
+    data,
     selectionKey,
     defaultRuleIds,
     selectedRuleIds.length,
@@ -94,7 +96,9 @@ export const CompactRuleSelector = ({
     selectedRuleIds.includes(rule.id)
   ).length;
 
-  const summaryText = isLoading && !data
+  const summaryText = isError && !data
+    ? "Could not load prompts"
+    : isFetching && !data
     ? "Loading prompts…"
     : rules.length === 0
       ? "No prompts available"
@@ -116,7 +120,11 @@ export const CompactRuleSelector = ({
         </summary>
 
         <div className="p-3 pt-0">
-          {isLoading && !data ? (
+          {isError && !data ? (
+            <Button type="button" variant="outline" onClick={() => void refetch()}>
+              Retry loading prompts
+            </Button>
+          ) : isFetching && !data ? (
             <RuleListSkeleton count={1} />
           ) : rules.length === 0 ? (
             <p className="text-xs text-muted-foreground py-2">

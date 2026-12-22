@@ -35,12 +35,12 @@ const SIDEBAR_EXPANDED_PX = 220;
 const SIDEBAR_COLLAPSED_PX = 64;
 const PAGE_WIDE_GAP_PX = 16;
 
+// Rule selections are undefined until the pickers load the folder defaults.
+// An empty array then represents a deliberate selection of no prompts.
 const EMPTY_FORM_VALUES: CreateArtifactFormSchema = {
   documentIds: [],
   name: '',
   additionalPrompt: '',
-  ruleIds: [],
-  descriptionRuleIds: [],
 };
 
 function resolveInitialDocumentIds(
@@ -108,8 +108,10 @@ export const CreateArtifactModal: React.FC<ICreateArtifactModalProps> = ({
 
   const watchedDocumentIds = watch('documentIds') ?? [];
   const watchedName = watch('name') ?? '';
-  const watchedRuleIds = watch('ruleIds') ?? [];
-  const watchedDescriptionRuleIds = watch('descriptionRuleIds') ?? [];
+  const watchedRuleIds = watch('ruleIds');
+  const watchedDescriptionRuleIds = watch('descriptionRuleIds');
+  const areRuleSelectionsReady = isRulesReady && watchedRuleIds !== undefined
+    && (!config?.descriptionRuleApplicability || watchedDescriptionRuleIds !== undefined);
 
   const { submit } = useCreateArtifactModalSubmit({
     artifactType: artifactType ?? 'quizzes',
@@ -322,11 +324,12 @@ export const CreateArtifactModal: React.FC<ICreateArtifactModalProps> = ({
 
             {isRulesReady ? (
               <CreateArtifactRulesSection
+                key={formInitKeyRef.current ?? undefined}
                 directoryId={directoryId}
                 ruleApplicability={config.ruleApplicability}
                 descriptionRuleApplicability={config.descriptionRuleApplicability}
-                ruleIds={watchedRuleIds}
-                descriptionRuleIds={watchedDescriptionRuleIds}
+                ruleIds={watchedRuleIds ?? []}
+                descriptionRuleIds={watchedDescriptionRuleIds ?? []}
                 onRuleIdsChange={(ruleIds) => setValue('ruleIds', ruleIds)}
                 onDescriptionRuleIdsChange={(descriptionRuleIds) =>
                   setValue('descriptionRuleIds', descriptionRuleIds)
@@ -343,7 +346,7 @@ export const CreateArtifactModal: React.FC<ICreateArtifactModalProps> = ({
               <Button type="button" variant="outline" onClick={onClose}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={docCount === 0 || isUsageBlocked}>
+              <Button type="submit" disabled={docCount === 0 || isUsageBlocked || !areRuleSelectionsReady}>
                 {generateLabel}
               </Button>
             </div>
