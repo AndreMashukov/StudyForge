@@ -11,6 +11,10 @@ const TONE_MARK = /[āáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜńňḿ]/i;
 const RUBY_TAG = /<\s*\/?\s*(?:ruby|rt)\b/i;
 const PRE_CODE_BLOCK =
   /<pre\b[^>]*>\s*<code\b[^>]*>[\s\S]*?<\/code>\s*<\/pre>/gi;
+const VISIBLE_MARKUP = /(<script\b[\s\S]*?<\/script>|<style\b[\s\S]*?<\/style>)|(<br\s*\/?>|<\/(?:p|div|li|h[1-6]|tr|td|th|blockquote|pre|section)>)|<[^>]+>|(&(?:nbsp|amp|lt|gt|quot|#39);)/gi;
+const HTML_ENTITIES: Record<string, string> = {
+  '&nbsp;': ' ', '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'",
+};
 const DOCUMENT_HEADING = /<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>|^[ \t]{0,3}(#{1,6})[ \t]+([^\n]+)$/gim;
 const CLOSING_POEM_HEADING = /^(?:[結结]\s*[語语]\s*[詩诗](?:\s*[（(]Closing Poem[）)])?|Closing Poem(?:\s*[（(](?:[結结]\s*[語语]\s*[詩诗]|Traditional (?:Mandarin|Chinese))[）)])?)$/i;
 const PINYIN_SYLLABLE =
@@ -50,32 +54,53 @@ function appliedRulesRequireInlineAnnotation(rules: DocumentRule[]): boolean {
   return rules.some((rule) => rulesTextRequiresInlineAnnotation(rule.content));
 }
 
-function visibleLines(html: string): string[] {
-  const withBreaks = html
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/(?:p|div|li|h[1-6]|tr|td|th|blockquote|pre|section)>/gi, '\n');
-  const text = withBreaks
-    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
-    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-    .replace(/<[^>]+>/g, '')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'");
+interface IVisibleLine {
+  text: string;
+  sourceEnds: number[];
+}
 
-  return text
-    .split('\n')
-    .map((line) => line.replace(/\s+/g, ' ').trim())
-    .filter((line) => line.length > 0);
+// Preserve the original HTML offset after every visible character so missing
+// annotations can be inserted without rewriting tags or surrounding text.
+function visibleLines(html: string): IVisibleLine[] {
+  const parts: string[] = [];
+  const sourceEnds: number[] = [];
+  let cursor = 0;
+
+  function appendLiteral(end: number) {
+    parts.push(html.slice(cursor, end));
+    for (let index = cursor; index < end; index += 1) {
+      sourceEnds.push(index + 1);
+    }
+  }
+
+  for (const match of html.matchAll(VISIBLE_MARKUP)) {
+    const start = match.index ?? 0;
+    appendLiteral(start);
+    cursor = start + match[0].length;
+    const replacement = match[1] ? ' ' : match[2] ? '\n' : match[3] ? HTML_ENTITIES[match[3].toLowerCase()] : undefined;
+    if (replacement) {
+      parts.push(replacement);
+      sourceEnds.push(cursor);
+    }
+  }
+  appendLiteral(html.length);
+
+  const lines: IVisibleLine[] = [];
+  let lineStart = 0;
+  for (const text of parts.join('').split('\n')) {
+    if (text.trim()) {
+      lines.push({ text, sourceEnds: sourceEnds.slice(lineStart, lineStart + text.length) });
+    }
+    lineStart += text.length + 1;
+  }
+  return lines;
 }
 
 function withoutClosingPoemSection(html: string): string {
   const headings = [...html.matchAll(DOCUMENT_HEADING)].map((match) => ({
     start: match.index,
     level: match[1] ? Number(match[1]) : match[3].length,
-    text: visibleLines(match[2] ?? match[4]).join(' ').replace(/\[[^\]]*\]|[*_]/g, '').trim(),
+    text: visibleLines(match[2] ?? match[4]).map((line) => line.text.trim()).join(' ').replace(/\[[^\]]*\]|[*_]/g, '').replace(/\s+/g, ' ').trim(),
   }));
   const poemIndex = headings.findIndex((heading) => CLOSING_POEM_HEADING.test(heading.text));
   if (poemIndex < 0) {
@@ -84,7 +109,19 @@ function withoutClosingPoemSection(html: string): string {
 
   const poem = headings[poemIndex];
   const nextSection = headings.slice(poemIndex + 1).find((heading) => heading.level <= poem.level);
-  return `${html.slice(0, poem.start)}\n${html.slice(nextSection?.start ?? html.length)}`;
+  const end = nextSection?.start ?? html.length;
+  return html.slice(0, poem.start) + maskExcludedRegion(html.slice(poem.start, end)) + html.slice(end);
+}
+
+function maskExcludedRegion(region: string): string {
+  return '\n'.padEnd(region.length, ' ');
+}
+
+function annotationProse(html: string, rules: DocumentRule[]): string {
+  const withoutCode = html.replace(PRE_CODE_BLOCK, maskExcludedRegion);
+  return rules.some((rule) => rulesTextRequiresSeparateClosingPoemLines(rule.content))
+    ? withoutClosingPoemSection(withoutCode)
+    : withoutCode;
 }
 
 function isPinyinSyllable(word: string): boolean {
@@ -117,16 +154,58 @@ function isPinyinTranscriptionLine(line: string): boolean {
   return pinyinCount >= 5 && pinyinCount / words.length >= 0.75;
 }
 
-function missingAnnotationTokens(line: string): string[] {
-  const missing: string[] = [];
+interface IMissingAnnotation {
+  token: string;
+  index: number;
+}
+
+function missingAnnotationTokens(line: string): IMissingAnnotation[] {
+  const missing: IMissingAnnotation[] = [];
   for (const match of line.matchAll(CJK_TOKEN)) {
     const token = match[0];
-    const after = line.slice((match.index ?? 0) + token.length);
+    const index = match.index ?? 0;
+    const after = line.slice(index + token.length);
     if (!INLINE_ANNOTATION.test(after)) {
-      missing.push(token);
+      missing.push({ token, index });
     }
   }
   return missing;
+}
+
+function missingAnnotationContext(line: string, missing: IMissingAnnotation): string {
+  const start = Math.max(0, missing.index - 65);
+  const end = Math.min(line.length, missing.index + missing.token.length + 65);
+  return line.slice(start, end).replace(/\s+/g, ' ').trim();
+}
+
+export interface IInlineAnnotationRepairTarget {
+  index: number;
+  token: string;
+  context: string;
+  insertAt: number;
+}
+
+export function findInlineAnnotationRepairTargets(
+  htmlFragment: string,
+  rules: DocumentRule[],
+): IInlineAnnotationRepairTarget[] {
+  if (!appliedRulesRequireInlineAnnotation(rules)) return [];
+
+  const targets: IInlineAnnotationRepairTarget[] = [];
+  for (const line of visibleLines(annotationProse(htmlFragment, rules))) {
+    for (const missing of missingAnnotationTokens(line.text)) {
+      const end = missing.index + missing.token.length;
+      // Keep a closing quotation mark with its quoted word.
+      const lastCharacter = /[”’」』"']/.test(line.text.charAt(end)) ? end : end - 1;
+      targets.push({
+        index: targets.length,
+        token: missing.token,
+        context: missingAnnotationContext(line.text, missing),
+        insertAt: line.sourceEnds[lastCharacter],
+      });
+    }
+  }
+  return targets;
 }
 
 export function validateInlineAnnotationOutput(
@@ -137,10 +216,7 @@ export function validateInlineAnnotationOutput(
     return [];
   }
 
-  const withoutCode = htmlFragment.replace(PRE_CODE_BLOCK, '\n');
-  const prose = rules.some((rule) => rulesTextRequiresSeparateClosingPoemLines(rule.content))
-    ? withoutClosingPoemSection(withoutCode)
-    : withoutCode;
+  const prose = annotationProse(htmlFragment, rules);
   const findings: ValidationFinding[] = [];
   if (RUBY_TAG.test(prose)) {
     findings.push({
@@ -153,7 +229,7 @@ export function validateInlineAnnotationOutput(
     });
   }
 
-  for (const line of visibleLines(prose)) {
+  for (const { text: line } of visibleLines(prose)) {
     if (findings.length >= MAX_FINDINGS) {
       break;
     }
@@ -163,7 +239,7 @@ export function validateInlineAnnotationOutput(
         code: 'INLINE_ANNOTATION_PINYIN_LINE',
         category: 'rules',
         message: 'Pinyin is on its own line instead of inline after the Chinese word',
-        pathOrSnippet: line.slice(0, 160),
+        pathOrSnippet: line.replace(/\s+/g, ' ').trim().slice(0, 160),
         repairHint:
           'Delete the separate pinyin line. Put each annotation in brackets on the same line as the Chinese word: 汉字 [pinyin - english].',
       });
@@ -177,8 +253,8 @@ export function validateInlineAnnotationOutput(
         code: 'INLINE_ANNOTATION_MISSING',
         category: 'rules',
         message: 'Chinese text is missing an inline [pinyin - english] annotation',
-        pathOrSnippet: line.slice(0, 160),
-        repairHint: `Rewrite this line so each Chinese word is followed by [pinyin - english] on the same line. Example: 45岁 [sìshíwǔ suì - 45-year-old] 男子 [nánzǐ - man]. Missing: ${missing.slice(0, 5).join(', ')}`,
+        pathOrSnippet: missingAnnotationContext(line, missing[0]),
+        repairHint: `Rewrite this line so each Chinese word is followed by [pinyin - english] on the same line. Example: 45岁 [sìshíwǔ suì - 45-year-old] 男子 [nánzǐ - man]. Missing: ${missing.slice(0, 5).map(({ token }) => token).join(', ')}${missing.length > 1 ? `; other contexts: ${missing.slice(1, 5).map((entry) => missingAnnotationContext(line, entry)).join(' | ')}` : ''}`,
       });
     }
   }

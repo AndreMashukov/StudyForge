@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { validateInlineAnnotationOutput } from './inline-annotation-validator';
+import { findInlineAnnotationRepairTargets, validateInlineAnnotationOutput } from './inline-annotation-validator';
 
 const RULE = {
   name: 'Mandarin Text Transform',
@@ -114,6 +114,25 @@ describe('validateInlineAnnotationOutput', () => {
     expect(validateInlineAnnotationOutput(html, [RULE, POEM_RULE])).toEqual([
       expect.objectContaining({ code: 'INLINE_ANNOTATION_MISSING', pathOrSnippet: '函式' }),
       expect.objectContaining({ code: 'INLINE_ANNOTATION_MISSING', pathOrSnippet: '變數' }),
+    ]);
+  });
+
+  it('provides context around a missing token far into a long paragraph', () => {
+    const html = `<p>${'函式 [hán shì - function] '.repeat(12)}（helper class）中。這樣 [zhè yàng - this way]</p>`;
+    const findings = validateInlineAnnotationOutput(html, [RULE]);
+    expect(findings).toHaveLength(1);
+    expect(findings[0].pathOrSnippet).toContain('（helper class）中。');
+    const targets = findInlineAnnotationRepairTargets(html, [RULE]);
+    expect(targets).toEqual([expect.objectContaining({ token: '中', insertAt: html.indexOf('中。') + 1 })]);
+  });
+
+  it('keeps exact insertion offsets through tags, entities, and excluded regions', () => {
+    const html = '<pre><code>中文</code></pre><p>&quot;把&quot; &amp; <strong>函</strong>式。</p><h2>結語詩 (Closing Poem)</h2><p>中文<br>zhōng wén</p><h2>More rules</h2><p>變數</p>';
+    const targets = findInlineAnnotationRepairTargets(html, [RULE, POEM_RULE]);
+    expect(targets.map(({ token, insertAt }) => ({ token, insertAt }))).toEqual([
+      { token: '把', insertAt: html.indexOf('把&quot;') + '把&quot;'.length },
+      { token: '函式', insertAt: html.indexOf('式。') + 1 },
+      { token: '變數', insertAt: html.indexOf('變數') + '變數'.length },
     ]);
   });
 

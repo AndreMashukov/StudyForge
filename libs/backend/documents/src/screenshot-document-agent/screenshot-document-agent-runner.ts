@@ -12,11 +12,13 @@ import { isRuleResolutionMode, resolveEffectiveRules } from '@study-forge/backen
 import { createEmptyDiagnostics, recordModelUsage } from '@study-forge/backend-artifacts/artifact-definition';
 import type { GenerationJob } from '@study-forge/backend-generation/generation-jobs';
 import type { GenerationRouteResolution } from '@study-forge/backend-llm/llm/llm-generation-route-resolver';
-import { validateInlineAnnotationOutput } from '../document-html/inline-annotation-validator';
+import { findInlineAnnotationRepairTargets, validateInlineAnnotationOutput } from '../document-html/inline-annotation-validator';
 import { formatValidationFindings } from '../document-html/types';
+import { applyInlineAnnotationRepair, buildInlineAnnotationRepairPrompt } from './inline-annotation-repair';
 
 const AGENT_DEFINITION_VERSION = 'screenshot-document-v2';
 const MAX_INLINE_ANNOTATION_REPAIRS = 2;
+const MAX_LOCAL_ANNOTATION_TARGETS = 24;
 
 export async function runScreenshotDocumentAgentPipeline(
   job: GenerationJob,
@@ -282,6 +284,52 @@ async function enforceInlineAnnotation(params: {
     }
 
     findings = validateInlineAnnotationOutput(draft, rules);
+  }
+
+  if (findings.length > 0 && findings.every((finding) => finding.code === 'INLINE_ANNOTATION_MISSING')) {
+    const targets = findInlineAnnotationRepairTargets(draft, rules);
+    if (targets.length > 0 && targets.length <= MAX_LOCAL_ANNOTATION_TARGETS) {
+      const repairStartMs = Date.now();
+      try {
+        const response = await LlmGenerationService.generateText(
+          params.job.userId,
+          'documentFromScreenshot',
+          buildInlineAnnotationRepairPrompt(targets),
+          {
+            profile: 'deterministicUtility',
+            flow: 'screenshot.compliance',
+            logLabel: 'Screenshot inline annotation repair',
+            successLogMessage: 'Screenshot inline annotation repair generated',
+          },
+        );
+        const repaired = applyInlineAnnotationRepair(draft, targets, response);
+        const remaining = validateInlineAnnotationOutput(repaired, rules);
+        if (remaining.length === 0) {
+          draft = repaired;
+          findings = remaining;
+          params.diagnostics.repairCount += 1;
+        } else {
+          logger.warn('Screenshot localized inline annotation repair left validation findings', {
+            jobId: params.job.id,
+            documentId: params.job.recordId,
+            findings: formatValidationFindings(remaining),
+          });
+        }
+      } catch (error) {
+        logger.warn('Screenshot localized inline annotation repair failed', {
+          jobId: params.job.id,
+          documentId: params.job.recordId,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      } finally {
+        recordModelUsage(params.diagnostics, {
+          role: 'refiner',
+          capability: 'documentFromScreenshot',
+          model: params.routeResolution.route.model,
+          durationMs: Date.now() - repairStartMs,
+        });
+      }
+    }
   }
 
   if (findings.length > 0) {

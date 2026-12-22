@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   generate: vi.fn(),
   review: vi.fn(),
   refine: vi.fn(),
+  generateText: vi.fn(),
   complete: vi.fn(),
 }));
 
@@ -25,6 +26,7 @@ vi.mock('@study-forge/backend-llm/llm', () => ({
     generateDocumentFromScreenshot: mocks.generate,
     evaluateScreenshotRuleCompliance: mocks.review,
     refineScreenshotDocumentForRules: mocks.refine,
+    generateText: mocks.generateText,
   },
   formatGenerationModelLabel: () => 'Together: screenshot-model',
   toGenerationModelUsage: () => ({
@@ -315,6 +317,36 @@ describe('screenshot document rule enforcement', () => {
       'Screenshot inline annotation check failed',
     );
     expect(mocks.refine).toHaveBeenCalledTimes(2);
+    expect(mocks.complete).not.toHaveBeenCalled();
+  });
+
+  it('repairs a single missed annotation locally after full refinements leave it unchanged', async () => {
+    const inlineRules = '```inline-annotation\n男子 [nánzǐ - man]\n```';
+    const longDraft = `<p>${'函式 [hán shì - function] '.repeat(12)}（helper class）中。這樣 [zhè yàng - this way]</p>`;
+    mocks.resolveRules.mockResolvedValue({ text: inlineRules, ruleIds: ['mandarin-transform'] });
+    mocks.generate.mockResolvedValue(longDraft);
+    mocks.review.mockResolvedValue({ passed: true });
+    mocks.refine.mockResolvedValue(longDraft);
+    mocks.generateText.mockResolvedValue('{"annotations":[{"index":0,"pinyin":"zhōng","english":"inside"}]}');
+
+    await runScreenshotDocumentAgentPipeline(job, payload);
+
+    expect(mocks.generateText).toHaveBeenCalledExactlyOnceWith('user-1', 'documentFromScreenshot', expect.stringContaining('（helper class）中。'), expect.anything());
+    expect(mocks.complete).toHaveBeenCalledWith(
+      'user-1', 'doc-1', longDraft.replace('中。', '中 [zhōng - inside]。'),
+      expect.objectContaining({ generationDiagnostics: expect.objectContaining({ repairCount: 3 }) }),
+    );
+  });
+
+  it('does not complete a draft when a localized patch omits the missing annotation', async () => {
+    const inlineRules = '```inline-annotation\n男子 [nánzǐ - man]\n```';
+    const incompleteDraft = '<p>中</p>';
+    mocks.resolveRules.mockResolvedValue({ text: inlineRules, ruleIds: ['mandarin-transform'] });
+    mocks.generate.mockResolvedValue(incompleteDraft);
+    mocks.refine.mockResolvedValue(incompleteDraft);
+    mocks.generateText.mockResolvedValue('{"annotations":[]}');
+
+    await expect(runScreenshotDocumentAgentPipeline(job, payload)).rejects.toThrow('Screenshot inline annotation check failed');
     expect(mocks.complete).not.toHaveBeenCalled();
   });
 });
