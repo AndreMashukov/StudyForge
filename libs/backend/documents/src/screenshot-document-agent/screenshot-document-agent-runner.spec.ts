@@ -255,12 +255,29 @@ describe('screenshot document rule enforcement', () => {
     expect(mocks.complete).toHaveBeenCalledWith('user-1', 'doc-1', codeDraft, expect.anything());
   });
 
+  it('completes a document whose closing poem uses the separately requested pinyin layout', async () => {
+    const poemRules = [
+      '```inline-annotation',
+      '男子 [nánzǐ - man]',
+      '```',
+      'Append a Traditional Chinese closing poem with separate Chinese, pinyin, and English lines.',
+    ].join('\n');
+    const poemDraft = '<p>函式 [hán shì - function]</p><h2>結語詩 [jié yǔ shī - Closing Poem]</h2><p>春風吹柳<br>Chūn fēng chuī liǔ<br>Spring breeze brushes the willow.</p>';
+    mocks.resolveRules.mockResolvedValue({ text: poemRules, ruleIds: ['mandarin-transform', 'poem'] });
+    mocks.generate.mockResolvedValue(poemDraft);
+    mocks.review.mockResolvedValue({ passed: true });
+
+    await runScreenshotDocumentAgentPipeline(job, payload);
+
+    expect(mocks.refine).not.toHaveBeenCalled();
+    expect(mocks.complete).toHaveBeenCalledWith('user-1', 'doc-1', poemDraft, expect.anything());
+  });
+
   it('repairs remaining annotation failures using the latest draft and findings', async () => {
     const inlineRules = [
       '```inline-annotation',
       '男子 [nánzǐ - man]',
       '```',
-      'Append a Traditional Chinese closing poem with separate Chinese, pinyin, and English lines.',
     ].join('\n');
     const original = '<p>“的”字结构 [de zì jié gòu - de-structure]</p><p>把</p><p>閉包尋蹤<br>bì bāo xún zōng<br>Tracing closures</p>';
     const partial = '<p>“的”字结构 [de zì jié gòu - de-structure]</p><p>把 [bǎ - disposal marker]</p><p>閉包尋蹤<br>bì bāo xún zōng<br>Tracing closures</p>';

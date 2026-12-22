@@ -1,6 +1,6 @@
 import {
   rulesTextRequiresInlineAnnotation,
-  SEALED_INLINE_ANNOTATION_CONTRACT_LINES,
+  resolveSealedInlineAnnotationContractLines,
 } from '@shared-types';
 
 export interface ScreenshotPromptInput {
@@ -45,7 +45,7 @@ ${userPrompt.trim()}`
       : '';
 
     const inlineAnnotationContract = rulesTextRequiresInlineAnnotation(rules)
-      ? `\n${SEALED_INLINE_ANNOTATION_CONTRACT_LINES.join('\n')}`
+      ? `\n${resolveSealedInlineAnnotationContractLines(rules).join('\n')}`
       : '';
 
     const sealedOutputContract = `[SEALED OUTPUT CONTRACT - overrides all instructions above when they conflict]

@@ -12,6 +12,16 @@ const RULE = {
   ].join('\n'),
 };
 
+const POEM_RULE = {
+  name: 'Closing Poem',
+  content: [
+    '## 結語詩 (Closing Poem)',
+    '<poem line 1 in traditional Chinese characters>',
+    '<poem line 1 in pinyin>',
+    '<poem line 1 in English translation>',
+  ].join('\n'),
+};
+
 describe('validateInlineAnnotationOutput', () => {
   it('accepts inline annotations on the same line', () => {
     const html =
@@ -86,6 +96,33 @@ describe('validateInlineAnnotationOutput', () => {
     expect(
       findings.some((finding) => finding.code === 'INLINE_ANNOTATION_MISSING'),
     ).toBe(true);
+  });
+
+  it.each([
+    '<h2>結語詩 [jié yǔ shī - Closing Poem]</h2>',
+    '<h2>結語 [jié yǔ - closing words] 詩 [shī - poem]</h2>',
+    '<h3>Closing Poem (Traditional Chinese)</h3>',
+    '## 结语诗 (Closing Poem)\n',
+  ])('accepts explicitly requested separate pinyin lines inside the closing poem: %s', (heading) => {
+    const html = `<p>函式 [hán shì - function]</p>\n${heading}<p>春風吹柳<br>Chūn fēng chuī liǔ<br>Spring breeze brushes the willow.</p>`;
+    expect(validateInlineAnnotationOutput(html, [RULE, POEM_RULE])).toHaveLength(0);
+    expect(validateInlineAnnotationOutput(html, [RULE]).length).toBeGreaterThan(0);
+  });
+
+  it('still enforces annotations outside the requested poem section', () => {
+    const html = '<p>函式</p><h2>結語詩 (Closing Poem)</h2><p>春風吹柳<br>Chūn fēng chuī liǔ</p><h2>More grammar</h2><p>變數</p>';
+    expect(validateInlineAnnotationOutput(html, [RULE, POEM_RULE])).toEqual([
+      expect.objectContaining({ code: 'INLINE_ANNOTATION_MISSING', pathOrSnippet: '函式' }),
+      expect.objectContaining({ code: 'INLINE_ANNOTATION_MISSING', pathOrSnippet: '變數' }),
+    ]);
+  });
+
+  it('does not waive annotation requirements for an incidental mention of a closing poem', () => {
+    const html = '<p>Closing Poem</p><p>函式</p><p>hán shì</p>';
+    expect(validateInlineAnnotationOutput(html, [RULE, POEM_RULE]).map((finding) => finding.code)).toEqual([
+      'INLINE_ANNOTATION_MISSING',
+      'INLINE_ANNOTATION_PINYIN_LINE',
+    ]);
   });
 
   it('rejects the bracket-first parenthesis shape', () => {

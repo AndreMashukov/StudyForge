@@ -124,3 +124,47 @@ describe('LlmGenerationService.generateQuiz', () => {
     });
   });
 });
+
+describe('diagram quiz source excerpts', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resolveTextRouteMock.mockResolvedValue({
+      resolution: { route: { model: 'diagram-model', providerType: 'together' } },
+      usesExternalProvider: true,
+    });
+  });
+
+  it('does not split a Unicode character at the diagram critic excerpt limit', async () => {
+    const prefix = 'a'.repeat(11997) + '🚀';
+    generateExternalProviderTextMock.mockResolvedValue('{"overallVerdict":"pass","items":[]}');
+
+    await LlmGenerationService.runDiagramQuizCritic('user-1', {
+      sourceContent: { ...content, content: `${prefix}🧑after` },
+      draft: { title: 'Diagram quiz', questions: [] },
+    });
+
+    const prompt: string = generateExternalProviderTextMock.mock.calls[0][1];
+    expect(prompt).toContain(`Source excerpt (truncated):\n${prefix}\n`);
+    expect(prompt).not.toContain('after');
+    expect(prompt).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/);
+  });
+
+  it('does not split a Unicode character at the diagram rebalance excerpt limit', async () => {
+    const prefix = 'a'.repeat(7999);
+    const diagrams: [string, string, string, string] = ['A', 'B', 'C', 'D'];
+    generateExternalProviderTextMock.mockResolvedValue(JSON.stringify({ diagrams }));
+
+    await LlmGenerationService.rebalanceDiagramQuizQuestion('user-1', {
+      sourceContent: { ...content, content: `${prefix}🧑after` },
+      questionText: 'Question',
+      correctAnswer: 0,
+      diagrams,
+      validationError: 'Uneven diagram complexity',
+      syntaxRules: 'Use Mermaid syntax.',
+    });
+
+    const prompt: string = generateExternalProviderTextMock.mock.calls[0][1];
+    expect(prompt).toContain(`Source excerpt (truncated):\n${prefix}\n`);
+    expect(prompt).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/);
+  });
+});

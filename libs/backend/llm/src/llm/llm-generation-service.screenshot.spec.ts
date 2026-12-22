@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { SEALED_INLINE_ANNOTATION_CONTRACT_LINES } from '@shared-types';
+import { resolveSealedInlineAnnotationContractLines } from '@shared-types';
 import type { GenerationRouteResolution } from './llm-generation-route-resolver';
 
 const { generateExternalProviderTextMock } = vi.hoisted(() => ({
@@ -61,21 +61,24 @@ describe('screenshot rule prompts', () => {
     vi.clearAllMocks();
   });
 
-  it('uses the same sealed inline annotation contract for generation, review, and refinement', async () => {
+  it.each([
+    rules,
+    `${rules}\n## 結語詩 (Closing Poem)\n<poem line 1 in pinyin>\n<poem line 1 in English translation>`,
+  ])('uses the same sealed inline annotation contract for generation, review, and refinement', async (appliedRules) => {
     generateExternalProviderTextMock
       .mockResolvedValueOnce('{"passed":false,"summary":"Separate pinyin line"}')
       .mockResolvedValueOnce('<p>閉包尋蹤 [bì bāo xún zōng - tracing closures]</p>');
 
-    await LlmGenerationService.evaluateScreenshotRuleCompliance(route, draft, undefined, rules);
-    await LlmGenerationService.refineScreenshotDocumentForRules(route, draft, rules, 'Separate pinyin line');
+    await LlmGenerationService.evaluateScreenshotRuleCompliance(route, draft, undefined, appliedRules);
+    await LlmGenerationService.refineScreenshotDocumentForRules(route, draft, appliedRules, 'Separate pinyin line');
 
     const prompts = [
-      ScreenshotPromptBuilder.buildDocumentPrompt({ rules }),
+      ScreenshotPromptBuilder.buildDocumentPrompt({ rules: appliedRules }),
       generateExternalProviderTextMock.mock.calls[0][1],
       generateExternalProviderTextMock.mock.calls[1][1],
     ];
     for (const prompt of prompts) {
-      for (const line of SEALED_INLINE_ANNOTATION_CONTRACT_LINES) {
+      for (const line of resolveSealedInlineAnnotationContractLines(appliedRules)) {
         expect(prompt).toContain(line);
       }
     }

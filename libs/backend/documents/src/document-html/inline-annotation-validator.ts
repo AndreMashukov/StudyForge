@@ -1,4 +1,7 @@
-import { rulesTextRequiresInlineAnnotation } from '@shared-types';
+import {
+  rulesTextRequiresInlineAnnotation,
+  rulesTextRequiresSeparateClosingPoemLines,
+} from '@shared-types';
 import type { DocumentRule, ValidationFinding } from './types';
 
 // A quoted particle may itself be part of a word or phrase, as in “的”字结构.
@@ -8,6 +11,8 @@ const TONE_MARK = /[āáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜńňḿ]/i;
 const RUBY_TAG = /<\s*\/?\s*(?:ruby|rt)\b/i;
 const PRE_CODE_BLOCK =
   /<pre\b[^>]*>\s*<code\b[^>]*>[\s\S]*?<\/code>\s*<\/pre>/gi;
+const DOCUMENT_HEADING = /<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>|^[ \t]{0,3}(#{1,6})[ \t]+([^\n]+)$/gim;
+const CLOSING_POEM_HEADING = /^(?:[結结]\s*[語语]\s*[詩诗](?:\s*[（(]Closing Poem[）)])?|Closing Poem(?:\s*[（(](?:[結结]\s*[語语]\s*[詩诗]|Traditional (?:Mandarin|Chinese))[）)])?)$/i;
 const PINYIN_SYLLABLE =
   /^(?:(?:zh|ch|sh)|[bpmfdtnlgkhjqxrzcsyw])?(?:a|o|e|ai|ei|ao|ou|an|en|ang|eng|er|i|ia|ie|iao|iu|ian|in|iang|ing|iong|u|ua|uo|uai|ui|uan|un|uang|ong|v|ve|van|vn|ü|üe|üan|ün)$/;
 const ENGLISH_WORDS = new Set([
@@ -66,6 +71,22 @@ function visibleLines(html: string): string[] {
     .filter((line) => line.length > 0);
 }
 
+function withoutClosingPoemSection(html: string): string {
+  const headings = [...html.matchAll(DOCUMENT_HEADING)].map((match) => ({
+    start: match.index,
+    level: match[1] ? Number(match[1]) : match[3].length,
+    text: visibleLines(match[2] ?? match[4]).join(' ').replace(/\[[^\]]*\]|[*_]/g, '').trim(),
+  }));
+  const poemIndex = headings.findIndex((heading) => CLOSING_POEM_HEADING.test(heading.text));
+  if (poemIndex < 0) {
+    return html;
+  }
+
+  const poem = headings[poemIndex];
+  const nextSection = headings.slice(poemIndex + 1).find((heading) => heading.level <= poem.level);
+  return `${html.slice(0, poem.start)}\n${html.slice(nextSection?.start ?? html.length)}`;
+}
+
 function isPinyinSyllable(word: string): boolean {
   const normalized = word
     .toLowerCase()
@@ -116,7 +137,10 @@ export function validateInlineAnnotationOutput(
     return [];
   }
 
-  const prose = htmlFragment.replace(PRE_CODE_BLOCK, '\n');
+  const withoutCode = htmlFragment.replace(PRE_CODE_BLOCK, '\n');
+  const prose = rules.some((rule) => rulesTextRequiresSeparateClosingPoemLines(rule.content))
+    ? withoutClosingPoemSection(withoutCode)
+    : withoutCode;
   const findings: ValidationFinding[] = [];
   if (RUBY_TAG.test(prose)) {
     findings.push({

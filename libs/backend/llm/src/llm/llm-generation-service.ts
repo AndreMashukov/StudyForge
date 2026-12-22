@@ -11,7 +11,7 @@ import type {
 import {
   resolveDocumentContentFormat,
   rulesTextRequiresInlineAnnotation,
-  SEALED_INLINE_ANNOTATION_CONTRACT_LINES,
+  resolveSealedInlineAnnotationContractLines,
 } from '@shared-types';
 import { DEFAULT_LLM_GENERATION_SETTINGS } from '@shared-types/llm-generation-settings';
 import { shuffleQuizResponseOptions } from './answer-option-shuffle';
@@ -133,6 +133,10 @@ function stripCodeFences(text: string): string {
     .replace(/^```(?:json)?\s*/i, '')
     .replace(/\s*```\s*$/i, '')
     .trim();
+}
+
+function truncateSourceExcerpt(content: string, limit: number): string {
+  return content.slice(0, limit).replace(/[\uD800-\uDBFF]$/, '');
 }
 
 function parseClassificationConfidence(value: unknown): number {
@@ -1314,7 +1318,7 @@ Correct answer index: ${params.correctAnswer}
 
 Source title: ${params.sourceContent.title}
 Source excerpt (truncated):
-${params.sourceContent.content.slice(0, 8000)}
+${truncateSourceExcerpt(params.sourceContent.content, 8000)}
 
 Current diagrams:
 ${currentOptions}
@@ -1430,7 +1434,7 @@ Return ONLY valid JSON:
 Source title: ${params.sourceContent.title}
 
 Source excerpt (truncated):
-${params.sourceContent.content.slice(0, 12000)}
+${truncateSourceExcerpt(params.sourceContent.content, 12000)}
 ${styleSection}
 Quiz JSON:
 ${JSON.stringify(params.draft)}
@@ -1589,7 +1593,7 @@ Include ONLY the listed indexes. Each diagram must be valid Mermaid source.`;
     });
 
     const inlineAnnotationContract = rulesTextRequiresInlineAnnotation(rulesText)
-      ? `\n\n[SEALED INLINE ANNOTATION CONTRACT - overrides conflicting formatting instructions]\n${SEALED_INLINE_ANNOTATION_CONTRACT_LINES.join('\n')}`
+      ? `\n\n[SEALED INLINE ANNOTATION CONTRACT - overrides conflicting formatting instructions]\n${resolveSealedInlineAnnotationContractLines(rulesText).join('\n')}`
       : '';
 
     // Keep this review lightweight. Full rewrites happen in a separate refine pass.
@@ -1643,7 +1647,7 @@ Respond with JSON only (no full document rewrite):
     };
 
     const inlineAnnotationContract = rulesTextRequiresInlineAnnotation(rulesText)
-      ? `\n\n[SEALED INLINE ANNOTATION CONTRACT - overrides conflicting formatting instructions]\n${SEALED_INLINE_ANNOTATION_CONTRACT_LINES.join('\n')}\n- Preserve every already-correct annotation. Correct the reported findings and all other occurrences of the same issues before returning the full document.`
+      ? `\n\n[SEALED INLINE ANNOTATION CONTRACT - overrides conflicting formatting instructions]\n${resolveSealedInlineAnnotationContractLines(rulesText).join('\n')}\n- Preserve every already-correct annotation. Correct the reported findings and all other occurrences of the same issues before returning the full document.`
       : '';
 
     const prompt = `Rewrite the screenshot-derived draft so it FULLY satisfies the Domain Rules.

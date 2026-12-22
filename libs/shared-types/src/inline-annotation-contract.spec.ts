@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { buildSealedHtmlOutputContract } from './document-contract';
 import {
   extractInlineAnnotationSample,
+  rulesTextRequiresSeparateClosingPoemLines,
+  resolveSealedInlineAnnotationContractLines,
   rulesTextRequiresInlineAnnotation,
   SEALED_INLINE_ANNOTATION_CONTRACT_LINES,
 } from './inline-annotation-contract';
@@ -40,5 +42,18 @@ describe('inline-annotation-contract', () => {
     expect(buildSealedHtmlOutputContract('Use headings.')).toBe(
       buildSealedHtmlOutputContract(),
     );
+  });
+
+  it('scopes the inline format outside an explicitly requested separately formatted closing poem', () => {
+    const poemRules = `${rules}\n## 結語詩 (Closing Poem)\n<poem line 1 in traditional Chinese characters>\n<poem line 1 in pinyin>\n<poem line 1 in English translation>`;
+    expect(rulesTextRequiresSeparateClosingPoemLines(poemRules)).toBe(true);
+    expect(rulesTextRequiresSeparateClosingPoemLines(`${rules}\nAppend a closing poem with inline annotations.`)).toBe(false);
+    expect(rulesTextRequiresSeparateClosingPoemLines(`${rules}\nAppend a closing poem. Do not use separate Chinese, pinyin, and English lines.`)).toBe(false);
+    const contract = buildSealedHtmlOutputContract(poemRules);
+    for (const line of resolveSealedInlineAnnotationContractLines(poemRules)) {
+      expect(contract).toContain(line);
+    }
+    expect(contract).toContain('Use the requested separate Chinese, pinyin, and English lines in the Closing Poem section');
+    expect(contract).not.toContain('replace the separate pronunciation and translation lines');
   });
 });

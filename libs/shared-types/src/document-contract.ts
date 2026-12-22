@@ -3,7 +3,7 @@
  */
 import {
   rulesTextRequiresInlineAnnotation,
-  SEALED_INLINE_ANNOTATION_CONTRACT_LINES,
+  resolveSealedInlineAnnotationContractLines,
 } from './inline-annotation-contract';
 import {
   rulesTextRequiresLineFormatOutput,
@@ -134,7 +134,7 @@ function resolveSealedHtmlOutputContractLines(
   }
 
   if (!lineFormatOutput && rulesTextRequiresInlineAnnotation(rules)) {
-    lines = [...lines, ...SEALED_INLINE_ANNOTATION_CONTRACT_LINES];
+    lines = [...lines, ...resolveSealedInlineAnnotationContractLines(rules)];
   }
 
   return lines;
