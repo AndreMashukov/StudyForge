@@ -238,6 +238,23 @@ describe('screenshot document rule enforcement', () => {
     );
   });
 
+  it('completes an annotated draft containing unlabelled code with Chinese comments', async () => {
+    const inlineRules = [
+      '```inline-annotation',
+      '男子 [nánzǐ - man]',
+      '```',
+    ].join('\n');
+    const codeDraft = '<p>函式 [hán shì - function]</p><pre><code>nonlocal found # 新增的</code></pre>';
+    mocks.resolveRules.mockResolvedValue({ text: inlineRules, ruleIds: ['mandarin-transform'] });
+    mocks.generate.mockResolvedValue(codeDraft);
+    mocks.review.mockResolvedValue({ passed: true });
+
+    await runScreenshotDocumentAgentPipeline(job, payload);
+
+    expect(mocks.refine).not.toHaveBeenCalled();
+    expect(mocks.complete).toHaveBeenCalledWith('user-1', 'doc-1', codeDraft, expect.anything());
+  });
+
   it('repairs remaining annotation failures using the latest draft and findings', async () => {
     const inlineRules = [
       '```inline-annotation',

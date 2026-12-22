@@ -6,8 +6,8 @@ const CJK_TOKEN = /[\u4e00-\u9fff0-9]*[\u4e00-\u9fff][\u4e00-\u9fff0-9]*(?:[”�
 const INLINE_ANNOTATION = /^[”’」』"']?\s*\[[^[\]\n]+?\s-\s[^[\]\n]+\]/;
 const TONE_MARK = /[āáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜńňḿ]/i;
 const RUBY_TAG = /<\s*\/?\s*(?:ruby|rt)\b/i;
-const LANGUAGE_CODE_BLOCK =
-  /<pre\b[^>]*>\s*<code\b[^>]*\blanguage-[\w+-]+[^>]*>[\s\S]*?<\/code>\s*<\/pre>/gi;
+const PRE_CODE_BLOCK =
+  /<pre\b[^>]*>\s*<code\b[^>]*>[\s\S]*?<\/code>\s*<\/pre>/gi;
 const PINYIN_SYLLABLE =
   /^(?:(?:zh|ch|sh)|[bpmfdtnlgkhjqxrzcsyw])?(?:a|o|e|ai|ei|ao|ou|an|en|ang|eng|er|i|ia|ie|iao|iu|ian|in|iang|ing|iong|u|ua|uo|uai|ui|uan|un|uang|ong|v|ve|van|vn|ü|üe|üan|ün)$/;
 const ENGLISH_WORDS = new Set([
@@ -46,8 +46,7 @@ function appliedRulesRequireInlineAnnotation(rules: DocumentRule[]): boolean {
 }
 
 function visibleLines(html: string): string[] {
-  const withoutCode = html.replace(LANGUAGE_CODE_BLOCK, '\n');
-  const withBreaks = withoutCode
+  const withBreaks = html
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/(?:p|div|li|h[1-6]|tr|td|th|blockquote|pre|section)>/gi, '\n');
   const text = withBreaks
@@ -117,8 +116,9 @@ export function validateInlineAnnotationOutput(
     return [];
   }
 
+  const prose = htmlFragment.replace(PRE_CODE_BLOCK, '\n');
   const findings: ValidationFinding[] = [];
-  if (RUBY_TAG.test(htmlFragment)) {
+  if (RUBY_TAG.test(prose)) {
     findings.push({
       severity: 'error',
       code: 'INLINE_ANNOTATION_RUBY',
@@ -129,7 +129,7 @@ export function validateInlineAnnotationOutput(
     });
   }
 
-  for (const line of visibleLines(htmlFragment)) {
+  for (const line of visibleLines(prose)) {
     if (findings.length >= MAX_FINDINGS) {
       break;
     }

@@ -40,12 +40,33 @@ describe('validateInlineAnnotationOutput', () => {
     );
   });
 
-  it('accepts code blocks without annotations', () => {
+  it.each([
+    '<pre><code class="language-python">',
+    '<pre><code>',
+    '<pre class="language-python">\n<code>',
+  ])('leaves Chinese comments in explicit code blocks unchanged: %s', (opening) => {
     const html = [
       '<p>函式 [hán shì - function]</p>',
-      '<pre><code class="language-python">foo = does not exist * 5</code></pre>',
+      opening,
+      'found = True # 範疇錯了\nnonlocal found # 新增的',
+      '</code></pre>',
+      '<p>變數 [biàn shù - variable]</p>',
     ].join('');
     expect(validateInlineAnnotationOutput(html, [RULE])).toHaveLength(0);
+  });
+
+  it('still validates surrounding prose and preformatted text without a code element', () => {
+    const html = [
+      '<p>函式</p>',
+      '<pre><code>found = True # 範疇錯了</code></pre>',
+      '<pre>語法圖</pre>',
+      '<p>變數</p>',
+    ].join('');
+    expect(validateInlineAnnotationOutput(html, [RULE])).toEqual([
+      expect.objectContaining({ code: 'INLINE_ANNOTATION_MISSING', pathOrSnippet: '函式' }),
+      expect.objectContaining({ code: 'INLINE_ANNOTATION_MISSING', pathOrSnippet: '語法圖' }),
+      expect.objectContaining({ code: 'INLINE_ANNOTATION_MISSING', pathOrSnippet: '變數' }),
+    ]);
   });
 
   it('rejects ruby annotations', () => {
