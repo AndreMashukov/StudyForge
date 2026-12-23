@@ -36,6 +36,9 @@ const RETRY_ENABLED_WORKERS = new Set([
   'deleteNotesForRemovedDocument',
   'deleteNotesForRemovedDirectory',
   'moveNotesWithDocument',
+  'requestCompletedArtifactEvaluation',
+  'requestExternalDiagramQuizEvaluation',
+  'enqueueRequestedArtifactEvaluation',
 ]);
 
 export function newRetryWorkers(functions: IReleasePlan['functions']): IReleasePlan['functions'] {

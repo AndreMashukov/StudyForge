@@ -352,6 +352,11 @@ describe('newRetryWorkers', () => {
       planned('deleteNotesForRemovedDocument', 'new'),
       planned('deleteNotesForRemovedDirectory', 'new'),
       planned('moveNotesWithDocument', 'new'),
+      planned('requestCompletedArtifactEvaluation', 'new'),
+      planned('requestExternalDiagramQuizEvaluation', 'new'),
+      planned('enqueueRequestedArtifactEvaluation', 'new'),
+      planned('enqueueRequestedArtifactEvaluation', 'graph'),
+      planned('processArtifactEvaluation', 'new'),
       planned('documentVoiceReport', 'new'),
       planned('prepareAgentDelete', 'new'),
     ]);
@@ -360,6 +365,9 @@ describe('newRetryWorkers', () => {
       'deleteNotesForRemovedDocument',
       'deleteNotesForRemovedDirectory',
       'moveNotesWithDocument',
+      'requestCompletedArtifactEvaluation',
+      'requestExternalDiagramQuizEvaluation',
+      'enqueueRequestedArtifactEvaluation',
     ]);
   });
 });
