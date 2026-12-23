@@ -1,10 +1,11 @@
 import type { IArtifactEvaluation } from '@shared-types';
+import { StatusBadge, type StatusTone } from '@admin/components/ui/StatusBadge';
 
-export function EvaluationStatus({
-  evaluation,
-}: {
+interface IEvaluationStatusProps {
   evaluation: IArtifactEvaluation;
-}) {
+}
+
+export function EvaluationStatus({ evaluation }: IEvaluationStatusProps) {
   const status = evaluation.status;
   const verdict = evaluation.result?.verdict;
   const label =
@@ -15,22 +16,24 @@ export function EvaluationStatus({
           blocker: 'Blocker',
           unavailable: 'No quiz output',
         }[verdict]
-      : status === 'partial'
-        ? 'Partial evaluation'
-        : status === 'failed'
-          ? 'Evaluator failed'
-          : status[0].toUpperCase() + status.slice(1);
-  const color =
+      : {
+          queued: 'Queued',
+          running: 'Running',
+          deferred: 'Deferred',
+          completed: 'Completed',
+          partial: 'Partial evaluation',
+          failed: 'Evaluator failed',
+          skipped: 'Skipped',
+        }[status];
+  const tone: StatusTone =
     verdict === 'blocker' || status === 'failed'
-      ? 'border-destructive/30 text-destructive bg-destructive/10'
+      ? 'danger'
       : status === 'completed' && verdict === 'pass'
-        ? 'border-emerald-500/30 text-emerald-600 dark:text-emerald-400 bg-emerald-500/10'
-        : 'border-border bg-muted text-muted-foreground';
-  return (
-    <span
-      className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-medium whitespace-nowrap ${color}`}
-    >
-      {label}
-    </span>
-  );
+        ? 'success'
+        : status === 'partial' || status === 'deferred' || verdict === 'review'
+          ? 'warning'
+          : status === 'running' || status === 'queued'
+            ? 'info'
+            : 'neutral';
+  return <StatusBadge tone={tone}>{label}</StatusBadge>;
 }

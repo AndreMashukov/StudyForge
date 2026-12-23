@@ -2,6 +2,15 @@
 
 import { useEffect, useId, useState } from 'react';
 import { Button } from '@admin/components/ui/Button';
+import { Card, CardContent } from '@admin/components/ui/Card';
+import { Badge } from '@admin/components/ui/Badge';
+import {
+  ChevronDown,
+  LoaderCircle,
+  Network,
+  TriangleAlert,
+} from 'lucide-react';
+import { cn } from '@study-forge/ui';
 import { serializeMermaidSvg } from './svg-image';
 
 let renderQueue = Promise.resolve();
@@ -41,18 +50,24 @@ function MermaidOption({ source, label }: { source: string; label: string }) {
     };
   }, [source, id]);
   return (
-    <div className="min-h-24 flex items-center justify-center overflow-auto rounded bg-white p-2 text-xs text-slate-600">
+    <div className="flex min-h-44 items-center justify-center overflow-auto rounded-xl bg-white p-3 text-xs text-slate-600">
       {failed ? (
-        <span role="alert">Unable to render diagram</span>
+        <span role="alert" className="flex items-center gap-2">
+          <TriangleAlert className="size-4" aria-hidden="true" /> Unable to
+          render diagram
+        </span>
       ) : image ? (
         <img
           src={image}
           alt={`Diagram option ${label}`}
           onError={() => setFailed(true)}
-          className="max-w-full max-h-80 object-contain"
+          className="max-h-96 max-w-full object-contain"
         />
       ) : (
-        <span>Rendering…</span>
+        <span role="status" className="flex items-center gap-2">
+          <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />{' '}
+          Rendering…
+        </span>
       )}
     </div>
   );
@@ -68,47 +83,61 @@ export function DiagramPreview({
   judgeAnswer?: string;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const contentId = useId();
   return (
     <div className="space-y-3">
       <Button
         type="button"
         variant="outline"
+        aria-expanded={expanded}
+        aria-controls={contentId}
         onClick={() => setExpanded(!expanded)}
       >
-        {expanded ? 'Hide diagrams' : 'Inspect diagrams'}
+        <Network className="mr-2 size-4" aria-hidden="true" />{' '}
+        {expanded ? 'Hide diagrams' : `Inspect ${diagrams.length} diagrams`}
+        <ChevronDown
+          className={cn(
+            'ml-2 size-4 transition-transform',
+            expanded && 'rotate-180',
+          )}
+          aria-hidden="true"
+        />
       </Button>
       {expanded && (
-        <div className="grid gap-3 md:grid-cols-2">
+        <div id={contentId} className="grid gap-3 lg:grid-cols-2">
           {diagrams.map((source, index) => {
             const letter = 'ABCD'[index] ?? String(index + 1);
             return (
-              <div
+              <Card
                 key={index}
-                className="min-w-0 rounded-lg border border-border p-3 space-y-2"
+                className={cn(
+                  'min-w-0 rounded-xl',
+                  letter === judgeAnswer && 'border-primary/60',
+                )}
               >
-                <div className="flex flex-wrap items-center gap-2 text-sm">
-                  <span className="font-semibold">{letter}</span>
-                  {letter === storedAnswer && (
-                    <span className="rounded bg-emerald-500/10 px-2 py-1 text-xs text-emerald-600 dark:text-emerald-400">
-                      Stored key
+                <CardContent className="space-y-3 p-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="flex size-8 items-center justify-center rounded-lg bg-muted text-sm font-semibold">
+                      {letter}
                     </span>
-                  )}
-                  {letter === judgeAnswer && (
-                    <span className="rounded bg-primary/10 px-2 py-1 text-xs text-primary">
-                      Judge choice
-                    </span>
-                  )}
-                </div>
-                <MermaidOption source={source} label={letter} />
-                <details className="text-xs">
-                  <summary className="cursor-pointer text-muted-foreground">
-                    Mermaid source
-                  </summary>
-                  <pre className="mt-2 whitespace-pre-wrap break-words">
-                    {source}
-                  </pre>
-                </details>
-              </div>
+                    {letter === storedAnswer && (
+                      <Badge variant="outline">Stored key</Badge>
+                    )}
+                    {letter === judgeAnswer && (
+                      <Badge variant="default">Judge choice</Badge>
+                    )}
+                  </div>
+                  <MermaidOption source={source} label={letter} />
+                  <details className="text-xs">
+                    <summary className="cursor-pointer text-muted-foreground hover:text-foreground">
+                      Mermaid source
+                    </summary>
+                    <pre className="mt-2 whitespace-pre-wrap break-words rounded-lg bg-muted p-3">
+                      {source}
+                    </pre>
+                  </details>
+                </CardContent>
+              </Card>
             );
           })}
         </div>

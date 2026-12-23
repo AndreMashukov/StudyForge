@@ -1,12 +1,39 @@
 import Link from 'next/link';
+import {
+  ArrowDownToLine,
+  ArrowLeft,
+  ArrowRight,
+  ClipboardCheck,
+  ListChecks,
+  Target,
+  TriangleAlert,
+  Filter,
+  ChevronRight,
+} from 'lucide-react';
 import { AdminPageHeader } from '@admin/components/layout/AdminPageHeader';
 import {
   Card,
   CardContent,
   CardHeader,
   CardTitle,
+  CardDescription,
 } from '@admin/components/ui/Card';
-import { Button } from '@admin/components/ui/Button';
+import { buttonVariants } from '@admin/components/ui/Button';
+import { Input } from '@admin/components/ui/Input';
+import { Label } from '@admin/components/ui/Label';
+import { MetricCard } from '@admin/components/ui/MetricCard';
+import { ProgressBar } from '@admin/components/ui/ProgressBar';
+import { SelectField } from '@admin/components/ui/SelectField';
+import { StatusBadge } from '@admin/components/ui/StatusBadge';
+import { SubmitButton } from '@admin/components/ui/SubmitButton';
+import {
+  Table,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@admin/components/ui/Table';
+import { EvaluationSettings } from './_components/EvaluationSettings';
 import {
   listArtifactEvaluations,
   readArtifactEvaluationCoverage,
@@ -15,10 +42,7 @@ import {
   selectEvaluationResultsForMetrics,
   type IAdminArtifactEvaluation,
 } from '@admin/data/artifact-evaluations';
-import {
-  backfillEvaluationsAction,
-  saveEvaluationSettingsAction,
-} from './actions';
+import { backfillEvaluationsAction } from './actions';
 import { EvaluationStatus } from './_components/EvaluationStatus';
 
 export const dynamic = 'force-dynamic';
@@ -65,7 +89,12 @@ function computeSummary(rows: IAdminArtifactEvaluation[]) {
 export default async function EvaluationsPage({
   searchParams,
 }: IEvaluationsPageProps) {
-  const filters = await searchParams;
+  const query = await searchParams;
+  const filters = {
+    ...query,
+    status: query.status === 'all' ? undefined : query.status || undefined,
+    model: query.model === 'all' ? undefined : query.model || undefined,
+  };
   const [rows, settings, coverage] = await Promise.all([
     listArtifactEvaluations(),
     readArtifactEvaluationSettings(),
@@ -100,18 +129,21 @@ export default async function EvaluationsPage({
   const visible = filtered.slice((page - 1) * pageSize, page * pageSize);
   const titles = await readEvaluationTitles(visible);
   const modelTable = new Map<string, IAdminArtifactEvaluation[]>();
-  const weeks = new Map<string, IAdminArtifactEvaluation[]>();
-  const issueCounts = new Map<string, number>();
+  const days = new Map<string, IAdminArtifactEvaluation[]>();
+  const issueCounts = new Map<string, { blocker: number; warning: number }>();
   latest.forEach((row) => {
     const model = row.result?.generationModel ?? 'Unknown';
     modelTable.set(model, [...(modelTable.get(model) ?? []), row]);
     const date = row.generationAt.slice(0, 10);
-    weeks.set(date, [...(weeks.get(date) ?? []), row]);
-    for (const failure of row.result?.gateFailures ?? [])
-      issueCounts.set(
-        failure.gateId,
-        (issueCounts.get(failure.gateId) ?? 0) + 1,
-      );
+    days.set(date, [...(days.get(date) ?? []), row]);
+    for (const failure of row.result?.gateFailures ?? []) {
+      const counts = issueCounts.get(failure.gateId) ?? {
+        blocker: 0,
+        warning: 0,
+      };
+      counts[failure.severity]++;
+      issueCounts.set(failure.gateId, counts);
+    }
   });
   const pageLink = (next: number) => {
     const params = new URLSearchParams();
@@ -120,220 +152,323 @@ export default async function EvaluationsPage({
     params.set('page', String(next));
     return `/evaluations?${params}`;
   };
+  const statusOptions = [
+    { value: 'all', label: 'All results' },
+    { value: 'review', label: 'Needs review' },
+    { value: 'blocker', label: 'Blocker' },
+    { value: 'pass', label: 'Passed' },
+    ...[
+      'queued',
+      'running',
+      'deferred',
+      'completed',
+      'partial',
+      'failed',
+      'skipped',
+    ].map((status) => ({
+      value: status,
+      label: status[0].toUpperCase() + status.slice(1),
+    })),
+  ];
   return (
-    <div className="space-y-6">
-      <AdminPageHeader
-        title="Evaluations"
-        description="Review diagram quiz quality and generation behavior after each generation finishes."
-      />
-      <Card>
-        <CardHeader>
-          <CardTitle>Evaluation settings</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <form
-            action={saveEvaluationSettingsAction}
-            className="flex flex-wrap items-end gap-4"
-          >
-            <label className="flex items-center gap-2 self-center text-sm">
-              <input
-                type="checkbox"
-                name="enabled"
-                defaultChecked={settings.enabled}
-                className="size-4 accent-primary"
-              />{' '}
-              Enable automatic evaluations
-            </label>
-            <label className="flex flex-col gap-1 text-sm">
-              Evaluator model
-              <select
-                name="judgeModel"
-                defaultValue={settings.judgeModel}
-                className="rounded-md border border-border bg-background px-3 py-2"
-              >
-                <option value="langchain/raven-1:free">Raven-1 (free)</option>
-                <option value="langchain/raven-1">Raven-1</option>
-              </select>
-            </label>
-            <label className="flex flex-col gap-1 text-sm">
-              Daily request limit
-              <input
-                name="maxDailyRequests"
-                type="number"
-                min="3"
-                max="10000"
-                required
-                defaultValue={settings.maxDailyRequests}
-                className="w-32 rounded-md border border-border bg-background px-3 py-2"
-              />
-            </label>
-            <label className="flex items-center gap-2 self-center text-sm">
-              <input
-                type="checkbox"
-                name="extendTraceRetention"
-                defaultChecked={settings.extendTraceRetention}
-                className="size-4 accent-primary"
-              />{' '}
-              Extend evaluated trace retention
-            </label>
-            <Button type="submit">Save settings</Button>
-          </form>
-          <form
-            action={backfillEvaluationsAction}
-            className="flex flex-wrap items-center gap-3"
-          >
-            <Button
-              type="submit"
-              variant="outline"
-              disabled={!settings.enabled}
-            >
-              Evaluate existing quizzes
-            </Button>
-            <span className="text-sm text-muted-foreground">
-              Queues older quizzes with no evaluation. Each generation keeps its
-              existing status.
-            </span>
-          </form>
-          {filters.queued && /^\d+$/.test(filters.queued) ? (
-            <p role="status" className="text-sm">
-              Queued {filters.queued} evaluation requests.
-            </p>
-          ) : null}
-        </CardContent>
-      </Card>
-      <form className="flex flex-wrap items-end gap-3" method="get">
-        <label className="flex flex-col gap-1 text-sm">
-          Result
-          <select
-            name="status"
-            defaultValue={filters.status ?? ''}
-            className="rounded-md border border-border bg-background px-3 py-2"
-          >
-            <option value="">All results</option>
-            {[
-              'queued',
-              'running',
-              'deferred',
-              'completed',
-              'partial',
-              'failed',
-              'skipped',
-              'pass',
-              'review',
-              'blocker',
-            ].map((status) => (
-              <option key={status} value={status}>
-                {status}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="flex flex-col gap-1 text-sm">
-          Generator model
-          <select
-            name="model"
-            defaultValue={filters.model ?? ''}
-            className="max-w-72 rounded-md border border-border bg-background px-3 py-2"
-          >
-            <option value="">All models</option>
-            {models.map((model) => (
-              <option key={model}>{model}</option>
-            ))}
-          </select>
-        </label>
-        <label className="flex flex-col gap-1 text-sm">
-          From
-          <input
-            name="from"
-            type="date"
-            defaultValue={filters.from}
-            className="rounded-md border border-border bg-background px-3 py-2"
-          />
-        </label>
-        <label className="flex flex-col gap-1 text-sm">
-          To
-          <input
-            name="to"
-            type="date"
-            defaultValue={filters.to}
-            className="rounded-md border border-border bg-background px-3 py-2"
-          />
-        </label>
-        <Button type="submit" variant="outline">
-          Apply filters
-        </Button>
-        <Link
-          href="/evaluations"
-          className="px-2 py-2 text-sm text-muted-foreground"
-        >
-          Clear
-        </Link>
-      </form>
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {[
-          {
-            label: 'Stored quiz coverage',
-            value: `${coverage.evaluated}/${coverage.eligible}`,
-            detail: `${coverage.requested} requested · date/model filters only`,
-          },
-          {
-            label: 'Gate pass rate',
-            value: percent(summary.gatesPassed, summary.gateChecked),
-            detail: `${summary.gatesPassed}/${summary.gateChecked} checked quizzes`,
-          },
-          {
-            label: 'Key agreement',
-            value: percent(summary.matches, summary.answers),
-            detail: `${summary.matches}/${summary.answers} judged questions`,
-          },
-          {
-            label: 'Needs review',
-            value: summary.needsReview,
-            detail: 'Review or blocker verdicts',
-          },
-        ].map((metric) => (
-          <Card key={metric.label}>
-            <CardContent className="space-y-1 pt-5">
-              <p className="text-sm text-muted-foreground">{metric.label}</p>
-              <p className="text-3xl font-semibold tabular-nums">
-                {metric.value}
-              </p>
-              <p className="text-xs text-muted-foreground">{metric.detail}</p>
-            </CardContent>
-          </Card>
-        ))}
+    <div className="min-w-0 space-y-5 px-4 pb-6 pt-4 md:px-0">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <AdminPageHeader
+          title="Evaluations"
+          description="Monitor diagram quiz quality and review generation results."
+        />
+        <form action={backfillEvaluationsAction}>
+          <SubmitButton disabled={!settings.enabled}>
+            <ArrowDownToLine className="mr-2 size-4" aria-hidden="true" />{' '}
+            Evaluate existing quizzes
+          </SubmitButton>
+        </form>
       </div>
+      <EvaluationSettings key={JSON.stringify(settings)} settings={settings} />
+      {filters.queued && /^\d+$/.test(filters.queued) && (
+        <div
+          role="status"
+          className="flex items-center gap-2 rounded-xl border border-border bg-card p-3 text-sm"
+        >
+          <StatusBadge tone="success">Queued</StatusBadge> {filters.queued}{' '}
+          evaluation requests added.
+        </div>
+      )}
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <MetricCard
+          label="Stored quiz coverage"
+          value={`${coverage.evaluated}/${coverage.eligible}`}
+          detail={`${coverage.requested} requested · date/model filters`}
+          icon={<ClipboardCheck />}
+          progress={{ value: coverage.evaluated, max: coverage.eligible }}
+        />
+        <MetricCard
+          label="Gate pass rate"
+          value={percent(summary.gatesPassed, summary.gateChecked)}
+          detail={`${summary.gatesPassed}/${summary.gateChecked} checked quizzes`}
+          icon={<ListChecks />}
+          progress={{ value: summary.gatesPassed, max: summary.gateChecked }}
+        />
+        <MetricCard
+          label="Key agreement"
+          value={percent(summary.matches, summary.answers)}
+          detail={`${summary.matches}/${summary.answers} judged questions`}
+          icon={<Target />}
+          progress={{ value: summary.matches, max: summary.answers }}
+        />
+        <MetricCard
+          label="Needs review"
+          value={summary.needsReview}
+          detail="Review or blocker verdicts"
+          icon={<TriangleAlert />}
+        />
+      </div>
+      <Card className="overflow-hidden">
+        <CardHeader className="gap-1 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <CardTitle className="text-lg">Evaluation results</CardTitle>
+              <CardDescription className="mt-1">
+                {filtered.length}{' '}
+                {filtered.length === 1 ? 'evaluation' : 'evaluations'} in
+                selection
+              </CardDescription>
+            </div>
+            {(filters.status ||
+              filters.model ||
+              filters.from ||
+              filters.to) && (
+              <Link
+                href="/evaluations"
+                className={buttonVariants({ variant: 'ghost', size: 'sm' })}
+              >
+                Clear filters
+              </Link>
+            )}
+          </div>
+          <form
+            key={JSON.stringify([
+              filters.status,
+              filters.model,
+              filters.from,
+              filters.to,
+            ])}
+            className="grid gap-3 pt-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.7fr)_minmax(0,1fr)_minmax(0,1fr)_auto] xl:items-end"
+            method="get"
+          >
+            <SelectField
+              name="status"
+              label="Result"
+              defaultValue={filters.status ?? 'all'}
+              options={statusOptions}
+            />
+            <SelectField
+              name="model"
+              label="Generator model"
+              defaultValue={filters.model ?? 'all'}
+              options={[
+                { value: 'all', label: 'All models' },
+                ...models.map((model) => ({ value: model, label: model })),
+              ]}
+            />
+            <div className="min-w-0 space-y-1.5">
+              <Label htmlFor="evaluations-from">From</Label>
+              <Input
+                id="evaluations-from"
+                name="from"
+                type="date"
+                defaultValue={filters.from}
+              />
+            </div>
+            <div className="min-w-0 space-y-1.5">
+              <Label htmlFor="evaluations-to">To</Label>
+              <Input
+                id="evaluations-to"
+                name="to"
+                type="date"
+                defaultValue={filters.to}
+              />
+            </div>
+            <SubmitButton variant="outline" className="w-full xl:w-auto">
+              <Filter className="mr-2 size-4" aria-hidden="true" /> Apply
+              filters
+            </SubmitButton>
+          </form>
+        </CardHeader>
+        <Table className="min-w-[880px]">
+          <TableHeader>
+            <tr>
+              {[
+                'Quiz',
+                'Generated',
+                'Generator',
+                'Generation',
+                'Gates',
+                'Key agreement',
+                'Evaluation',
+                '',
+              ].map((title) => (
+                <TableHead key={title}>
+                  {title || <span className="sr-only">Details</span>}
+                </TableHead>
+              ))}
+            </tr>
+          </TableHeader>
+          <tbody>
+            {visible.map((row) => {
+              const blocked = row.result?.gateFailures.some(
+                (failure) => failure.severity === 'blocker',
+              );
+              const answers = row.result?.questions ?? [];
+              const matches = answers.filter(
+                (question) => question.matches,
+              ).length;
+              const href = `/evaluations/${row.id}`;
+              return (
+                <TableRow key={row.id}>
+                  <TableCell className="max-w-64 min-w-48">
+                    <Link
+                      href={href}
+                      className="font-medium leading-snug text-foreground hover:text-primary hover:underline break-words"
+                    >
+                      {titles[`${row.userId}/${row.recordId}`] || row.recordId}
+                    </Link>
+                    {row.review && (
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        Reviewed · {row.review.verdict.replaceAll('_', ' ')}
+                      </p>
+                    )}
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap text-muted-foreground">
+                    {row.generationAt.slice(0, 10)}
+                  </TableCell>
+                  <TableCell className="max-w-48 break-words text-xs text-muted-foreground">
+                    {row.result?.generationModel ?? '—'}
+                  </TableCell>
+                  <TableCell>
+                    <StatusBadge
+                      tone={
+                        row.generationStatus === 'completed'
+                          ? 'success'
+                          : 'danger'
+                      }
+                    >
+                      {row.generationStatus === 'completed'
+                        ? 'Completed'
+                        : 'Failed'}
+                    </StatusBadge>
+                  </TableCell>
+                  <TableCell>
+                    {row.result?.gatesChecked ? (
+                      <StatusBadge tone={blocked ? 'danger' : 'success'}>
+                        {blocked ? 'Blocked' : 'Pass'}
+                      </StatusBadge>
+                    ) : (
+                      '—'
+                    )}
+                  </TableCell>
+                  <TableCell className="min-w-28 tabular-nums">
+                    {answers.length ? (
+                      <div className="space-y-1.5">
+                        <span>
+                          {matches}/{answers.length}
+                        </span>
+                        <ProgressBar
+                          value={matches}
+                          max={answers.length}
+                          label="Key agreement"
+                        />
+                      </div>
+                    ) : (
+                      '—'
+                    )}
+                  </TableCell>
+                  <TableCell>
+                    <EvaluationStatus evaluation={row} />
+                  </TableCell>
+                  <TableCell>
+                    <Link
+                      href={href}
+                      aria-label="Open evaluation"
+                      className={buttonVariants({
+                        variant: 'ghost',
+                        size: 'icon',
+                      })}
+                    >
+                      <ChevronRight className="size-4" aria-hidden="true" />
+                    </Link>
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+            {!visible.length && (
+              <tr>
+                <TableCell colSpan={8} className="py-12 text-center">
+                  <ClipboardCheck
+                    className="mx-auto mb-2 size-6 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                  <p className="font-medium">No evaluations found</p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Try changing the filters or evaluate existing quizzes.
+                  </p>
+                </TableCell>
+              </tr>
+            )}
+          </tbody>
+        </Table>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/60 px-5 py-3 text-xs text-muted-foreground">
+          <span>
+            {filtered.length
+              ? `${(page - 1) * pageSize + 1}–${Math.min(page * pageSize, filtered.length)} of ${filtered.length}`
+              : '0 results'}{' '}
+            · {rows.length} records loaded (max 500)
+          </span>
+          <div className="flex items-center gap-2">
+            {page > 1 && (
+              <Link
+                href={pageLink(page - 1)}
+                className={buttonVariants({ variant: 'outline', size: 'sm' })}
+              >
+                <ArrowLeft className="mr-1 size-3.5" /> Previous
+              </Link>
+            )}
+            {page * pageSize < filtered.length && (
+              <Link
+                href={pageLink(page + 1)}
+                className={buttonVariants({ variant: 'outline', size: 'sm' })}
+              >
+                Next <ArrowRight className="ml-1 size-3.5" />
+              </Link>
+            )}
+          </div>
+        </div>
+      </Card>
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
-          <CardHeader>
-            <CardTitle>Quality by generator</CardTitle>
+          <CardHeader className="p-5 pb-3">
+            <CardTitle className="text-lg">Quality by generator</CardTitle>
+            <CardDescription>Independent answer agreement</CardDescription>
           </CardHeader>
-          <CardContent className="space-y-3">
+          <CardContent className="space-y-4 px-5 pb-5">
             {[...modelTable].map(([model, group]) => {
               const metrics = computeSummary(group);
               return (
-                <div key={model} className="space-y-1">
+                <div key={model} className="space-y-2">
                   <div className="flex justify-between gap-3 text-sm">
-                    <span className="truncate" title={model}>
-                      {model}
-                    </span>
-                    <span className="shrink-0 tabular-nums">
-                      {metrics.matches}/{metrics.answers}
+                    <span className="min-w-0 break-words">{model}</span>
+                    <span className="shrink-0 font-medium tabular-nums">
+                      {percent(metrics.matches, metrics.answers)}
                     </span>
                   </div>
-                  <div className="h-2 rounded-full bg-muted">
-                    <div
-                      className="h-full rounded-full bg-primary"
-                      style={{
-                        width:
-                          percent(metrics.matches, metrics.answers) === '—'
-                            ? '0%'
-                            : percent(metrics.matches, metrics.answers),
-                      }}
-                    />
-                  </div>
+                  <ProgressBar
+                    value={metrics.matches}
+                    max={metrics.answers}
+                    label={`${model} agreement`}
+                  />
                   <p className="text-xs text-muted-foreground">
-                    {group.length} requests · gate pass{' '}
+                    {metrics.matches}/{metrics.answers} answers · {group.length}{' '}
+                    requests · gate pass{' '}
                     {percent(metrics.gatesPassed, metrics.gateChecked)}
                   </p>
                 </div>
@@ -347,19 +482,38 @@ export default async function EvaluationsPage({
           </CardContent>
         </Card>
         <Card>
-          <CardHeader>
-            <CardTitle>Gate findings</CardTitle>
+          <CardHeader className="p-5 pb-3">
+            <CardTitle className="text-lg">Gate findings</CardTitle>
+            <CardDescription>
+              Warnings and blockers from deterministic checks
+            </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-3">
+          <CardContent className="space-y-3 px-5 pb-5">
             {[...issueCounts]
-              .sort((a, b) => b[1] - a[1])
-              .map(([name, count]) => (
+              .sort(
+                (a, b) =>
+                  b[1].blocker - a[1].blocker || b[1].warning - a[1].warning,
+              )
+              .map(([name, counts]) => (
                 <div
                   key={name}
-                  className="flex justify-between border-b border-border pb-2 text-sm last:border-0"
+                  className="flex items-center justify-between gap-3 border-b border-border/60 pb-2 text-sm last:border-0"
                 >
-                  <span>{name}</span>
-                  <span className="tabular-nums">{count}</span>
+                  <span className="break-words">
+                    {name.replace(/([a-z])([A-Z])/g, '$1 $2')}
+                  </span>
+                  <div className="flex flex-wrap justify-end gap-1.5">
+                    {counts.blocker > 0 && (
+                      <StatusBadge tone="danger">
+                        {counts.blocker} blockers
+                      </StatusBadge>
+                    )}
+                    {counts.warning > 0 && (
+                      <StatusBadge tone="warning">
+                        {counts.warning} warnings
+                      </StatusBadge>
+                    )}
+                  </div>
                 </div>
               ))}
             {!issueCounts.size && (
@@ -371,11 +525,12 @@ export default async function EvaluationsPage({
         </Card>
       </div>
       <Card>
-        <CardHeader>
-          <CardTitle>Recent quality trend</CardTitle>
+        <CardHeader className="p-5 pb-3">
+          <CardTitle className="text-lg">Recent quality trend</CardTitle>
+          <CardDescription>Key agreement by generation date</CardDescription>
         </CardHeader>
-        <CardContent className="space-y-2">
-          {[...weeks]
+        <CardContent className="space-y-3 px-5 pb-5">
+          {[...days]
             .sort((a, b) => b[0].localeCompare(a[0]))
             .slice(0, 14)
             .map(([day, group]) => {
@@ -383,122 +538,27 @@ export default async function EvaluationsPage({
               return (
                 <div
                   key={day}
-                  className="grid grid-cols-[6rem_1fr_6rem] items-center gap-3 text-sm"
+                  className="grid grid-cols-[6rem_minmax(0,1fr)_4rem] items-center gap-3 text-sm"
                 >
-                  <span>{day}</span>
-                  <div className="h-2 rounded-full bg-muted">
-                    <div
-                      className="h-full rounded-full bg-primary"
-                      style={{
-                        width: m.answers ? percent(m.matches, m.answers) : '0%',
-                      }}
-                    />
-                  </div>
-                  <span className="text-right tabular-nums">
+                  <span className="text-muted-foreground">{day}</span>
+                  <ProgressBar
+                    value={m.matches}
+                    max={m.answers}
+                    label={`${day} key agreement`}
+                  />
+                  <span className="text-right font-medium tabular-nums">
                     {m.matches}/{m.answers}
                   </span>
                 </div>
               );
             })}
-          {!weeks.size && (
+          {!days.size && (
             <p className="text-sm text-muted-foreground">
               Quality trends appear after evaluating quizzes.
             </p>
           )}
         </CardContent>
       </Card>
-      <div className="overflow-x-auto rounded-lg border border-border">
-        <table className="w-full text-left text-sm">
-          <thead className="bg-muted/50">
-            <tr>
-              {[
-                'Quiz',
-                'Generated',
-                'Generator',
-                'Generation',
-                'Gates',
-                'Key agreement',
-                'Evaluation',
-              ].map((title) => (
-                <th key={title} className="px-4 py-3 font-medium" scope="col">
-                  {title}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {visible.map((row) => (
-              <tr key={row.id} className="border-t border-border">
-                <td className="px-4 py-3 max-w-72">
-                  <Link
-                    href={`/evaluations/${row.id}`}
-                    className="font-medium text-primary hover:underline break-words"
-                  >
-                    {titles[`${row.userId}/${row.recordId}`] || row.recordId}
-                  </Link>
-                  {row.review && (
-                    <p className="text-xs text-muted-foreground">
-                      Reviewed · {row.review.verdict}
-                    </p>
-                  )}
-                </td>
-                <td className="px-4 py-3 whitespace-nowrap">
-                  {row.generationAt.slice(0, 10)}
-                </td>
-                <td className="px-4 py-3">
-                  {row.result?.generationModel ?? '—'}
-                </td>
-                <td className="px-4 py-3">{row.generationStatus}</td>
-                <td className="px-4 py-3">
-                  {row.result?.gatesChecked
-                    ? row.result.gateFailures.some(
-                        (failure) => failure.severity === 'blocker',
-                      )
-                      ? 'Blocked'
-                      : 'Pass'
-                    : '—'}
-                </td>
-                <td className="px-4 py-3 tabular-nums">
-                  {row.result?.questions.length
-                    ? `${row.result.questions.filter((question) => question.matches).length}/${row.result.questions.length}`
-                    : '—'}
-                </td>
-                <td className="px-4 py-3">
-                  <EvaluationStatus evaluation={row} />
-                </td>
-              </tr>
-            ))}
-            {!visible.length && (
-              <tr>
-                <td
-                  colSpan={7}
-                  className="px-4 py-8 text-center text-muted-foreground"
-                >
-                  No evaluations match these filters.
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-      <div className="flex justify-between items-center gap-3 text-sm text-muted-foreground">
-        <span>
-          {filtered.length} evaluations in selection · latest {rows.length}{' '}
-          records loaded (max 500)
-        </span>
-        <div className="flex gap-3">
-          {page > 1 && (
-            <Link href={pageLink(page - 1)} className="text-primary">
-              Previous
-            </Link>
-          )}
-          {page * pageSize < filtered.length && (
-            <Link href={pageLink(page + 1)} className="text-primary">
-              Next
-            </Link>
-          )}
-        </div>
-      </div>
     </div>
   );
 }

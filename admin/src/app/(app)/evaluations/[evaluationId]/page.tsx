@@ -1,14 +1,45 @@
 import Link from 'next/link';
+import {
+  ArrowLeft,
+  CheckCircle2,
+  ChevronRight,
+  ClipboardCheck,
+  ExternalLink,
+  GitBranch,
+  ListChecks,
+  RefreshCw,
+  Target,
+  TriangleAlert,
+} from 'lucide-react';
 import { notFound } from 'next/navigation';
-import type { IArtifactEvaluationAnswer } from '@shared-types';
+import type {
+  IArtifactEvaluationAnswer,
+  IArtifactEvaluationResult,
+} from '@shared-types';
 import { AdminPageHeader } from '@admin/components/layout/AdminPageHeader';
 import {
   Card,
   CardContent,
   CardHeader,
   CardTitle,
+  CardDescription,
 } from '@admin/components/ui/Card';
-import { Button } from '@admin/components/ui/Button';
+import { buttonVariants } from '@admin/components/ui/Button';
+import { Input } from '@admin/components/ui/Input';
+import { Label } from '@admin/components/ui/Label';
+import { LinkTabs } from '@admin/components/ui/LinkTabs';
+import { MetricCard } from '@admin/components/ui/MetricCard';
+import { SelectField } from '@admin/components/ui/SelectField';
+import { StatusBadge, type StatusTone } from '@admin/components/ui/StatusBadge';
+import { SubmitButton } from '@admin/components/ui/SubmitButton';
+import {
+  Table,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@admin/components/ui/Table';
+import { Textarea } from '@admin/components/ui/Textarea';
 import {
   readArtifactEvaluation,
   readArtifactEvaluationSettings,
@@ -29,94 +60,178 @@ interface IEvaluationPageProps {
   searchParams: Promise<{ tab?: string }>;
 }
 
-function Evidence({
-  answer,
-  traceUrl,
-}: {
+interface IEvidenceProps {
   answer: IArtifactEvaluationAnswer;
   traceUrl?: string;
-}) {
-  return (
-    <div className="space-y-1 text-xs text-muted-foreground">
-      <p>
-        Confidence{' '}
-        {answer.confidence === null
-          ? '—'
-          : `${Math.round(answer.confidence * 100)}%`}
+}
+
+function Evidence({ answer, traceUrl }: IEvidenceProps) {
+  if (!answer.evidence.length)
+    return (
+      <p className="text-xs text-muted-foreground">
+        Evidence reference unavailable
       </p>
-      {answer.evidence.length ? (
-        <ul className="space-y-1">
-          {answer.evidence.map((evidence, index) => (
-            <li key={index}>
-              {evidence.step.replaceAll('_', ' ')}
-              {evidence.questionIndex !== undefined
-                ? ` · question ${evidence.questionIndex + 1}`
-                : ''}
-              {evidence.runId && traceUrl && (
-                <a
-                  className="ml-1 text-primary underline"
-                  href={traceUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  title={evidence.runId}
-                >
-                  Trace evidence
-                </a>
-              )}
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p>Evidence reference unavailable</p>
-      )}
-    </div>
+    );
+  return (
+    <details className="text-xs text-muted-foreground">
+      <summary className="w-fit cursor-pointer hover:text-foreground">
+        {answer.evidence.length} evidence{' '}
+        {answer.evidence.length === 1 ? 'reference' : 'references'}
+      </summary>
+      <ul className="mt-2 space-y-1 border-l border-border pl-3">
+        {answer.evidence.map((evidence, index) => (
+          <li key={index}>
+            {evidence.step.replaceAll('_', ' ')}
+            {evidence.questionIndex !== undefined
+              ? ` · question ${evidence.questionIndex + 1}`
+              : ''}
+            {evidence.runId && traceUrl && (
+              <a
+                className="ml-2 text-primary hover:underline"
+                href={traceUrl}
+                target="_blank"
+                rel="noreferrer"
+                title={evidence.runId}
+              >
+                Trace evidence{' '}
+                <ExternalLink className="inline size-3" aria-hidden="true" />
+              </a>
+            )}
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
-function Rubric({
-  values,
-  traceUrl,
-}: {
+
+function confidence(answer: IArtifactEvaluationAnswer): string {
+  return answer.confidence === null
+    ? '—'
+    : `${Math.round(answer.confidence * 100)}%`;
+}
+
+function verdictTone(choice: string): StatusTone {
+  if (['pass', 'improved', 'appropriate'].includes(choice)) return 'success';
+  if (['fail', 'premature_completion', 'unhandled_error'].includes(choice))
+    return 'danger';
+  if (['unclear', 'mixed'].includes(choice)) return 'warning';
+  return 'neutral';
+}
+
+interface IRubricProps {
   values: Record<string, IArtifactEvaluationAnswer>;
   traceUrl?: string;
-}) {
-  if (!Object.keys(values).length)
+}
+
+function Rubric({ values, traceUrl }: IRubricProps) {
+  const entries = Object.entries(values);
+  if (!entries.length)
     return (
       <p className="text-sm text-muted-foreground">
         No judge results available.
       </p>
     );
   return (
-    <div className="space-y-3">
-      {Object.entries(values).map(([key, answer]) => (
-        <div key={key} className="border-b border-border pb-3 last:border-0">
-          <div className="flex justify-between gap-4 text-sm">
-            <span className="font-medium capitalize">
+    <div className="divide-y divide-border/60">
+      {entries.map(([key, answer]) => (
+        <div
+          key={key}
+          className="flex items-start justify-between gap-4 py-3 first:pt-0 last:pb-0"
+        >
+          <div className="min-w-0 space-y-1.5">
+            <p className="text-sm font-medium capitalize">
               {key.replaceAll('_', ' ')}
-            </span>
-            <span className="capitalize">
+            </p>
+            <Evidence answer={answer} traceUrl={traceUrl} />
+          </div>
+          <div className="flex shrink-0 flex-col items-end gap-1">
+            <StatusBadge
+              tone={verdictTone(answer.choice)}
+              className="capitalize"
+            >
               {answer.choice.replaceAll('_', ' ')}
+            </StatusBadge>
+            <span className="text-xs tabular-nums text-muted-foreground">
+              {confidence(answer)} confidence
             </span>
           </div>
-          <Evidence answer={answer} traceUrl={traceUrl} />
         </div>
       ))}
     </div>
   );
 }
-function Field({
-  label,
-  value,
-}: {
+
+interface IFieldProps {
   label: string;
   value?: string | number | null;
-}) {
+}
+
+function Field({ label, value }: IFieldProps) {
   return (
-    <div className="space-y-1">
+    <div className="min-w-0 space-y-1">
       <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="break-words text-sm">{value ?? '—'}</dd>
+      <dd className="break-words font-medium text-sm">{value ?? '—'}</dd>
     </div>
   );
 }
+
+function dateTime(value: string) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? value
+    : new Intl.DateTimeFormat('en-GB', {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+        timeZone: 'UTC',
+      }).format(date) + ' UTC';
+}
+
+function GateFindings({
+  failures,
+}: {
+  failures: IArtifactEvaluationResult['gateFailures'];
+}) {
+  if (!failures.length) return null;
+  const blockers = failures.filter(
+    (failure) => failure.severity === 'blocker',
+  ).length;
+  return (
+    <details
+      className="rounded-xl border border-border/60 bg-muted/30 p-3"
+      open={blockers > 0 || undefined}
+    >
+      <summary className="cursor-pointer text-sm font-medium">
+        Gate findings{' '}
+        <span className="ml-2 inline-flex flex-wrap gap-2 align-middle">
+          {blockers > 0 && (
+            <StatusBadge tone="danger">{blockers} blockers</StatusBadge>
+          )}
+          {failures.length > blockers && (
+            <StatusBadge tone="warning">
+              {failures.length - blockers} warnings
+            </StatusBadge>
+          )}
+        </span>
+      </summary>
+      <ul className="mt-3 space-y-2">
+        {failures.map((failure, index) => (
+          <li key={index} className="flex flex-wrap items-center gap-2 text-xs">
+            <StatusBadge
+              tone={failure.severity === 'blocker' ? 'danger' : 'warning'}
+            >
+              {failure.severity}
+            </StatusBadge>
+            <span className="font-medium">{failure.gateId}</span>
+            <span className="break-all text-muted-foreground">
+              {failure.path ?? 'Quiz'}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 function safeTraceUrl(value?: string): string | undefined {
   if (!value) return;
   try {
@@ -156,48 +271,69 @@ export default async function ArtifactEvaluationDetailPage({
           evaluation.recordId,
         )
       : [];
+  const answers = result?.questions ?? [];
+  const matches = answers.filter((question) => question.matches).length;
+  const blockers =
+    result?.gateFailures.filter((failure) => failure.severity === 'blocker')
+      .length ?? 0;
+  const warningCount =
+    result?.gateFailures.filter((failure) => failure.severity === 'warning')
+      .length ?? 0;
+  const questionCount = result?.questionCount ?? quiz?.questions.length ?? 0;
+  const qualityValues = Object.values(result?.quality ?? {});
+  const qualityPassed = qualityValues.filter(
+    (answer) => answer.choice === 'pass',
+  ).length;
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 space-y-5 px-4 pb-6 pt-4 md:px-0">
       <Link
         href="/evaluations"
-        className="text-sm text-primary hover:underline"
+        className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-primary"
       >
-        ← Evaluations
+        <ArrowLeft className="size-4" aria-hidden="true" /> Evaluations
       </Link>
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <AdminPageHeader
-          title={quiz?.title ?? 'Diagram quiz evaluation'}
-          description={`Quiz ${evaluation.recordId}`}
-        />
-        <div className="flex items-center gap-3">
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
           <EvaluationStatus evaluation={evaluation} />
+          <span className="text-xs text-muted-foreground">
+            {dateTime(evaluation.generationAt)}
+          </span>
+        </div>
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0 flex-1 basis-96">
+            <AdminPageHeader
+              title={quiz?.title ?? 'Diagram quiz evaluation'}
+              description={`Quiz ${evaluation.recordId}`}
+            />
+          </div>
           <form action={reevaluateAction.bind(null, evaluationId)}>
-            <Button type="submit" variant="outline" disabled={!canReevaluate}>
-              Evaluate again
-            </Button>
+            <SubmitButton variant="outline" disabled={!canReevaluate}>
+              <RefreshCw className="mr-2 size-4" aria-hidden="true" /> Evaluate
+              again
+            </SubmitButton>
           </form>
         </div>
       </div>
-      <nav
-        aria-label="Evaluation details"
-        className="flex flex-wrap gap-2 border-b border-border"
-      >
-        {tabs.map((item) => (
-          <Link
-            key={item}
-            href={`/evaluations/${evaluationId}?tab=${item}`}
-            className={`capitalize px-4 py-3 text-sm border-b-2 ${tab === item ? 'border-primary text-primary font-medium' : 'border-transparent text-muted-foreground'}`}
-            aria-current={tab === item ? 'page' : undefined}
-          >
-            {item}
-          </Link>
-        ))}
-      </nav>
+      <LinkTabs
+        label="Evaluation details"
+        tabs={tabs.map((item) => ({
+          href: `/evaluations/${evaluationId}?tab=${item}`,
+          label:
+            item === 'questions'
+              ? `Questions (${questionCount})`
+              : item[0].toUpperCase() + item.slice(1),
+          active: tab === item,
+        }))}
+      />
       {quizMissing && (
         <p
           role="status"
-          className="rounded-md border border-border bg-muted/50 p-3 text-sm"
+          className="flex items-center gap-2 rounded-xl border border-border bg-card p-3 text-sm"
         >
+          <TriangleAlert
+            className="size-4 shrink-0 text-muted-foreground"
+            aria-hidden="true"
+          />{' '}
           The learner deleted this quiz. Its historical evaluation is still
           available.
         </p>
@@ -205,8 +341,12 @@ export default async function ArtifactEvaluationDetailPage({
       {quizChanged && (
         <p
           role="status"
-          className="rounded-md border border-border bg-muted/50 p-3 text-sm"
+          className="flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm"
         >
+          <TriangleAlert
+            className="size-4 shrink-0 text-amber-700 dark:text-amber-400"
+            aria-hidden="true"
+          />{' '}
           The stored quiz has changed since this evaluation. Evaluate again to
           inspect the current version.
         </p>
@@ -214,63 +354,202 @@ export default async function ArtifactEvaluationDetailPage({
       {evaluation.lastError && (
         <p
           role="status"
-          className="rounded-md border border-border bg-muted/50 p-3 text-sm"
+          className="flex items-center gap-2 rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-sm"
         >
+          <TriangleAlert
+            className="size-4 shrink-0 text-destructive"
+            aria-hidden="true"
+          />{' '}
           {evaluation.lastError}
         </p>
       )}
       {tab === 'overview' && (
         <>
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            {[
-              ['Generation outcome', evaluation.generationStatus],
-              ['Questions', result?.questionCount ?? '—'],
-              [
-                'Key agreement',
-                result?.questions.length
-                  ? `${result.questions.filter((q) => q.matches).length}/${result.questions.length}`
-                  : '—',
-              ],
-              [
-                'Gate blockers',
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <MetricCard
+              label="Generation outcome"
+              value={
+                <span className="capitalize">
+                  {evaluation.generationStatus}
+                </span>
+              }
+              icon={<GitBranch />}
+            />
+            <MetricCard
+              label="Questions"
+              value={result?.questionCount ?? '—'}
+              detail={`${answers.length} judged`}
+              icon={<ClipboardCheck />}
+            />
+            <MetricCard
+              label="Key agreement"
+              value={answers.length ? `${matches}/${answers.length}` : '—'}
+              detail={`${answers.length - matches} mismatches`}
+              icon={<Target />}
+              progress={{ value: matches, max: answers.length }}
+            />
+            <MetricCard
+              label="Gate blockers"
+              value={result?.gatesChecked ? blockers : '—'}
+              detail={
                 result?.gatesChecked
-                  ? result.gateFailures.filter((f) => f.severity === 'blocker')
-                      .length
-                  : '—',
-              ],
-            ].map(([label, value]) => (
-              <Card key={label}>
-                <CardContent className="pt-5 space-y-1">
-                  <p className="text-sm text-muted-foreground">{label}</p>
-                  <p className="text-3xl font-semibold capitalize tabular-nums">
-                    {value}
-                  </p>
+                  ? `${warningCount} warnings`
+                  : 'Gates not checked'
+              }
+              icon={<ListChecks />}
+            />
+          </div>
+          <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+            <Card>
+              <CardHeader className="p-5 pb-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <CardTitle className="text-lg">Quality rubric</CardTitle>
+                  {qualityValues.length > 0 && (
+                    <StatusBadge
+                      tone={
+                        qualityPassed === qualityValues.length
+                          ? 'success'
+                          : 'warning'
+                      }
+                    >
+                      {qualityPassed}/{qualityValues.length} passed
+                    </StatusBadge>
+                  )}
+                </div>
+                <CardDescription>
+                  Independent assessment of the final quiz.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="px-5 pb-5">
+                <Rubric values={result?.quality ?? {}} traceUrl={traceUrl} />
+              </CardContent>
+            </Card>
+            <div className="min-w-0 space-y-4">
+              <Card>
+                <CardHeader className="p-5 pb-3">
+                  <CardTitle className="text-lg">Question review</CardTitle>
+                  <CardDescription>
+                    {answers.length
+                      ? `${answers.length - matches} of ${answers.length} judged answers disagree with the stored key.`
+                      : 'No judged answers available yet.'}
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-3 px-5 pb-5">
+                  {answers
+                    .filter((question) => !question.matches)
+                    .map((question) => (
+                      <Link
+                        key={question.questionIndex}
+                        href={`/evaluations/${evaluationId}?tab=questions#question-${question.questionIndex + 1}`}
+                        className="flex items-center justify-between gap-3 rounded-xl border border-border/60 p-3 text-sm hover:bg-muted"
+                      >
+                        <div>
+                          <p className="font-medium">
+                            Question {question.questionIndex + 1}
+                          </p>
+                          <p className="text-xs text-muted-foreground">
+                            Stored {question.storedAnswer} · Judge{' '}
+                            {question.answer.choice}
+                          </p>
+                        </div>
+                        <ChevronRight
+                          className="size-4 text-muted-foreground"
+                          aria-hidden="true"
+                        />
+                      </Link>
+                    ))}
+                  <Link
+                    href={`/evaluations/${evaluationId}?tab=questions`}
+                    className={buttonVariants({
+                      variant: 'outline',
+                      size: 'sm',
+                      className: 'w-full',
+                    })}
+                  >
+                    Inspect all questions{' '}
+                    <ChevronRight className="ml-1 size-4" aria-hidden="true" />
+                  </Link>
                 </CardContent>
               </Card>
-            ))}
+              <Card>
+                <CardHeader className="p-5 pb-4">
+                  <CardTitle className="text-lg">Human review</CardTitle>
+                  <CardDescription>
+                    Record your assessment of the findings.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="px-5 pb-5">
+                  {result ? (
+                    <form
+                      className="space-y-4"
+                      action={reviewEvaluationAction.bind(null, evaluationId)}
+                    >
+                      <SelectField
+                        name="verdict"
+                        label="Disposition"
+                        defaultValue={
+                          evaluation.review?.verdict ?? 'needs_review'
+                        }
+                        options={[
+                          { value: 'needs_review', label: 'Needs review' },
+                          { value: 'confirmed', label: 'Confirm findings' },
+                          { value: 'dismissed', label: 'Dismiss findings' },
+                        ]}
+                      />
+                      <Textarea
+                        label="Review note"
+                        name="note"
+                        maxLength={2000}
+                        defaultValue={evaluation.review?.note ?? ''}
+                        rows={3}
+                        placeholder="Add your observations…"
+                      />
+                      {evaluation.review && (
+                        <p className="text-xs text-muted-foreground">
+                          Reviewed {dateTime(evaluation.review.reviewedAt)}
+                        </p>
+                      )}
+                      <SubmitButton className="w-full">
+                        Save review
+                      </SubmitButton>
+                    </form>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">
+                      Review becomes available after evaluation returns results.
+                    </p>
+                  )}
+                </CardContent>
+              </Card>
+            </div>
           </div>
           <Card>
-            <CardHeader>
-              <CardTitle>Evaluation details</CardTitle>
+            <CardHeader className="p-5 pb-3">
+              <CardTitle className="text-lg">Evaluation details</CardTitle>
+              <CardDescription>
+                Generation, evaluator, and source metadata
+              </CardDescription>
             </CardHeader>
-            <CardContent>
-              <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <CardContent className="px-5 pb-5">
+              <dl className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
                 <Field label="Generator" value={result?.generationModel} />
                 <Field label="Agent model" value={result?.agentModel} />
                 <Field label="Evaluator" value={evaluation.model} />
                 <Field label="Rubric" value={evaluation.rubricVersion} />
                 <Field
                   label="Generation date"
-                  value={evaluation.generationAt}
+                  value={dateTime(evaluation.generationAt)}
                 />
                 <Field
                   label="Evaluation updated"
-                  value={evaluation.updatedAt}
+                  value={dateTime(evaluation.updatedAt)}
                 />
                 <Field label="Generation job" value={evaluation.jobId} />
                 <Field label="Source status" value={result?.sourceStatus} />
                 <Field label="Source fingerprint" value={result?.sourceHash} />
-                <Field label="Input tokens" value={result?.inputTokens} />
+                <Field
+                  label="Input tokens"
+                  value={result?.inputTokens.toLocaleString()}
+                />
                 <Field
                   label="Generation duration"
                   value={
@@ -281,68 +560,12 @@ export default async function ArtifactEvaluationDetailPage({
                 />
                 <Field label="Attempts" value={evaluation.attempts} />
               </dl>
-              {result?.issues.length ? (
-                <ul className="mt-4 list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+              {!!result?.issues.length && (
+                <ul className="mt-4 list-disc space-y-1 border-t border-border/60 pt-4 pl-5 text-sm text-muted-foreground">
                   {result.issues.map((issue) => (
                     <li key={issue}>{issue}</li>
                   ))}
                 </ul>
-              ) : null}
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader>
-              <CardTitle>Quality rubric</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <Rubric values={result?.quality ?? {}} traceUrl={traceUrl} />
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader>
-              <CardTitle>Human review</CardTitle>
-            </CardHeader>
-            <CardContent>
-              {result ? (
-                <form
-                  className="space-y-3"
-                  action={reviewEvaluationAction.bind(null, evaluationId)}
-                >
-                  <label className="flex flex-col gap-1 text-sm">
-                    Disposition
-                    <select
-                      name="verdict"
-                      defaultValue={
-                        evaluation.review?.verdict ?? 'needs_review'
-                      }
-                      className="rounded-md border border-border bg-background p-2"
-                    >
-                      <option value="needs_review">Needs review</option>
-                      <option value="confirmed">Confirm findings</option>
-                      <option value="dismissed">Dismiss findings</option>
-                    </select>
-                  </label>
-                  <label className="flex flex-col gap-1 text-sm">
-                    Review note
-                    <textarea
-                      name="note"
-                      maxLength={2000}
-                      defaultValue={evaluation.review?.note ?? ''}
-                      rows={3}
-                      className="rounded-md border border-border bg-background p-2"
-                    />
-                  </label>
-                  {evaluation.review && (
-                    <p className="text-xs text-muted-foreground">
-                      Reviewed {evaluation.review.reviewedAt}
-                    </p>
-                  )}
-                  <Button type="submit">Save review</Button>
-                </form>
-              ) : (
-                <p className="text-sm text-muted-foreground">
-                  Review becomes available after evaluation returns results.
-                </p>
               )}
             </CardContent>
           </Card>
@@ -350,248 +573,391 @@ export default async function ArtifactEvaluationDetailPage({
       )}
       {tab === 'questions' && (
         <div className="space-y-4">
-          {result?.gateFailures
-            .filter((failure) => !failure.path?.startsWith('questions['))
-            .map((failure, index) => (
-              <p
+          <div className="flex flex-wrap items-center gap-3">
+            <StatusBadge tone="success">{matches} agree</StatusBadge>
+            <StatusBadge
+              tone={answers.length > matches ? 'warning' : 'neutral'}
+            >
+              {answers.length - matches} need review
+            </StatusBadge>
+            {questionCount > answers.length && (
+              <StatusBadge>
+                {questionCount - answers.length} unjudged
+              </StatusBadge>
+            )}
+            <nav
+              aria-label="Jump to question"
+              className="flex flex-wrap items-center gap-1 sm:ml-auto"
+            >
+              {Array.from({ length: questionCount }, (_, index) => {
+                const mismatch = answers.some(
+                  (answer) => answer.questionIndex === index && !answer.matches,
+                );
+                return (
+                  <a
+                    key={index}
+                    href={`#question-${index + 1}`}
+                    className={buttonVariants({
+                      variant: 'outline',
+                      size: 'sm',
+                      className: mismatch
+                        ? 'min-w-9 px-2 border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400'
+                        : 'min-w-9 px-2',
+                    })}
+                    aria-label={`Question ${index + 1}${mismatch ? ', needs review' : ''}`}
+                  >
+                    {index + 1}
+                  </a>
+                );
+              })}
+            </nav>
+          </div>
+          <GateFindings
+            failures={
+              result?.gateFailures.filter(
+                (failure) => !failure.path?.startsWith('questions['),
+              ) ?? []
+            }
+          />
+          {Array.from({ length: questionCount }, (_, index) => {
+            const question = quizChanged ? undefined : quiz?.questions[index];
+            const review = evaluation.questionReviews?.[String(index)];
+            const judged = answers.find(
+              (entry) => entry.questionIndex === index,
+            );
+            const failures =
+              result?.gateFailures.filter((failure) =>
+                failure.path?.startsWith(`questions[${index}]`),
+              ) ?? [];
+            return (
+              <Card
                 key={index}
-                className="rounded-md border border-border p-3 text-sm"
+                id={`question-${index + 1}`}
+                className="scroll-mt-4"
               >
-                {failure.severity} · {failure.gateId} · {failure.path ?? 'Quiz'}
-              </p>
-            ))}
-          {Array.from(
-            { length: result?.questionCount ?? quiz?.questions.length ?? 0 },
-            (_, index) => {
-              const question = quizChanged ? undefined : quiz?.questions[index];
-              const review = evaluation.questionReviews?.[String(index)];
-              const judged = result?.questions.find(
-                (entry) => entry.questionIndex === index,
-              );
-              const failures =
-                result?.gateFailures.filter((failure) =>
-                  failure.path?.startsWith(`questions[${index}]`),
-                ) ?? [];
-              return (
-                <Card key={index}>
-                  <CardHeader>
-                    <CardTitle>Question {index + 1}</CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-3">
-                    {question && <p className="text-sm">{question.question}</p>}
-                    <div className="flex flex-wrap gap-4 text-sm">
-                      <span>
-                        Stored key{' '}
-                        <strong>
-                          {judged?.storedAnswer ??
-                            (question ? 'ABCD'[question.correctAnswer] : '—')}
-                        </strong>
-                      </span>
-                      <span>
-                        Independent answer{' '}
-                        <strong>{judged?.answer.choice ?? '—'}</strong>
-                      </span>
+                <CardHeader className="gap-2 p-5 pb-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <CardTitle className="text-lg">
+                      Question {index + 1}
+                    </CardTitle>
+                    <div className="flex flex-wrap gap-2">
                       {judged && (
-                        <span
-                          className={
-                            judged.matches
-                              ? 'text-emerald-600 dark:text-emerald-400'
-                              : 'text-destructive'
-                          }
+                        <StatusBadge
+                          tone={judged.matches ? 'success' : 'warning'}
                         >
                           {judged.matches ? 'Agrees' : 'Needs review'}
-                        </span>
+                        </StatusBadge>
+                      )}
+                      {review && (
+                        <StatusBadge tone="info">Reviewed</StatusBadge>
                       )}
                     </div>
-                    {judged && (
-                      <Evidence answer={judged.answer} traceUrl={traceUrl} />
-                    )}
-                    <ul className="space-y-1 text-sm">
-                      {failures.map((failure, i) => (
-                        <li key={i} className="text-muted-foreground">
-                          {failure.severity} · {failure.gateId} · {failure.path}
-                        </li>
-                      ))}
-                    </ul>
-                    {question && (
-                      <DiagramPreview
-                        diagrams={question.diagrams}
-                        storedAnswer={'ABCD'[question.correctAnswer] ?? '—'}
-                        judgeAnswer={judged?.answer.choice}
-                      />
-                    )}
-                    {review && (
+                  </div>
+                  {question && (
+                    <p className="text-sm font-medium leading-relaxed">
+                      {question.question}
+                    </p>
+                  )}
+                </CardHeader>
+                <CardContent className="space-y-4 px-5 pb-5">
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                    <div className="rounded-xl border border-border/60 bg-muted/30 p-3">
                       <p className="text-xs text-muted-foreground">
-                        Human review · {review.verdict.replaceAll('_', ' ')} ·{' '}
-                        {review.reviewedAt.slice(0, 10)}
+                        Stored key
                       </p>
-                    )}
-                    {question && result && (
-                      <form
-                        action={reviewQuestionAction.bind(
-                          null,
-                          evaluationId,
-                          index,
-                        )}
-                        className="grid gap-2 border-t border-border pt-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto] sm:items-end"
-                      >
-                        <label className="flex flex-col gap-1 text-sm">
-                          Human judgment
-                          <select
-                            name="verdict"
-                            defaultValue={review?.verdict ?? 'key_correct'}
-                            className="rounded-md border border-border bg-background p-2"
-                          >
-                            <option value="key_correct">
-                              Stored key correct
-                            </option>
-                            <option value="key_incorrect">
-                              Stored key incorrect
-                            </option>
-                            <option value="ambiguous">
-                              Multiple correct options
-                            </option>
-                            <option value="insufficient">
-                              Insufficient evidence
-                            </option>
-                          </select>
-                        </label>
-                        <label className="flex flex-col gap-1 text-sm">
+                      <p className="mt-1 text-xl font-semibold">
+                        {judged?.storedAnswer ??
+                          (question ? 'ABCD'[question.correctAnswer] : '—')}
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-border/60 bg-muted/30 p-3">
+                      <p className="text-xs text-muted-foreground">
+                        Independent answer
+                      </p>
+                      <p className="mt-1 text-xl font-semibold capitalize">
+                        {judged?.answer.choice.replaceAll('_', ' ') ?? '—'}
+                      </p>
+                    </div>
+                    <div className="col-span-2 rounded-xl border border-border/60 bg-muted/30 p-3 sm:col-span-1">
+                      <p className="text-xs text-muted-foreground">
+                        Judge confidence
+                      </p>
+                      <p className="mt-1 text-xl font-semibold tabular-nums">
+                        {judged ? confidence(judged.answer) : '—'}
+                      </p>
+                    </div>
+                  </div>
+                  {judged && (
+                    <Evidence answer={judged.answer} traceUrl={traceUrl} />
+                  )}
+                  <GateFindings failures={failures} />
+                  {question && (
+                    <DiagramPreview
+                      diagrams={question.diagrams}
+                      storedAnswer={'ABCD'[question.correctAnswer] ?? '—'}
+                      judgeAnswer={judged?.answer.choice}
+                    />
+                  )}
+                  {review && (
+                    <p className="flex items-center gap-2 text-xs text-muted-foreground">
+                      <CheckCircle2 className="size-4 text-primary" /> Human
+                      review · {review.verdict.replaceAll('_', ' ')} ·{' '}
+                      {dateTime(review.reviewedAt)}
+                    </p>
+                  )}
+                  {question && result && (
+                    <form
+                      action={reviewQuestionAction.bind(
+                        null,
+                        evaluationId,
+                        index,
+                      )}
+                      className="grid gap-3 border-t border-border/60 pt-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto] sm:items-end"
+                    >
+                      <SelectField
+                        name="verdict"
+                        label="Human judgment"
+                        defaultValue={review?.verdict ?? 'key_correct'}
+                        options={[
+                          { value: 'key_correct', label: 'Stored key correct' },
+                          {
+                            value: 'key_incorrect',
+                            label: 'Stored key incorrect',
+                          },
+                          {
+                            value: 'ambiguous',
+                            label: 'Multiple correct options',
+                          },
+                          {
+                            value: 'insufficient',
+                            label: 'Insufficient evidence',
+                          },
+                        ]}
+                      />
+                      <div className="min-w-0 space-y-1.5">
+                        <Label htmlFor={`question-note-${index}`}>
                           Evidence or notes
-                          <input
-                            name="note"
-                            defaultValue={review?.note ?? ''}
-                            maxLength={2000}
-                            className="rounded-md border border-border bg-background p-2"
-                          />
-                        </label>
-                        <Button type="submit" variant="outline">
-                          Save judgment
-                        </Button>
-                      </form>
-                    )}
-                  </CardContent>
-                </Card>
-              );
-            },
-          )}
-          {!result?.questionCount && !quiz?.questions.length && (
-            <p className="text-muted-foreground text-sm">
-              No completed quiz questions available.
-            </p>
+                        </Label>
+                        <Input
+                          id={`question-note-${index}`}
+                          name="note"
+                          defaultValue={review?.note ?? ''}
+                          maxLength={2000}
+                          placeholder="Add evidence or notes…"
+                        />
+                      </div>
+                      <SubmitButton variant="outline">
+                        Save judgment
+                      </SubmitButton>
+                    </form>
+                  )}
+                </CardContent>
+              </Card>
+            );
+          })}
+          {!questionCount && (
+            <Card>
+              <CardContent className="p-6 text-center text-sm text-muted-foreground">
+                No completed quiz questions available.
+              </CardContent>
+            </Card>
           )}
         </div>
       )}
       {tab === 'pipeline' && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Generation trajectory</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <dl className="grid gap-4 sm:grid-cols-2">
-              <Field label="Trace status" value={result?.traceStatus} />
-              <Field
-                label="LangSmith feedback"
-                value={evaluation.feedbackStatus}
-              />
-              <Field label="Trace ID" value={result?.traceId} />
-              <Field label="Generation job" value={evaluation.jobId} />
-              <Field label="Source snapshot" value={result?.sourceStatus} />
-            </dl>
-            <div className="flex gap-4 text-sm">
-              {traceUrl && (
-                <a
-                  href={traceUrl}
-                  className="text-primary hover:underline"
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Open LangSmith trace ↗
-                </a>
-              )}
-              {evaluation.jobId && (
-                <a
-                  href={`https://console.cloud.google.com/logs/query;query=${encodeURIComponent(`jsonPayload.jobId="${evaluation.jobId}"`)}?project=study-forge-202604`}
-                  className="text-primary hover:underline"
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Open generation logs ↗
-                </a>
-              )}
-            </div>
-            {result?.trajectorySteps?.length ? (
-              <div className="overflow-x-auto rounded-md border border-border">
-                <table className="w-full text-left text-sm">
-                  <thead className="bg-muted/50">
-                    <tr>
-                      {[
-                        'Step',
-                        'Status',
-                        'Duration',
-                        'Gate blockers / warnings',
-                        'Critic',
-                        'Outcome',
-                      ].map((label) => (
-                        <th key={label} className="px-3 py-2 font-medium">
-                          {label}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {result.trajectorySteps.map((step) => (
-                      <tr key={step.runId} className="border-t border-border">
-                        <td className="px-3 py-2 capitalize" title={step.runId}>
-                          {step.name.replaceAll('_', ' ')}
-                        </td>
-                        <td className="px-3 py-2">{step.status}</td>
-                        <td className="px-3 py-2 tabular-nums">
-                          {step.durationMs !== undefined
-                            ? `${(step.durationMs / 1000).toFixed(1)}s`
-                            : '—'}
-                        </td>
-                        <td className="px-3 py-2 tabular-nums">
-                          {step.gateBlockers !== undefined
-                            ? `${step.gateBlockers} / ${step.gateWarnings ?? 0}`
-                            : '—'}
-                        </td>
-                        <td className="px-3 py-2">
-                          {step.criticVerdict ?? '—'}
-                        </td>
-                        <td className="px-3 py-2">{step.outcome ?? '—'}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+        <div className="space-y-4">
+          <Card>
+            <CardHeader className="p-5 pb-3">
+              <CardTitle className="text-lg">Generation trajectory</CardTitle>
+              <CardDescription>
+                Trace availability, source snapshot, and feedback delivery
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4 px-5 pb-5">
+              <dl className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                <Field label="Trace status" value={result?.traceStatus} />
+                <Field
+                  label="LangSmith feedback"
+                  value={evaluation.feedbackStatus}
+                />
+                <Field label="Source snapshot" value={result?.sourceStatus} />
+                <Field label="Trace ID" value={result?.traceId} />
+                <Field label="Generation job" value={evaluation.jobId} />
+              </dl>
+              <div className="flex flex-wrap gap-2">
+                {traceUrl && (
+                  <a
+                    href={traceUrl}
+                    className={buttonVariants({
+                      variant: 'outline',
+                      size: 'sm',
+                    })}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Open LangSmith trace{' '}
+                    <ExternalLink
+                      className="ml-2 size-3.5"
+                      aria-hidden="true"
+                    />
+                  </a>
+                )}
+                {evaluation.jobId && (
+                  <a
+                    href={`https://console.cloud.google.com/logs/query;query=${encodeURIComponent(`jsonPayload.jobId="${evaluation.jobId}"`)}?project=study-forge-202604`}
+                    className={buttonVariants({
+                      variant: 'outline',
+                      size: 'sm',
+                    })}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Open generation logs{' '}
+                    <ExternalLink
+                      className="ml-2 size-3.5"
+                      aria-hidden="true"
+                    />
+                  </a>
+                )}
               </div>
-            ) : null}
-            <Rubric values={result?.trajectory ?? {}} traceUrl={traceUrl} />
-          </CardContent>
-        </Card>
+            </CardContent>
+          </Card>
+          <Card className="overflow-hidden">
+            <CardHeader className="p-5 pb-4">
+              <CardTitle className="text-lg">Pipeline steps</CardTitle>
+              <CardDescription>
+                Chronological execution of the generation graph
+              </CardDescription>
+            </CardHeader>
+            {result?.trajectorySteps?.length ? (
+              <Table className="min-w-[700px]">
+                <TableHeader>
+                  <tr>
+                    {[
+                      'Step',
+                      'Status',
+                      'Duration',
+                      'Gate blockers / warnings',
+                      'Critic',
+                      'Outcome',
+                    ].map((label) => (
+                      <TableHead key={label}>{label}</TableHead>
+                    ))}
+                  </tr>
+                </TableHeader>
+                <tbody>
+                  {result.trajectorySteps.map((step) => (
+                    <TableRow key={step.runId}>
+                      <TableCell
+                        className="font-medium capitalize"
+                        title={step.runId}
+                      >
+                        {step.name.replaceAll('_', ' ')}
+                      </TableCell>
+                      <TableCell>
+                        <StatusBadge
+                          tone={
+                            step.status === 'completed'
+                              ? 'success'
+                              : step.status === 'error'
+                                ? 'danger'
+                                : 'neutral'
+                          }
+                          className="capitalize"
+                        >
+                          {step.status}
+                        </StatusBadge>
+                      </TableCell>
+                      <TableCell className="tabular-nums">
+                        {step.durationMs !== undefined
+                          ? `${(step.durationMs / 1000).toFixed(1)}s`
+                          : '—'}
+                      </TableCell>
+                      <TableCell className="tabular-nums">
+                        {step.gateBlockers !== undefined
+                          ? `${step.gateBlockers} / ${step.gateWarnings ?? 0}`
+                          : '—'}
+                      </TableCell>
+                      <TableCell>{step.criticVerdict ?? '—'}</TableCell>
+                      <TableCell>{step.outcome ?? '—'}</TableCell>
+                    </TableRow>
+                  ))}
+                </tbody>
+              </Table>
+            ) : (
+              <CardContent className="px-5 pb-5 text-sm text-muted-foreground">
+                No trajectory steps available.
+              </CardContent>
+            )}
+          </Card>
+          <Card>
+            <CardHeader className="p-5 pb-4">
+              <CardTitle className="text-lg">Trajectory rubric</CardTitle>
+            </CardHeader>
+            <CardContent className="px-5 pb-5">
+              <Rubric values={result?.trajectory ?? {}} traceUrl={traceUrl} />
+            </CardContent>
+          </Card>
+        </div>
       )}
       {tab === 'history' && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Evaluation history</CardTitle>
+        <Card className="overflow-hidden">
+          <CardHeader className="p-5 pb-4">
+            <CardTitle className="text-lg">Evaluation history</CardTitle>
+            <CardDescription>
+              {history.length} evaluation{' '}
+              {history.length === 1 ? 'attempt' : 'attempts'} for this quiz
+            </CardDescription>
           </CardHeader>
-          <CardContent className="divide-y divide-border">
-            {history.map((row) => (
-              <div
-                key={row.id}
-                className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm"
-              >
-                <Link
-                  href={`/evaluations/${row.id}`}
-                  className="text-primary hover:underline"
-                >
-                  {row.createdAt.slice(0, 16).replace('T', ' ')} UTC ·{' '}
-                  {row.model ?? 'Queued'}
-                </Link>
-                <EvaluationStatus evaluation={row} />
-              </div>
-            ))}
-          </CardContent>
+          <Table>
+            <TableHeader>
+              <tr>
+                <TableHead>Evaluation created</TableHead>
+                <TableHead>Model</TableHead>
+                <TableHead>Result</TableHead>
+                <TableHead>
+                  <span className="sr-only">Details</span>
+                </TableHead>
+              </tr>
+            </TableHeader>
+            <tbody>
+              {history.map((row) => (
+                <TableRow key={row.id}>
+                  <TableCell>
+                    <Link
+                      href={`/evaluations/${row.id}`}
+                      className="font-medium hover:text-primary hover:underline"
+                    >
+                      {dateTime(row.createdAt)}
+                    </Link>
+                    {row.id === evaluationId && (
+                      <p className="text-xs text-muted-foreground">
+                        Current evaluation
+                      </p>
+                    )}
+                  </TableCell>
+                  <TableCell className="text-muted-foreground">
+                    {row.model ?? 'Queued'}
+                  </TableCell>
+                  <TableCell>
+                    <EvaluationStatus evaluation={row} />
+                  </TableCell>
+                  <TableCell>
+                    <Link
+                      href={`/evaluations/${row.id}`}
+                      className={buttonVariants({
+                        variant: 'ghost',
+                        size: 'icon',
+                      })}
+                      aria-label="Open evaluation"
+                    >
+                      <ChevronRight className="size-4" aria-hidden="true" />
+                    </Link>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </tbody>
+          </Table>
         </Card>
       )}
     </div>
