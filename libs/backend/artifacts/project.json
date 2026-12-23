@@ -3,6 +3,16 @@
   "$schema": "../../../node_modules/nx/schemas/project-schema.json",
   "sourceRoot": "libs/backend/artifacts/src",
   "projectType": "library",
-  "tags": ["type:lib", "scope:backend"],
-  "targets": {}
+  "tags": [
+    "type:lib",
+    "scope:backend"
+  ],
+  "targets": {
+    "test-evaluation": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "vitest run --config vitest.backend.config.ts libs/backend/artifacts/src/evaluation admin/src/data/artifact-evaluations.spec.ts 'admin/src/app/(app)/evaluations/_components/svg-image.spec.ts'"
+      }
+    }
+  }
 }

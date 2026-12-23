@@ -392,6 +392,7 @@ export interface PendingDiagramQuizParams {
   userId: string;
   documentColor?: string;
   documentColors?: string[];
+  generationOrigin?: 'externalApi';
 }
 
 export function buildPendingDiagramQuiz(
@@ -410,6 +411,7 @@ export function buildPendingDiagramQuiz(
     appliedRuleIds: [],
     ...(params.documentColor ? { documentColor: params.documentColor } : {}),
     ...(params.documentColors ? { documentColors: params.documentColors } : {}),
+    ...(params.generationOrigin ? { generationOrigin: params.generationOrigin } : {}),
     generationStatus: 'pending' as GenerationStatus,
     createdAt: FieldValue.serverTimestamp(),
     updatedAt: FieldValue.serverTimestamp(),

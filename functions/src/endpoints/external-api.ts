@@ -511,6 +511,7 @@ export const api = onRequest(
             ? `Diagram Quiz from ${documentDataList[0].doc.title}`
             : `Diagram Quiz from ${documentDataList[0].doc.title} + ${documentIds.length - 1} more`);
         const pendingDiagramQuizId = await createPendingDiagramQuiz({
+          generationOrigin: 'externalApi',
           directoryId: resolvedDirectoryId,
           userId,
           documentId: documentIds[0],

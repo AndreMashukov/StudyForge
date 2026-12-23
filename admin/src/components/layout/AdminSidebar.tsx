@@ -6,6 +6,7 @@ import {
   BookOpen,
   Brain,
   Cable,
+  ClipboardCheck,
   FileText,
   Flag,
   Gauge,
@@ -40,6 +41,7 @@ const platformNavItems = [
 
 const aiNavItems = [
   { href: '/llm-setups', label: 'LLM setups', icon: Brain },
+  { href: '/evaluations', label: 'Evaluations', icon: ClipboardCheck },
   { href: '/agent-knowledge', label: 'Agent knowledge', icon: BookOpen },
   { href: '/rule-blueprints', label: 'Rule blueprints', icon: ScrollText },
   { href: '/usage-limits-setups', label: 'Usage limits', icon: Gauge },

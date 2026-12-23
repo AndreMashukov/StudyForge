@@ -1073,6 +1073,32 @@ describe('firestore.rules client write hardening', () => {
     });
   });
 
+  describe('artifact evaluation isolation', () => {
+    it('keeps evaluation records, budgets, and settings inaccessible to client SDKs', async () => {
+      const paths = ['artifactEvaluations/eval-1', 'artifactEvaluationUsage/2026-12-23', 'adminSettings/artifactEvaluationSettings'];
+      await testEnv.withSecurityRulesDisabled(async (context) => {
+        for (const path of paths) await setDoc(doc(context.firestore(), path), { userId: OWNER_UID });
+      });
+      for (const actor of [testEnv.authenticatedContext(OWNER_UID), testEnv.authenticatedContext('admin-user', { role: 'admin' })]) {
+        for (const path of paths) {
+          await assertFails(getDoc(doc(actor.firestore(), path)));
+          await assertFails(setDoc(doc(actor.firestore(), path), { enabled: true }));
+        }
+        await assertFails(getDocs(collection(actor.firestore(), 'artifactEvaluations')));
+      }
+    });
+  });
+
+  it('prevents a learner from changing external quiz generation provenance', async () => {
+    const path = `users/${OWNER_UID}/diagramQuizzes/eval-origin`;
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), path), { title: 'Quiz', generationStatus: 'pending' });
+    });
+    const learner = testEnv.authenticatedContext(OWNER_UID, { email_verified: true });
+    await assertSucceeds(updateDoc(doc(learner.firestore(), path), { title: 'Updated quiz' }));
+    await assertFails(updateDoc(doc(learner.firestore(), path), { generationOrigin: 'externalApi' }));
+  });
+
   describe('support commands and lean tickets', () => {
     it('allows owner create of supportCommands', async () => {
       const owner = testEnv.authenticatedContext(OWNER_UID);

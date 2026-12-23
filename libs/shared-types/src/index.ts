@@ -2590,3 +2590,5 @@ export type {
   ICompletedDashboardArtifact,
   ICompletedDashboardArtifactsResponse,
 } from './dashboard';
+
+export * from './artifact-evaluations';

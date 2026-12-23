@@ -233,6 +233,12 @@ LangGraph pipelines and LLM wrappers send traces when `LANGSMITH_API_KEY` is pre
 
 `LANGSMITH_TRACING_BACKGROUND=false` is applied automatically so traces flush before a Function exits. Set `LANGSMITH_TRACING=false` to disable tracing even when the API key is present.
 
+## Post-generation artifact evaluation
+
+The evaluation worker is separate from generation and is disabled by default. Provision its dedicated `ARTIFACT_EVALUATION_OPENROUTER_API_KEY` Secret Manager secret before deploying the new functions. For emulators, add the key to `functions/.secret.local`. The worker also uses the existing `LANGSMITH_API_KEY` to read generation traces. Enable evaluations in **Admin → AI → Evaluations** and configure the model and daily request limit there.
+
+See [Artifact evaluation workflow and verification](../docs/langsmith/artifact-evaluations.md).
+
 ### Production 401 / `functions/unauthenticated` with message `"Unauthenticated"`
 
 This is **App Check rejection**, not a missing login. Auth failures use the message `"The function must be called while authenticated."`

@@ -147,3 +147,14 @@ export {
   approveAgentLibraryChanges,
   runAgentLibraryChanges,
 } from './endpoints/agent-library-changes';
+
+// Post-generation artifact evaluation runs independently of generation jobs.
+export {
+  requestCompletedArtifactEvaluation,
+  requestExternalDiagramQuizEvaluation,
+  enqueueRequestedArtifactEvaluation,
+} from './triggers/artifact-evaluations';
+export {
+  processArtifactEvaluation,
+  reconcileArtifactEvaluationsSchedule,
+} from './tasks/process-artifact-evaluation';
