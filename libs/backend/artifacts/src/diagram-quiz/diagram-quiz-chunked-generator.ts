@@ -1,5 +1,6 @@
 import { logger } from 'firebase-functions/v2';
 import type { ScrapedContent } from '@shared-types';
+import { stripMermaidClickDirectives } from '../mermaid/apply-mermaid-label-tooltips';
 import { DiagramQuizPromptBuilder } from '@study-forge/backend-llm/llm/prompt-builder';
 import {
   generateDiagramQuizDirect,
@@ -50,7 +51,13 @@ export async function generateDiagramQuizChunked(
   additionalPrompt?: string
 ): Promise<DiagramQuizGenerationResponse> {
   const generated = await generateUnshuffledDiagramQuiz(userId, content, additionalPrompt);
-  return shuffleDiagramQuizResponseOptions(generated);
+  return shuffleDiagramQuizResponseOptions({
+    ...generated,
+    questions: generated.questions.map((question) => ({
+      ...question,
+      diagrams: question.diagrams.map(stripMermaidClickDirectives),
+    })),
+  });
 }
 
 async function generateUnshuffledDiagramQuiz(

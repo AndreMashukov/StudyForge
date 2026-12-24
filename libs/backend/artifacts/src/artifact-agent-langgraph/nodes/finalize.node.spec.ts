@@ -20,6 +20,7 @@ function buildState(
 ) {
   const definition = {
     artifactKind: 'diagramQuiz',
+    critic: { criticize: vi.fn() },
     gates,
     persistCompleted: vi.fn().mockResolvedValue(undefined),
     markFailed: vi.fn().mockResolvedValue(undefined),
@@ -56,9 +57,10 @@ function buildState(
 }
 
 describe('diagram-quiz finalizeNode', () => {
-  it('persists when the critic did not pass but a fresh gate has no blockers', async () => {
+  it('fails when the critic did not pass even if deterministic gates are clear', async () => {
     const cleanGates: ArtifactGate<IDiagramQuizDraft>[] = [
       {
+        id: 'gate',
         async run() {
           return [];
         },
@@ -68,14 +70,53 @@ describe('diagram-quiz finalizeNode', () => {
 
     const result = await finalizeNode(state);
 
+    expect(definition.persistCompleted).not.toHaveBeenCalled();
+    expect(definition.markFailed).toHaveBeenCalledOnce();
+    expect(result[ARTIFACT_PIPELINE_STATE_KEYS.outcome]).toBe('failed');
+  });
+
+  it('saves a verified draft when the final gates preserve it', async () => {
+    const { state, definition } = buildState([], {
+      [ARTIFACT_PIPELINE_STATE_KEYS.criticResult]: {
+        overallVerdict: 'pass',
+        items: [],
+      },
+    });
+    const result = await finalizeNode(state);
     expect(definition.persistCompleted).toHaveBeenCalledOnce();
-    expect(definition.markFailed).not.toHaveBeenCalled();
+    expect(result[ARTIFACT_PIPELINE_STATE_KEYS.outcome]).toBe('completed');
+  });
+
+  it('persists the verified draft even when the final gate normalizes its copy', async () => {
+    const { state, definition } = buildState(
+      [
+        {
+          id: 'mutating-gate',
+          async run(draft) {
+            draft.title = 'Unverified title';
+            return [];
+          },
+        },
+      ],
+      {
+        [ARTIFACT_PIPELINE_STATE_KEYS.draft]: structuredClone(baseDraft),
+        [ARTIFACT_PIPELINE_STATE_KEYS.criticResult]: {
+          overallVerdict: 'pass',
+          items: [],
+        },
+      },
+    );
+    const result = await finalizeNode(state);
+    expect(definition.persistCompleted).toHaveBeenCalledWith(
+      expect.objectContaining({ draft: baseDraft }),
+    );
     expect(result[ARTIFACT_PIPELINE_STATE_KEYS.outcome]).toBe('completed');
   });
 
   it('fails when a fresh gate still has blockers', async () => {
     const blockingGates: ArtifactGate<IDiagramQuizDraft>[] = [
       {
+        id: 'gate',
         async run() {
           return [
             {
@@ -87,16 +128,26 @@ describe('diagram-quiz finalizeNode', () => {
         },
       },
     ];
-    const { state, definition } = buildState(blockingGates);
+    const { state, definition } = buildState(blockingGates, {
+      [ARTIFACT_PIPELINE_STATE_KEYS.criticResult]: { overallVerdict: 'pass', items: [] },
+    });
 
     const result = await finalizeNode(state);
 
     expect(definition.markFailed).toHaveBeenCalledOnce();
-    expect(definition.markFailed).toHaveBeenCalledWith(expect.objectContaining({
-      diagnostics: expect.objectContaining({
-        residuals: [{ gateId: 'mermaidParse', severity: 'blocker', message: 'parse failed' }],
+    expect(definition.markFailed).toHaveBeenCalledWith(
+      expect.objectContaining({
+        diagnostics: expect.objectContaining({
+          residuals: [
+            {
+              gateId: 'mermaidParse',
+              severity: 'blocker',
+              message: 'parse failed',
+            },
+          ],
+        }),
       }),
-    }));
+    );
     expect(definition.persistCompleted).not.toHaveBeenCalled();
     expect(result[ARTIFACT_PIPELINE_STATE_KEYS.outcome]).toBe('failed');
   });

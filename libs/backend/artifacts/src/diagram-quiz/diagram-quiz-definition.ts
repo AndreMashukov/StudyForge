@@ -1,4 +1,5 @@
 import { RuleApplicability } from '@shared-types';
+import { FirestorePaths } from '@study-forge/backend-core/lib/firestore-paths';
 import { FirestoreService } from '../firestore';
 import { DocumentCrudService } from '@study-forge/backend-documents/document-crud';
 import { validateContentForArtifactGeneration } from '@study-forge/backend-llm/llm';
@@ -26,9 +27,7 @@ import {
   diagramQuizRefinerStrategy,
   diagramQuizRepairStrategy,
 } from './diagram-quiz-agent-helpers';
-import type { IDiagramQuizDraft, IDiagramQuizJobPayload } from './diagram-quiz-types';
-
-const AGENT_DEFINITION_VERSION = 'diagram-quiz-v1';
+import { DIAGRAM_QUIZ_DEFINITION_VERSION, type IDiagramQuizDraft, type IDiagramQuizJobPayload } from './diagram-quiz-types';
 
 async function loadDiagramQuizContext(
   input: ArtifactAgentJobInput<IDiagramQuizJobPayload>
@@ -99,6 +98,7 @@ async function loadDiagramQuizContext(
     enhancedPrompt,
     appliedRuleIds,
     sourceContent: documentContent,
+    extras: payload.artifactPayload?.externalApi ? { externalApi: true } : undefined,
   };
 }
 
@@ -111,7 +111,7 @@ export const diagramQuizDefinition: ArtifactAgentDefinition<
   collection: 'diagramQuizzes',
   primaryCapability: 'diagramQuiz',
   helperCapability: 'diagramQuizAgent',
-  agentDefinitionVersion: AGENT_DEFINITION_VERSION,
+  agentDefinitionVersion: DIAGRAM_QUIZ_DEFINITION_VERSION,
   warningsBlockCompletion: false,
 
   loadContext: loadDiagramQuizContext,
@@ -146,11 +146,17 @@ export const diagramQuizDefinition: ArtifactAgentDefinition<
     const generationModel = result.generationModel || diagramAudit.generationModel;
     const agentModel = result.agentModel || diagramAudit.generationModel;
 
+    const generationAttempt = result.context.extras?.externalApi
+      ? (await FirestorePaths.diagramQuizzes(result.context.userId)
+          .where('documentId', '==', result.context.documentIds[0]).count().get()).data().count
+      : undefined;
+
     await completePendingDiagramQuiz(result.context.userId, result.context.recordId, {
       title: result.context.title,
       questions: result.draft.questions,
       appliedRuleIds: result.context.appliedRuleIds,
       generationModel,
+      generationAttempt,
       agentModel,
       generationModelUsage: diagramAudit.generationModelUsage,
       generationDiagnostics: {

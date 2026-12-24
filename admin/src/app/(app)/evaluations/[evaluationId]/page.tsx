@@ -1,3 +1,4 @@
+import { ARTIFACT_EVALUATION_RUBRIC } from '@shared-types';
 import Link from 'next/link';
 import {
   ArrowLeft,
@@ -325,6 +326,15 @@ export default async function ArtifactEvaluationDetailPage({
           active: tab === item,
         }))}
       />
+      {evaluation.rubricVersion !== ARTIFACT_EVALUATION_RUBRIC && (
+        <p
+          role="status"
+          className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm"
+        >
+          This run used an earlier rubric that could misidentify questions.
+          Current dashboard metrics use the corrected rubric.
+        </p>
+      )}
       {quizMissing && (
         <p
           role="status"

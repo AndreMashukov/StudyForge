@@ -154,7 +154,10 @@ export async function queueUnevaluatedDiagramQuizzes(): Promise<number> {
         'generationDiagnostics',
       )
       .get(),
-    evaluationCollection().select('userId', 'recordId').get(),
+    evaluationCollection()
+      .where('rubricVersion', '==', ARTIFACT_EVALUATION_RUBRIC)
+      .select('userId', 'recordId')
+      .get(),
   ]);
   const existing = new Set(
     evaluations.docs.map(
@@ -343,7 +346,10 @@ export async function readArtifactEvaluationCoverage(filters: {
       .collectionGroup('diagramQuizzes')
       .select('generationStatus', 'createdAt', 'completedAt', 'generationModel')
       .get(),
-    evaluationCollection().select('userId', 'recordId', 'result.verdict').get(),
+    evaluationCollection()
+      .where('rubricVersion', '==', ARTIFACT_EVALUATION_RUBRIC)
+      .select('userId', 'recordId', 'result.verdict')
+      .get(),
   ]);
   const requested = new Set<string>();
   const evaluated = new Set<string>();

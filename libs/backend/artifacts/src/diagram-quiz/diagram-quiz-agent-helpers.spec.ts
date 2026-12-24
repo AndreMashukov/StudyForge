@@ -1,0 +1,183 @@
+import { describe, expect, it, vi } from 'vitest';
+import { createEmptyDiagnostics, type ArtifactAgentContext } from '../artifact-definition';
+import { applyMermaidLabelTooltips } from '../mermaid/apply-mermaid-label-tooltips';
+import type { IDiagramQuizDraft } from './diagram-quiz-types';
+
+const critique = vi.hoisted(() => vi.fn());
+const repair = vi.hoisted(() => vi.fn());
+const rebalance = vi.hoisted(() => vi.fn());
+const refine = vi.hoisted(() => vi.fn());
+vi.mock('@study-forge/backend-llm/llm', () => ({
+  LlmGenerationService: {
+    runDiagramQuizCritic: critique,
+    repairDiagramQuizDiagram: repair,
+    rebalanceDiagramQuizQuestion: rebalance,
+    refineDiagramQuiz: refine,
+  },
+}));
+
+import {
+  diagramQuizCriticStrategy,
+  diagramQuizRefinerStrategy,
+  diagramQuizRepairStrategy,
+} from './diagram-quiz-agent-helpers';
+import { diagramQuizMermaidGate } from './diagram-quiz-gates';
+
+const source =
+  'Graph memory uses approximately 990 context tokens per question.';
+const context: ArtifactAgentContext = {
+  artifactKind: 'diagramQuiz',
+  userId: 'user',
+  directoryId: 'directory',
+  recordId: 'quiz',
+  jobId: 'job',
+  title: 'Graph memory',
+  documentIds: ['doc'],
+  enhancedPrompt: '',
+  appliedRuleIds: [],
+  sourceContent: { title: 'Graph memory', content: source, wordCount: 10 },
+};
+const draft: IDiagramQuizDraft = {
+  title: 'Quiz',
+  questions: [
+    {
+      question: 'Which option shows the context token count?',
+      correctAnswer: 0,
+      diagrams: [990, 330, 480, 26400].map(
+        (count) => `flowchart TD\nA[Graph memory] --> B[${count} tokens]`,
+      ),
+    },
+  ],
+};
+
+function response(optionB: 'supported' | 'contradicted') {
+  return JSON.stringify({
+    items: [
+      {
+        questionId: 'quiz_item_1',
+        options: {
+          A: 'supported',
+          B: optionB,
+          C: 'contradicted',
+          D: 'contradicted',
+        },
+        sourceQuote: source,
+      },
+    ],
+  });
+}
+
+function diagnostics() {
+  return createEmptyDiagnostics({ artifactKind: 'diagramQuiz', agentDefinitionVersion: 'test' });
+}
+
+describe('diagram quiz critic', () => {
+  it('passes when the normalized diagrams have a uniquely supported key', async () => {
+    critique.mockResolvedValue(response('contradicted'));
+    const candidate = structuredClone(draft);
+    await expect(
+      diagramQuizCriticStrategy.criticize(candidate, context, diagnostics()),
+    ).resolves.toMatchObject({ overallVerdict: 'pass' });
+    expect(critique).toHaveBeenCalledWith('user', expect.objectContaining({ draft: candidate }));
+  });
+
+  it.each([
+    [response('supported'), 'revise'],
+    ['{"overallVerdict":"pass","items":[]}', 'fail'],
+  ])('blocks an ambiguous or malformed review', async (raw, overallVerdict) => {
+    critique.mockResolvedValue(raw);
+    await expect(
+      diagramQuizCriticStrategy.criticize(structuredClone(draft), context, diagnostics()),
+    ).resolves.toMatchObject({ overallVerdict });
+  });
+});
+
+describe('diagram quiz duplicate options', () => {
+  it.each([
+    ['Style --> Layout', 'Style --> Paint'],
+    ['Stylesheet[CSS file] --> CSSOM', 'Stylesheet[CSS file] --> DOM'],
+  ])('preserves ordinary diagram statements such as %s', async (first, second) => {
+    const candidate = structuredClone(draft);
+    candidate.questions[0].diagrams = [first, second, 'X --> Y', 'X --> Z'].map(
+      (line) => `flowchart TD\n${line}`,
+    );
+    await expect(diagramQuizMermaidGate.run(candidate, context)).resolves.toEqual([]);
+  });
+
+  it('ignores real style directives and repairs the distractor with all four options and the key', async () => {
+    const candidate = structuredClone(draft);
+    const question = candidate.questions[0];
+    question.diagrams[1] = `${question.diagrams[0]}\nstyle A stroke-width:2px`;
+    question.correctAnswer = 1;
+
+    const failures = await diagramQuizMermaidGate.run(candidate, context);
+    expect(failures).toEqual([expect.objectContaining({
+      gateId: 'duplicateOptions',
+      repairTarget: { questionIndex: 0, diagramIndex: 0 },
+    })]);
+    critique.mockClear();
+    await expect(
+      diagramQuizCriticStrategy.criticize(candidate, context, diagnostics()),
+    ).resolves.toMatchObject({ overallVerdict: 'revise' });
+    expect(critique).not.toHaveBeenCalled();
+
+    rebalance.mockResolvedValue(draft.questions[0].diagrams);
+    repair.mockClear();
+    await diagramQuizRepairStrategy.repair(candidate, failures, context, diagnostics());
+    expect(rebalance).toHaveBeenCalledWith('user', expect.objectContaining({
+      correctAnswer: 1,
+      sourceContent: context.sourceContent,
+      diagrams: expect.arrayContaining([expect.stringContaining('stroke-width:2px')]),
+    }));
+    expect(repair).not.toHaveBeenCalled();
+    expect(question.correctAnswer).toBe(1);
+  });
+});
+
+describe('diagram quiz model edits', () => {
+  const longLabel = 'Graph memory follows relationships across source passages';
+  const fullDiagram = `flowchart TD\nA["${longLabel}"] --> B[Done]`;
+  const shortenedDiagram = applyMermaidLabelTooltips(fullDiagram).source;
+  const editedDiagram = `${shortenedDiagram.split('\nclick ')[0].replace('Done', 'Finished')}\nclick A "#" "Answer revealed"`;
+  const restoredDiagram = fullDiagram.replace('Done', 'Finished');
+
+  it.each([
+    ['mermaidParse', repair],
+    ['duplicateOptions', rebalance],
+  ])('restores full trusted labels during %s repair', async (gateId, model) => {
+    const candidate = structuredClone(draft);
+    const question = candidate.questions[0];
+    question.diagrams[0] = shortenedDiagram;
+    model.mockResolvedValue(gateId === 'mermaidParse'
+      ? editedDiagram
+      : [editedDiagram, ...question.diagrams.slice(1)]);
+    await diagramQuizRepairStrategy.repair(candidate, [{
+      gateId, severity: 'blocker', message: 'Fix diagram',
+      repairTarget: { questionIndex: 0, diagramIndex: 0 },
+    }], context, diagnostics());
+    expect(model).toHaveBeenCalledWith('user', expect.objectContaining(
+      gateId === 'mermaidParse' ? { brokenDiagram: fullDiagram } : {
+        diagrams: expect.arrayContaining([fullDiagram]),
+      },
+    ));
+    expect(question.diagrams[0]).toBe(restoredDiagram);
+  });
+
+  it('restores full trusted labels during refinement', async () => {
+    const candidate = structuredClone(draft);
+    candidate.questions[0].diagrams[0] = shortenedDiagram;
+    const edited = structuredClone(candidate);
+    edited.questions[0].diagrams[0] = editedDiagram;
+    refine.mockResolvedValue(edited);
+    const result = await diagramQuizRefinerStrategy.refine(candidate, {
+      overallVerdict: 'revise',
+      items: [{ itemIndex: 0, severity: 'blocker', issues: ['Improve the diagram'] }],
+    }, context, diagnostics());
+    expect(refine).toHaveBeenCalledWith('user', expect.objectContaining({
+      draft: expect.objectContaining({
+        questions: [expect.objectContaining({ diagrams: expect.arrayContaining([fullDiagram]) })],
+      }),
+    }));
+    expect(result.questions[0].diagrams[0]).toBe(restoredDiagram);
+  });
+});

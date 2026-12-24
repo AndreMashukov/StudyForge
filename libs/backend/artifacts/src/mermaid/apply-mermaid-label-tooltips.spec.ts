@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyMermaidLabelTooltips } from './apply-mermaid-label-tooltips';
+import { applyMermaidLabelTooltips, restoreMermaidFullLabels, stripMermaidClickDirectives } from './apply-mermaid-label-tooltips';
 
 describe('applyMermaidLabelTooltips', () => {
   it('harvests double-quoted hash click tips and rewrites parse-safe click lines', () => {
@@ -100,4 +100,39 @@ describe('applyMermaidLabelTooltips', () => {
     expect(result.source).not.toMatch(/click Ocean href/i);
     expect(result.source).not.toMatch(/'/);
   });
+  it('drops model-authored answer cues while preserving tooltips derived from the full node label', () => {
+    const label = 'Graph memory follows relationships across source passages';
+    const source = `flowchart TD
+    Node["${label}"]
+    click Node "#" "This option is wrongly paired"
+    Node --> End[End];click End "#" "This is the correct option"`;
+    const clean = applyMermaidLabelTooltips(stripMermaidClickDirectives(source));
+    expect(clean.nodeTooltips).toEqual({ Node: label });
+    expect(clean.source).not.toMatch(/wrongly paired|correct option/);
+    expect(applyMermaidLabelTooltips(clean.source)).toEqual(clean);
+  });
+
+  it('keeps ordinary click text in node labels', () => {
+    const source = 'flowchart TD\n  A[User click Confirm to submit] --> B[End]';
+    expect(stripMermaidClickDirectives(source)).toBe(source);
+  });
+
+  it('preserves semicolon text in quoted and unquoted labels and strips actual inline directives', () => {
+    const source = 'flowchart TD\nA["Open the page; click Confirm to submit"] --> B[Done]\nC[Open; click D "#" Cue] --> D[End]';
+    const withClick = source + '\nD --> E; click E "#" "Wrong answer"; E --> F';
+    expect(stripMermaidClickDirectives(withClick)).toBe(source + '\nD --> E;\n E --> F');
+  });
+
+  it.each([['[(', ')]'], ['([', '])'], ['[[', ']]']])(
+    'restores long quoted labels and is stable for shapes starting with %s',
+    (opening, closing) => {
+      const label = 'PostgreSQL primary database with replicas';
+      const source = `flowchart TD\nDB${opening}"${label}"${closing}`;
+      const first = applyMermaidLabelTooltips(source);
+      expect(first.source).toContain(`DB${opening}"PostgreSQL primary database…"${closing}`);
+      expect(first.nodeTooltips.DB).toBe(label);
+      expect(applyMermaidLabelTooltips(first.source)).toEqual(first);
+      expect(restoreMermaidFullLabels(first.source)).toBe(source);
+    },
+  );
 });

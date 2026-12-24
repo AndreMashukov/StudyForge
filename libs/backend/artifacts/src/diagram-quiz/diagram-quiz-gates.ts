@@ -22,16 +22,14 @@ const MAX_OPTION_STRUCTURE_LINE_RATIO = 1.5;
 
 export { findSingleQuotedBracketLabels, sanitizeSingleQuotedBracketLabels };
 
+const STYLE_DIRECTIVE = /^(?:(?:style|classDef)\s+[\w,-]+\s+[\w-]+\s*:|linkStyle\s+(?:default|\d+(?:,\d+)*)\s+[\w-]+\s*:|class\s+[\w,-]+\s+[\w-]+\s*;?$|cssClass\s+(?:"[^"]+"|[\w,-]+)\s+[\w-]+\s*;?$|%%)/i;
+
 function countStructuralDiagramLines(diagram: string): number {
   return diagram
     .split('\n')
     .map((line) => line.trim())
-    .filter((line) => {
-      if (!line) {
-        return false;
-      }
-      return !/^(style|classDef|class|cssClass|linkStyle|click|%%)/i.test(line);
-    }).length;
+    .filter((line) => line && !STYLE_DIRECTIVE.test(line) && !/^click\s/i.test(line))
+    .length;
 }
 
 function validateSchema(draft: IDiagramQuizDraft): ArtifactGateFailure[] {
@@ -102,7 +100,7 @@ function validateQuestionStructure(
   }
 
   if (
-    typeof question.correctAnswer !== 'number' ||
+    !Number.isInteger(question.correctAnswer) ||
     question.correctAnswer < 0 ||
     question.correctAnswer > 3
   ) {
@@ -233,6 +231,7 @@ async function validateMermaidParse(draft: IDiagramQuizDraft): Promise<ArtifactG
       });
     }
 
+    const matchingOptions = new Map<string, number[]>();
     for (let diagramIndex = 0; diagramIndex < question.diagrams.length; diagramIndex += 1) {
       const diagram = question.diagrams[diagramIndex];
       const result = await validateMermaidDiagram(diagram);
@@ -244,8 +243,30 @@ async function validateMermaidParse(draft: IDiagramQuizDraft): Promise<ArtifactG
           path: `questions[${questionIndex}].diagrams[${diagramIndex}]`,
           repairTarget: { questionIndex, diagramIndex },
         });
-      } else if (result.sanitized !== diagram) {
-        question.diagrams[diagramIndex] = result.sanitized;
+        continue;
+      }
+      question.diagrams[diagramIndex] = result.sanitized;
+      const signature = result.sanitized.split('\n')
+        .map((line) => line.trim())
+        .filter((line) => line && !STYLE_DIRECTIVE.test(line))
+        .join('\n');
+      const matches = matchingOptions.get(signature) ?? [];
+      matches.push(diagramIndex);
+      matchingOptions.set(signature, matches);
+    }
+
+    for (const matches of matchingOptions.values()) {
+      if (matches.length < 2) continue;
+      const original = matches.includes(question.correctAnswer) ? question.correctAnswer : matches[0];
+      for (const diagramIndex of matches) {
+        if (diagramIndex === original) continue;
+        failures.push({
+          gateId: 'duplicateOptions',
+          severity: 'blocker',
+          message: `Question ${questionIndex + 1}, diagram ${diagramIndex + 1}: duplicates another option after normalization`,
+          path: `questions[${questionIndex}].diagrams[${diagramIndex}]`,
+          repairTarget: { questionIndex, diagramIndex },
+        });
       }
     }
   }

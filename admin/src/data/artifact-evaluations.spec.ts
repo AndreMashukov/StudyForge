@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 import {
+  ARTIFACT_EVALUATION_RUBRIC,
   serializeArtifactEvaluationQuiz,
   artifactEvaluationSchema,
 } from '@shared-types';
@@ -42,13 +43,16 @@ const fixture = vi.hoisted(() => {
     };
   }
   function collection(path: string) {
+    const snapshots = () =>
+      [...docs.keys()].filter((key) => key.startsWith(`${path}/`)).map(snap);
     return {
       doc: (id: string) => ref(`${path}/${id}`),
-      select: () => ({
-        get: async () => ({
-          docs: [...docs.keys()]
-            .filter((key) => key.startsWith(`${path}/`))
-            .map(snap),
+      select: () => ({ get: async () => ({ docs: snapshots() }) }),
+      where: (field: string, _operator: '==', value: unknown) => ({
+        select: () => ({
+          get: async () => ({
+            docs: snapshots().filter((doc) => doc.get(field) === value),
+          }),
         }),
       }),
     };
@@ -108,7 +112,7 @@ const evaluation = {
   userId: 'user',
   recordId: 'quiz',
   generationStatus: 'completed',
-  rubricVersion: 'diagram-quiz-v1',
+  rubricVersion: ARTIFACT_EVALUATION_RUBRIC,
   status: 'completed',
   createdAt: now,
   updatedAt: now,
@@ -211,6 +215,11 @@ describe('admin evaluation history', () => {
     fixture.docs.set('users/user/diagramQuizzes/pending', {
       ...quiz,
       generationStatus: 'pending',
+    });
+    fixture.docs.set('artifactEvaluations/legacy', {
+      ...evaluation,
+      recordId: 'external-quiz',
+      rubricVersion: 'diagram-quiz-v1',
     });
     fixture.docs.set('artifactEvaluations/deleted', {
       ...evaluation,

@@ -1,3 +1,4 @@
+import { selectDiagramQuizSourcePassages } from '../../llm/diagram-quiz-source-passages';
 import { ScrapedContent } from '@shared-types';
 import {
   buildQuizHintFieldInstruction,
@@ -101,7 +102,7 @@ ${this.getDiagramSyntaxRules()}`;
 - Do not make the correct answer the only diagram with more nodes, subgraphs, labels, or arrows. All four options should use the same scaffold and be within about 1-2 structural lines of each other.
 - For \`sequenceDiagram\`, do **not** emit \`style\` / \`classDef\` / \`class\` lines — Mermaid rejects them there. Keep sequence options balanced with participants and messages only.
 - For \`classDiagram\`, assign named styles using \`cssClass "Reader,Writer" neutral\` after a \`classDef neutral fill:#2b6cb0,color:#fff\` definition. Never use the flowchart assignment \`class Reader,Writer neutral\` in a class diagram. Keep ordinary declarations such as \`class Reader\` and relationships intact.
-- For **flowchart/graph** and **classDiagram** nodes with long text, keep the visible label short (about 3-5 words / 28 characters) and put the full text in a hover tooltip using \`click nodeId "#" "Full tooltip text"\`. Use **double quotes only** for click targets/tooltips — never \`click Node '#' 'tip'\` (Mermaid parse error). Do **not** use \`_blank\` for tooltips. Example: \`rootNode["Artifact Agent"]\` plus \`click rootNode "#" "ArtifactAgentDefinition contract with artifactKind, displayName, collection"\`. For \`sequenceDiagram\` and \`erDiagram\`, keep labels concise instead.`;
+- Use concise, neutral node labels. Include the full label text when a label needs detail. The renderer derives hover text from node labels. Do not emit \`click\` directives, links, answer labels, or comments that identify distractors.`;
   }
 
   private static formatContentSection(content: ScrapedContent): string {
@@ -237,11 +238,13 @@ Generate the JSON now:`;
         const optionLines = item.optionPlans
           .map((plan, optionIndex) => `    - Option ${labels[optionIndex]} (index ${optionIndex}): ${plan}`)
           .join('\n');
+        const sourcePassages = selectDiagramQuizSourcePassages(params.content.content, [item.question, ...item.optionPlans].join(' '));
         return `Question index ${item.index}:
   Prompt: ${item.question}
   Correct answer index: ${item.correctAnswer}
   Option plans:
-${optionLines}`;
+${optionLines}
+  Relevant source passages (evidence only): ${JSON.stringify(sourcePassages)}`;
       })
       .join('\n\n');
 
@@ -253,7 +256,7 @@ ${optionLines}`;
 
 **TASK:** For each question below, output exactly 4 Mermaid diagram strings in array \`diagrams\` (indices 0–3).
 The diagram at \`correctAnswer\` must be factually correct per the source; the other three must be plausible but wrong.
-Use the option plans as guidance. Do NOT repeat the question text inside the diagram unless needed as a short label.
+Ground each correct relationship, direction, and label in the source passages for that question. Use the option plans as guidance. Do NOT repeat the question text inside the diagram unless needed as a short label.
 All four diagrams for a question must be balanced: same diagram type, same visual scaffold, similar node/edge count, and similar label density. Do not make the correct answer longer or more detailed than the distractors; wrong options should be created by changing direction, labels, targets, or relationships inside the same-sized scaffold. Keep every option within about 1-2 structural lines of the others.
 
 ${questionBlocks}
@@ -351,10 +354,10 @@ Return exactly ${questionCount} items in \`questions\`.`;
     {
       "index": 0,
       "diagrams": [
-        "flowchart TD\\n  A[Start] --> B[Result One]\\n  B --> C[End]\\n  click B \\"#\\" \\"Full tooltip text for Result One\\"",
-        "flowchart TD\\n  A[Start] --> B[Result Two]\\n  B --> C[End]\\n  click B \\"#\\" \\"Full tooltip text for Result Two\\"",
-        "flowchart TD\\n  A[Start] --> B[Result One]\\n  C[End] --> B\\n  click B \\"#\\" \\"Full tooltip text for Result One\\"",
-        "flowchart TD\\n  A[Start] --> B[Result One]\\n  B --> C[Alt End]\\n  click B \\"#\\" \\"Full tooltip text for Result One\\""
+        "flowchart TD\\n  A[Start] --> B[Result One]\\n  B --> C[End]",
+        "flowchart TD\\n  A[Start] --> B[Result Two]\\n  B --> C[End]",
+        "flowchart TD\\n  A[Start] --> B[Result One]\\n  C[End] --> B",
+        "flowchart TD\\n  A[Start] --> B[Result One]\\n  B --> C[Alt End]"
       ]
     }
   ]

@@ -185,9 +185,38 @@ describe('blind quiz judge', () => {
     expect(payload).not.toContain('correctAnswer');
     expect(payload).not.toContain(draft.questions[0].hint);
     expect(payload).not.toContain('storedAnswer');
-    expect(batch.questions.q0.criteria.ambiguous).toBeDefined();
-    expect(batch.questions.q0.criteria.unclear).toBeDefined();
+    expect(
+      batch.questions[batch.keys[0].questionId].criteria.ambiguous,
+    ).toBeDefined();
+    expect(
+      batch.questions[batch.keys[0].questionId].criteria.unclear,
+    ).toBeDefined();
     expect(draft.questions[0].correctAnswer).toBe(2);
+  });
+
+  it('uses the same explicit item ID in evidence, instructions and answer keys', () => {
+    const longerDraft = {
+      ...draft,
+      questions: Array.from({ length: 6 }, (_, index) => ({
+        ...draft.questions[0],
+        question: `Stem ${index + 1}`,
+      })),
+    };
+    const batch = buildBlindQuestionBatch(longerDraft, 'artifact', 3, 6, {
+      content: 'source',
+    });
+    expect(batch.keys.map((key) => key.questionIndex)).toEqual([3, 4, 5]);
+    for (const [
+      offset,
+      { questionId, questionIndex },
+    ] of batch.keys.entries()) {
+      expect(JSON.parse(batch.messages[offset + 1].content)).toMatchObject({
+        questionId,
+        stem: `Stem ${questionIndex + 1}`,
+      });
+      expect(batch.questions[questionId].instructions).toContain(questionId);
+      expect(batch.refs[offset + 1].questionIndex).toBe(questionIndex);
+    }
   });
 
   it('detects changes to question content and key using the saved quiz fingerprint', () => {

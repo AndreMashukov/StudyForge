@@ -4,3 +4,6 @@ export class ArtifactAgentPipelineFailedError extends Error {
     this.name = 'ArtifactAgentPipelineFailedError';
   }
 }
+
+export const DIAGRAM_QUIZ_VERIFICATION_FAILURE_MESSAGE =
+  'The generated diagram quiz could not be verified against the source. Please try again.';

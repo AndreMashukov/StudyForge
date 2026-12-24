@@ -258,6 +258,7 @@ export function buildBlindQuestionBatch(
   const refs: IEvaluationReference[] = [{ step: 'source_context' }];
   const questions: Record<string, IEvaluationQuestion> = {};
   const keys: {
+    questionId: string;
     questionIndex: number;
     order: number[];
     storedAnswer: string;
@@ -270,6 +271,7 @@ export function buildBlindQuestionBatch(
       !LETTERS[question.correctAnswer]
     )
       return;
+    const questionId = `item_${hash(`${seed}/${questionIndex}`).slice(0, 16)}`;
     const order = permutation(`${seed}/${questionIndex}`);
     const options = Object.fromEntries(
       order.map((original, position) => [
@@ -279,14 +281,14 @@ export function buildBlindQuestionBatch(
     );
     messages.push(
       evaluationMessage('user', {
-        questionIndex,
+        questionId,
         stem: question.question,
         options,
       }),
     );
     refs.push({ step: 'final_question', questionIndex });
-    questions[`q${questionIndex}`] = choice(
-      `Solve question ${questionIndex + 1} using the supplied source and Mermaid semantics. Which option is uniquely correct?`,
+    questions[questionId] = choice(
+      `Solve only the item whose questionId is exactly ${questionId}. Use that item and the supplied source as evidence. Which option is uniquely correct?`,
       {
         A: 'Only A is correct.',
         B: 'Only B is correct.',
@@ -298,6 +300,7 @@ export function buildBlindQuestionBatch(
       },
     );
     keys.push({
+      questionId,
       questionIndex,
       order,
       storedAnswer: LETTERS[question.correctAnswer],
@@ -564,23 +567,6 @@ export async function evaluateDiagramQuiz({
       );
       result.sanitizerChanged =
         quizEvaluationHash(gateDraft) !== result.quizHash;
-      draft.questions.forEach((question, index) => {
-        if (
-          new Set(question.diagrams.map((diagram) => diagram.trim())).size !==
-          question.diagrams.length
-        )
-          result.gateFailures.push({
-            gateId: 'duplicateOptions',
-            severity: 'blocker',
-            path: `questions[${index}].diagrams`,
-          });
-        if (!Number.isInteger(question.correctAnswer))
-          result.gateFailures.push({
-            gateId: 'schema',
-            severity: 'blocker',
-            path: `questions[${index}].correctAnswer`,
-          });
-      });
       const ask = async () => {
         for (let start = 0; start < draft.questions.length; start += 8) {
           const batch = buildBlindQuestionBatch(
@@ -608,7 +594,19 @@ export async function evaluateDiagramQuiz({
           );
           result.inputTokens += decision.inputTokens;
           for (const key of batch.keys) {
-            const answer = decision.answers[`q${key.questionIndex}`];
+            const answer = decision.answers[key.questionId];
+            if (
+              answer.evidence.some(
+                (reference) =>
+                  reference.questionIndex !== undefined &&
+                  reference.questionIndex !== key.questionIndex,
+              )
+            ) {
+              result.issues.push(
+                `Judge cited a different question for item ${key.questionIndex + 1}`,
+              );
+              continue;
+            }
             const position = LETTERS.indexOf(answer.choice);
             const originalChoice =
               position >= 0 ? LETTERS[key.order[position]] : answer.choice;

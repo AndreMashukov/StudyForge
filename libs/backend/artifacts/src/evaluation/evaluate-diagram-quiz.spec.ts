@@ -42,7 +42,7 @@ const evaluation: IArtifactEvaluation = {
   generationStatus: 'completed',
   generationAt: now,
   status: 'running',
-  rubricVersion: 'diagram-quiz-v1',
+  rubricVersion: 'diagram-quiz-v2',
   attempts: 3,
   createdAt: now,
   updatedAt: now,
@@ -118,7 +118,7 @@ describe('post-generation artifact evaluation', () => {
           Object.keys(questions).map((name) => [
             name,
             {
-              choice: name.startsWith('q') ? 'A' : 'pass',
+              choice: name.startsWith('item_') ? 'A' : 'pass',
               confidence: 0.8,
               evidence: [],
             },
@@ -140,6 +140,51 @@ describe('post-generation artifact evaluation', () => {
     expect(first).not.toContain('Hidden hint');
     expect(JSON.stringify(mocks.request.mock.calls[1][2])).toContain(
       'Hidden hint',
+    );
+  });
+  it('excludes choices that cite a different question', async () => {
+    const question = {
+      question: 'Choose a diagram',
+      diagrams: ['A', 'B', 'C', 'D'],
+      correctAnswer: 0,
+    };
+    mocks.get.mockResolvedValue({
+      exists: true,
+      data: () => ({ title: 'Quiz', questions: [question, question] }),
+    });
+    mocks.schemaGate.mockResolvedValue([]);
+    mocks.runGates.mockResolvedValue({ passed: true, failures: [] });
+    mocks.request.mockImplementation(
+      async (
+        _key,
+        _model,
+        _messages,
+        _refs,
+        questions: Record<string, IEvaluationQuestion>,
+      ) => ({
+        answers: Object.fromEntries(
+          Object.keys(questions).map((name) => [
+            name,
+            name.startsWith('item_')
+              ? {
+                  choice: 'A',
+                  confidence: 0.95,
+                  evidence: [{ step: 'final_question', questionIndex: 1 }],
+                }
+              : { choice: 'pass', confidence: 0.95, evidence: [] },
+          ]),
+        ),
+        inputTokens: 10,
+      }),
+    );
+    const result = await evaluateDiagramQuiz({
+      evaluation,
+      apiKey: 'test-key',
+      langsmithKey: '',
+    });
+    expect(result.questions.map((item) => item.questionIndex)).toEqual([1]);
+    expect(result.issues).toContain(
+      'Judge cited a different question for item 1',
     );
   });
 });

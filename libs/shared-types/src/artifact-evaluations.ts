@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const ARTIFACT_EVALUATION_RUBRIC = 'diagram-quiz-v1';
+export const ARTIFACT_EVALUATION_RUBRIC = 'diagram-quiz-v2';
 
 /** Shared identity for automatic requests and historical backfills. */
 export function artifactEvaluationIdentity(

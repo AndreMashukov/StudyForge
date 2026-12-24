@@ -1,7 +1,6 @@
-import { z } from 'zod';
 import { logger } from 'firebase-functions/v2';
 import type { IArtifactAgentDiagnostics, IArtifactCriticResult } from '@shared-types';
-import { JsonSanitizer } from '@study-forge/backend-llm/llm/json-sanitizer';
+import { verifyDiagramQuizCriticResponse } from '@study-forge/backend-llm/llm/diagram-quiz-verification';
 import { DiagramQuizPromptBuilder } from '@study-forge/backend-llm/llm/prompt-builder';
 import { LlmGenerationService } from '@study-forge/backend-llm/llm';
 import type {
@@ -9,9 +8,19 @@ import type {
   ArtifactGateFailure,
   ArtifactRepairStrategy,
 } from '../artifact-definition';
-import { recordModelUsage } from '../artifact-definition';
-import type { IDiagramQuizDraft } from './diagram-quiz-types';
-import { getFirstRepairTarget, trackDiagramQuizArtifactDetails } from './diagram-quiz-gates';
+import {
+  recordModelUsage,
+  runArtifactGates,
+} from '../artifact-definition';
+import {
+  type IDiagramQuizDraft,
+} from './diagram-quiz-types';
+import { restoreMermaidFullLabels } from '../mermaid/apply-mermaid-label-tooltips';
+import {
+  diagramQuizGates,
+  getFirstRepairTarget,
+  trackDiagramQuizArtifactDetails,
+} from './diagram-quiz-gates';
 import {
   diagramQuizRepairTargetKey,
   readDiagramQuizEscalationDetails,
@@ -40,11 +49,12 @@ function assertFourDiagrams(
   return [diagrams[0], diagrams[1], diagrams[2], diagrams[3]];
 }
 
-function findVisualComplexityFailure(
+function findQuestionRepairFailure(
   failures: ArtifactGateFailure[]
 ): ArtifactGateFailure | undefined {
   return failures.find(
-    (failure) => failure.severity === 'blocker' && failure.gateId === 'visualComplexity'
+    (failure) => failure.severity === 'blocker' &&
+      (failure.gateId === 'visualComplexity' || failure.gateId === 'duplicateOptions')
   );
 }
 
@@ -63,9 +73,9 @@ export const diagramQuizRepairStrategy: ArtifactRepairStrategy<IDiagramQuizDraft
       return draft;
     }
 
-    const complexityFailure = findVisualComplexityFailure(failures);
-    if (complexityFailure && typeof complexityFailure.repairTarget?.questionIndex === 'number') {
-      const questionIndex = complexityFailure.repairTarget.questionIndex;
+    const questionFailure = findQuestionRepairFailure(failures);
+    if (questionFailure && typeof questionFailure.repairTarget?.questionIndex === 'number') {
+      const questionIndex = questionFailure.repairTarget.questionIndex;
       const question = draft.questions[questionIndex];
       if (!question) {
         return draft;
@@ -87,13 +97,15 @@ export const diagramQuizRepairStrategy: ArtifactRepairStrategy<IDiagramQuizDraft
             sourceContent: context.sourceContent,
             questionText: question.question,
             correctAnswer: question.correctAnswer,
-            diagrams: assertFourDiagrams(question.diagrams),
-            validationError: complexityFailure.message,
+            diagrams: assertFourDiagrams(question.diagrams.map((diagram) => restoreMermaidFullLabels(diagram))),
+            validationError: questionFailure.message,
             syntaxRules: DiagramQuizPromptBuilder.getDiagramSyntaxRulesExcerpt(),
             routeCapability,
           }
         );
-        question.diagrams = [...rebalanced];
+        question.diagrams = rebalanced.map((diagram, index) =>
+          restoreMermaidFullLabels(diagram, question.diagrams[index]),
+        );
         trackDiagramQuizArtifactDetails(diagnostics, {
           diagramsFixed: diagramsFixed + 4,
         });
@@ -106,7 +118,7 @@ export const diagramQuizRepairStrategy: ArtifactRepairStrategy<IDiagramQuizDraft
         const autoRepairFailures = [...(details.autoRepairFailures || [])];
         autoRepairFailures.push({
           questionIndex,
-          diagramIndex: complexityFailure.repairTarget.diagramIndex ?? 0,
+          diagramIndex: questionFailure.repairTarget.diagramIndex ?? 0,
           lastError: error instanceof Error ? error.message : String(error),
         });
         trackDiagramQuizArtifactDetails(diagnostics, {
@@ -153,12 +165,12 @@ export const diagramQuizRepairStrategy: ArtifactRepairStrategy<IDiagramQuizDraft
       const fixedDiagram = await LlmGenerationService.repairDiagramQuizDiagram(context.userId, {
         sourceContent: context.sourceContent,
         questionText: question.question,
-        brokenDiagram,
+        brokenDiagram: restoreMermaidFullLabels(brokenDiagram),
         parseError: failureMessage,
         syntaxRules: DiagramQuizPromptBuilder.getDiagramSyntaxRulesExcerpt(),
         routeCapability,
       });
-      question.diagrams[diagramIndex] = fixedDiagram;
+      question.diagrams[diagramIndex] = restoreMermaidFullLabels(fixedDiagram, brokenDiagram);
       trackDiagramQuizArtifactDetails(diagnostics, {
         diagramsFixed: diagramsFixed + 1,
       });
@@ -186,36 +198,31 @@ export const diagramQuizRepairStrategy: ArtifactRepairStrategy<IDiagramQuizDraft
   },
 };
 
-const criticResultSchema = z.object({
-  overallVerdict: z.enum(['pass', 'revise', 'fail']),
-  items: z.array(
-    z.object({
-      itemIndex: z.number().int().min(0),
-      severity: z.enum(['ok', 'warning', 'blocker']),
-      issues: z.array(z.string()),
-    })
-  ),
-});
-
-function parseDiagramQuizCriticJson(raw: string): unknown {
-  let cleaned = JsonSanitizer.initialCleanup(raw);
-  cleaned = JsonSanitizer.sanitizeJsonText(cleaned);
-  cleaned = JsonSanitizer.applyComprehensiveCleanup(cleaned);
-  cleaned = JsonSanitizer.applyStateBased(cleaned);
-  try {
-    return JSON.parse(cleaned);
-  } catch (error) {
-    JsonSanitizer.logParsingError(error, raw, cleaned);
-    return JsonSanitizer.tryFallbackParsing(cleaned);
-  }
-}
-
 export const diagramQuizCriticStrategy = {
   async criticize(
     draft: IDiagramQuizDraft,
     context: ArtifactAgentContext,
     diagnostics: IArtifactAgentDiagnostics
   ): Promise<IArtifactCriticResult> {
+    // Normalize any repaired draft before the semantic critic sees it.
+    const { passed, failures } = await runArtifactGates(
+      diagramQuizGates, draft, context,
+    );
+    if (!passed) {
+      const blockers = failures.filter((failure) => failure.severity === 'blocker');
+      return {
+        overallVerdict: 'revise',
+        items: draft.questions.map((_question, itemIndex) => {
+          const issues = blockers
+            .filter((failure) => {
+              const target = failure.repairTarget?.questionIndex;
+              return target === undefined || target === itemIndex;
+            })
+            .map((failure) => failure.message);
+          return { itemIndex, severity: issues.length ? 'blocker' : 'ok', issues };
+        }),
+      };
+    }
     const artifactDetails = ensureArtifactDetails(diagnostics);
     const escalationDetails = readDiagramQuizEscalationDetails(artifactDetails);
     const routeCapability = resolveDiagramQuizRefineRouteCapability(escalationDetails);
@@ -226,7 +233,6 @@ export const diagramQuizCriticStrategy = {
     const raw = await LlmGenerationService.runDiagramQuizCritic(context.userId, {
       sourceContent: context.sourceContent,
       draft,
-      styleRules: DiagramQuizPromptBuilder.getDiagramSyntaxRulesExcerpt(),
       routeCapability: criticCapability,
     });
     recordModelUsage(diagnostics, {
@@ -236,20 +242,13 @@ export const diagramQuizCriticStrategy = {
     });
 
     try {
-      return criticResultSchema.parse(parseDiagramQuizCriticJson(raw));
-    } catch (error) {
-      logger.warn('Failed to parse diagram quiz critic response; skipping critic gate', {
-        error: error instanceof Error ? error.message : String(error),
-        rawPreview: raw.slice(0, 500),
-      });
-      return {
-        overallVerdict: 'pass',
-        items: draft.questions.map((_question, itemIndex) => ({
-          itemIndex,
-          severity: 'ok' as const,
-          issues: [],
-        })),
-      };
+      return verifyDiagramQuizCriticResponse(
+        raw, context.sourceContent.content, draft.questions,
+      );
+    } catch {
+      logger.warn('Diagram quiz critic returned invalid verification', { jobId: context.jobId });
+      // Retry verification in the critic loop without editing a draft on invalid feedback.
+      return { overallVerdict: 'fail', items: [] };
     }
   },
 };
@@ -278,7 +277,13 @@ export const diagramQuizRefinerStrategy = {
     try {
       const refined = await LlmGenerationService.refineDiagramQuiz(context.userId, {
         sourceContent: context.sourceContent,
-        draft,
+        draft: {
+          ...draft,
+          questions: draft.questions.map((question) => ({
+            ...question,
+            diagrams: question.diagrams.map((diagram) => restoreMermaidFullLabels(diagram)),
+          })),
+        },
         criticResult,
         failingQuestionIndexes: failingIndexes,
         enhancedPrompt: context.enhancedPrompt,
@@ -289,7 +294,19 @@ export const diagramQuizRefinerStrategy = {
         capability: routeCapability,
         durationMs: Date.now() - startedAt,
       });
-      return refined;
+      return {
+        ...refined,
+        questions: refined.questions.map((question, index) => {
+          const original = draft.questions[index];
+          if (!failingIndexes.includes(index)) return original;
+          return {
+            ...question,
+            diagrams: question.diagrams.map((diagram, option) =>
+              restoreMermaidFullLabels(diagram, original.diagrams[option]),
+            ),
+          };
+        }),
+      };
     } catch (error) {
       logger.warn('Diagram quiz refine failed; keeping pre-refine draft', {
         error: error instanceof Error ? error.message : String(error),

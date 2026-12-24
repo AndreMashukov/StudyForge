@@ -134,19 +134,25 @@ describe('diagram quiz source excerpts', () => {
     });
   });
 
-  it('does not split a Unicode character at the diagram critic excerpt limit', async () => {
-    const prefix = 'a'.repeat(11997) + '🚀';
-    generateExternalProviderTextMock.mockResolvedValue('{"overallVerdict":"pass","items":[]}');
+  it('includes relevant late source passages and no stored key or hint for the critic', async () => {
+    const fact = 'The benchmark used 990 tokens for graph memory.';
+    generateExternalProviderTextMock.mockResolvedValue('{"items":[]}');
 
     await LlmGenerationService.runDiagramQuizCritic('user-1', {
-      sourceContent: { ...content, content: `${prefix}🧑after` },
-      draft: { title: 'Diagram quiz', questions: [] },
+      sourceContent: { ...content, content: `${'Irrelevant introduction. '.repeat(800)}${fact}` },
+      draft: { title: 'Diagram quiz', questions: [{
+        question: 'Which benchmark diagram shows graph memory tokens?',
+        diagrams: ['A', 'B', 'C', 'D'],
+        correctAnswer: 0,
+        hint: 'Do not show this hint',
+      }] },
     });
 
     const prompt: string = generateExternalProviderTextMock.mock.calls[0][1];
-    expect(prompt).toContain(`Source excerpt (truncated):\n${prefix}\n`);
-    expect(prompt).not.toContain('after');
-    expect(prompt).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/);
+    expect(prompt).toContain(fact);
+    expect(prompt).toContain('"questionId":"quiz_item_1"');
+    expect(prompt).not.toContain('correctAnswer');
+    expect(prompt).not.toContain('Do not show this hint');
   });
 
   it('does not split a Unicode character at the diagram rebalance excerpt limit', async () => {

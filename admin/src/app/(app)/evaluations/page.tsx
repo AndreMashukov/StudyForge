@@ -1,3 +1,4 @@
+import { ARTIFACT_EVALUATION_RUBRIC } from '@shared-types';
 import Link from 'next/link';
 import {
   ArrowDownToLine,
@@ -118,7 +119,9 @@ export default async function EvaluationsPage({
       (!filters.to || row.generationAt.slice(0, 10) <= filters.to),
   );
   // A pending or unavailable re-evaluation should leave the last meaningful result visible.
-  const latest = selectEvaluationResultsForMetrics(filtered);
+  const latest = selectEvaluationResultsForMetrics(
+    filtered.filter((row) => row.rubricVersion === ARTIFACT_EVALUATION_RUBRIC),
+  );
   const summary = computeSummary(latest);
   const pageSize = 25;
   const eligiblePage = Number(filters.page) || 1;
@@ -385,6 +388,11 @@ export default async function EvaluationsPage({
                   </TableCell>
                   <TableCell>
                     <EvaluationStatus evaluation={row} />
+                    {row.rubricVersion !== ARTIFACT_EVALUATION_RUBRIC && (
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        Earlier rubric
+                      </p>
+                    )}
                   </TableCell>
                   <TableCell>
                     <Link

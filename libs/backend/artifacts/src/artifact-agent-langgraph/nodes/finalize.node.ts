@@ -1,4 +1,5 @@
 /** LangGraph node: finalize the artifact and set the terminal outcome. */
+import { DIAGRAM_QUIZ_VERIFICATION_FAILURE_MESSAGE } from '../../artifact-errors';
 import { ARTIFACT_PIPELINE_STATE_KEYS } from '../../artifact-pipeline-state-keys';
 import type {
   ArtifactAgentFailure,
@@ -33,7 +34,7 @@ export type FinalizeNodeResult = Partial<DiagramQuizState>;
  * Emits `node_enter` and `node_exit` structured log lines with `jobId`.
  */
 export async function finalizeNode(
-  state: typeof DiagramQuizStateValue.State
+  state: typeof DiagramQuizStateValue.State,
 ): Promise<FinalizeNodeResult> {
   logNodeEnter(NODE_NAME, state);
   try {
@@ -62,32 +63,39 @@ export async function finalizeNode(
     // on budget exhaustion; detect that case here so a draft that still
     // holds blocker gate failures is not persisted as a successful
     // artifact.
-    let gateFailures =
-      state[ARTIFACT_PIPELINE_STATE_KEYS.gateFailures] ?? [];
+    const criticResult = state[ARTIFACT_PIPELINE_STATE_KEYS.criticResult];
+    let gateFailures = state[ARTIFACT_PIPELINE_STATE_KEYS.gateFailures] ?? [];
     if (draft !== undefined && definition.gates?.length) {
       const gateResult = await runArtifactGates(
         definition.gates,
-        draft,
+        definition.critic ? structuredClone(draft) : draft,
         context as Parameters<typeof runArtifactGates>[2],
       );
       gateFailures = gateResult.failures;
     }
     const hasBlockers = hasBlockerFailures(gateFailures);
+    const unverified =
+      Boolean(definition.critic) &&
+      criticResult?.overallVerdict !== 'pass';
     if (diagnostics) {
       mergeFailuresIntoDiagnostics(diagnostics, gateFailures);
+      if (criticResult) diagnostics.criticIssues = criticResult;
     }
     const shouldFail =
       outcome === 'failed' ||
       draft === undefined ||
       diagnostics === undefined ||
-      hasBlockers;
+      hasBlockers ||
+      unverified;
     const resolvedFailureMessage =
       failureMessage ??
       (hasBlockers
-        ? 'Gate blockers remained after the repair loop finished'
+        ? DIAGRAM_QUIZ_VERIFICATION_FAILURE_MESSAGE
         : draft === undefined
           ? 'Artifact draft was not produced'
-          : 'Diagram-quiz pipeline failed without a message');
+          : unverified
+            ? DIAGRAM_QUIZ_VERIFICATION_FAILURE_MESSAGE
+            : 'Diagram-quiz pipeline failed without a message');
 
     if (shouldFail) {
       const failure: ArtifactAgentFailure = {

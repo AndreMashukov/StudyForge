@@ -94,6 +94,17 @@ describe('generateDiagramQuizChunked', () => {
     vi.restoreAllMocks();
   });
 
+  it('strips model tooltips before any generated option can be persisted', async () => {
+    resolveTextRouteMock.mockResolvedValue({
+      resolution: { route: { model: 'gemini-test', providerType: 'gemini' } },
+      usesExternalProvider: false,
+    });
+    const diagrams = ['flowchart TD\n  A[Start] --> B[End]\n  click B "#" "This option is wrong"', 'B', 'C', 'D'];
+    generateDiagramQuizDirectMock.mockResolvedValue({ title: 'Quiz', questions: [{ question: 'Which?', diagrams, correctAnswer: 0 }] });
+    const result = await generateDiagramQuizChunked('user-1', content);
+    expect(result.questions[0].diagrams[result.questions[0].correctAnswer]).toBe('flowchart TD\n  A[Start] --> B[End]');
+  });
+
   it('shuffles external-provider diagrams and keeps the answer key on the correct diagram', async () => {
     resolveTextRouteMock.mockResolvedValue({
       resolution: { route: { model: 'Qwen/Qwen3.8-Flash', providerType: 'together' } },

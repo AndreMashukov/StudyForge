@@ -1,3 +1,4 @@
+import { ARTIFACT_EVALUATION_RUBRIC } from '@shared-types';
 import { onTaskDispatched } from 'firebase-functions/v2/tasks';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { defineSecret } from 'firebase-functions/params';
@@ -62,6 +63,7 @@ export const processArtifactEvaluation = onTaskDispatched<{
       });
       const saved = await updateClaimedEvaluation(id, executionId, {
         status: result.issues.length ? 'partial' : 'completed',
+        rubricVersion: ARTIFACT_EVALUATION_RUBRIC,
         result,
         leaseUntil: 0,
         retryAfter: 0,
