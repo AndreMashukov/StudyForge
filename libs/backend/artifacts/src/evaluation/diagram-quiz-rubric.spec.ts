@@ -1,8 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   buildDiagramQuizRubricItem,
   diagramQuizGateRubricAnswers,
   mergeQuizRubricAnswers,
+  requestDiagramQuizRubric,
   verifyDiagramQuizRubric,
 } from './diagram-quiz-rubric';
 import { evaluateCriticMisses } from './evaluate-diagram-quiz';
@@ -273,6 +274,61 @@ describe('diagram quiz rubric regression cases', () => {
         },
       ],
     });
+  });
+
+  it('requests all seven decisions for each exact ID using the provider schema', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      Response.json({
+        model: 'test-reviewer',
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                items: [
+                  {
+                    questionId: 'tcp-1',
+                    grounding: {
+                      support: 'explicit',
+                      sourceExcerpt: tcpSource[0],
+                      explanation: null,
+                    },
+                    checks: {
+                      distractor_quality: 'pass',
+                      source_grounding: 'pass',
+                      unique_answer: 'pass',
+                      visual_clues: 'pass',
+                      instruction_adherence: 'unclear',
+                      hint_quality: 'pass',
+                      pedagogical_quality: 'pass',
+                    },
+                  },
+                ],
+              }),
+            },
+          },
+        ],
+      }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const result = await requestDiagramQuizRubric(
+        'test-key',
+        [handshake],
+        '',
+      );
+      const request = JSON.parse(String(fetchMock.mock.lastCall?.[1]?.body));
+      const schema =
+        request.response_format.json_schema.schema.properties.items.items;
+      expect(schema.properties.questionId.enum).toEqual(['tcp-1']);
+      expect(schema.properties.checks.required).toHaveLength(7);
+      expect(result.sourceAssessments[0]).toMatchObject({
+        questionIndex: 0,
+        support: 'explicit',
+      });
+      expect(result.quality.source_grounding.choice).toBe('pass');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('does not trust duplicated question IDs', () => {
