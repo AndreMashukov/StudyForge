@@ -8,6 +8,7 @@ import {
   claimEvaluation,
   updateClaimedEvaluation,
   readEvaluationSettings,
+  requestTerminalEvaluation,
   EvaluationBudgetExceeded,
   MAX_EVALUATION_ATTEMPTS,
   reconcileArtifactEvaluations,
@@ -56,6 +57,21 @@ export const processArtifactEvaluation = onTaskDispatched<{
     }
     const { evaluation, executionId } = claim;
     try {
+      if (evaluation.rubricVersion !== ARTIFACT_EVALUATION_RUBRIC) {
+        await requestTerminalEvaluation({
+          userId: evaluation.userId,
+          recordId: evaluation.recordId,
+          jobId: evaluation.jobId,
+          generationStatus: evaluation.generationStatus,
+          generationAt: evaluation.generationAt,
+        });
+        await updateClaimedEvaluation(id, executionId, {
+          status: 'skipped',
+          leaseUntil: 0,
+          lastError: 'Queued again under the current rubric',
+        });
+        return;
+      }
       const result = await evaluateDiagramQuiz({
         evaluation,
         apiKey: evaluationApiKey.value(),
@@ -63,7 +79,6 @@ export const processArtifactEvaluation = onTaskDispatched<{
       });
       const saved = await updateClaimedEvaluation(id, executionId, {
         status: result.issues.length ? 'partial' : 'completed',
-        rubricVersion: ARTIFACT_EVALUATION_RUBRIC,
         result,
         leaseUntil: 0,
         retryAfter: 0,

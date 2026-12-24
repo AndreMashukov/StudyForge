@@ -15,6 +15,7 @@ import {
 import { notFound } from 'next/navigation';
 import type {
   IArtifactEvaluationAnswer,
+  IArtifactEvaluationFinding,
   IArtifactEvaluationResult,
 } from '@shared-types';
 import { AdminPageHeader } from '@admin/components/layout/AdminPageHeader';
@@ -119,12 +120,60 @@ function verdictTone(choice: string): StatusTone {
   return 'neutral';
 }
 
+const RUBRIC_LABELS: Record<string, string> = {
+  critic_quality: 'Critic misses',
+  source_grounding: 'Source grounding',
+  unique_answer: 'Answer uniqueness',
+  visual_clues: 'Visual balance',
+};
+
+interface IFindingEvidenceProps {
+  finding: IArtifactEvaluationFinding;
+  evaluationId?: string;
+}
+
+function FindingEvidence({ finding, evaluationId }: IFindingEvidenceProps) {
+  const question = finding.questionIndex + 1;
+  return (
+    <div className="min-w-0 space-y-2 rounded-lg border border-border/60 bg-muted/25 p-3">
+      {evaluationId && (
+        <Link
+          className="font-medium text-primary hover:underline"
+          href={`/evaluations/${evaluationId}?tab=questions#question-${question}`}
+        >
+          Question {question}
+        </Link>
+      )}
+      <p className="break-words text-foreground">{finding.explanation}</p>
+      <dl className="grid gap-2 sm:grid-cols-2">
+        {finding.optionExcerpts.map(({ option, excerpt }) => (
+          <div key={option} className="min-w-0 rounded-md bg-muted/60 p-2">
+            <dt className="font-medium text-foreground">Option {option}</dt>
+            <dd className="mt-1 whitespace-pre-wrap break-words font-mono">{excerpt}</dd>
+          </div>
+        ))}
+      </dl>
+      {[
+        ['Question or hint', finding.questionExcerpt],
+        ['Source excerpt', finding.sourceExcerpt],
+        ['Effective instruction', finding.instructionExcerpt],
+      ].map(([label, excerpt]) => excerpt && (
+        <div key={label} className="space-y-1 border-l-2 border-border pl-2">
+          <p className="font-medium text-foreground">{label}</p>
+          <blockquote className="whitespace-pre-wrap break-words">{excerpt}</blockquote>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 interface IRubricProps {
   values: Record<string, IArtifactEvaluationAnswer>;
   traceUrl?: string;
+  evaluationId: string;
 }
 
-function Rubric({ values, traceUrl }: IRubricProps) {
+function Rubric({ values, traceUrl, evaluationId }: IRubricProps) {
   const entries = Object.entries(values);
   if (!entries.length)
     return (
@@ -135,27 +184,37 @@ function Rubric({ values, traceUrl }: IRubricProps) {
   return (
     <div className="divide-y divide-border/60">
       {entries.map(([key, answer]) => (
-        <div
-          key={key}
-          className="flex items-start justify-between gap-4 py-3 first:pt-0 last:pb-0"
-        >
-          <div className="min-w-0 space-y-1.5">
+        <div key={key} className="space-y-2 py-3 first:pt-0 last:pb-0">
+          <div className="flex flex-wrap items-start justify-between gap-2">
             <p className="text-sm font-medium capitalize">
-              {key.replaceAll('_', ' ')}
+              {RUBRIC_LABELS[key] ?? key.replace(/_\d+$/, '').replaceAll('_', ' ')}
             </p>
+            <div className="flex items-center gap-2">
+              <StatusBadge tone={verdictTone(answer.choice)} className="capitalize">
+                {answer.choice === 'unclear' ? 'Inconclusive' : answer.choice.replaceAll('_', ' ')}
+              </StatusBadge>
+              {answer.confidence !== null && (
+                <span className="text-xs tabular-nums text-muted-foreground">
+                  {confidence(answer)} confidence
+                </span>
+              )}
+            </div>
+          </div>
+          {!!answer.findings?.length && (
+            <details className="text-xs text-muted-foreground">
+              <summary className="w-fit cursor-pointer hover:text-foreground">
+                {answer.findings.length} {answer.findings.length === 1 ? 'finding' : 'findings'}
+              </summary>
+              <div className="mt-2 space-y-2">
+                {answer.findings.map((finding, index) => (
+                  <FindingEvidence key={index} finding={finding} evaluationId={evaluationId} />
+                ))}
+              </div>
+            </details>
+          )}
+          {(!answer.findings?.length || answer.evidence.some(({ runId }) => runId)) && (
             <Evidence answer={answer} traceUrl={traceUrl} />
-          </div>
-          <div className="flex shrink-0 flex-col items-end gap-1">
-            <StatusBadge
-              tone={verdictTone(answer.choice)}
-              className="capitalize"
-            >
-              {answer.choice.replaceAll('_', ' ')}
-            </StatusBadge>
-            <span className="text-xs tabular-nums text-muted-foreground">
-              {confidence(answer)} confidence
-            </span>
-          </div>
+          )}
         </div>
       ))}
     </div>
@@ -226,6 +285,7 @@ function GateFindings({
             <span className="break-all text-muted-foreground">
               {failure.path ?? 'Quiz'}
             </span>
+            {failure.message && <p className="basis-full break-words text-muted-foreground">{failure.message}</p>}
           </li>
         ))}
       </ul>
@@ -280,6 +340,8 @@ export default async function ArtifactEvaluationDetailPage({
   const warningCount =
     result?.gateFailures.filter((failure) => failure.severity === 'warning')
       .length ?? 0;
+  const criticSteps = result?.trajectorySteps?.filter(({ name, durationMs }) => name === 'critic' && durationMs !== undefined) ?? [];
+  const criticDurationMs = criticSteps.reduce((total, step) => total + (step.durationMs ?? 0), 0);
   const questionCount = result?.questionCount ?? quiz?.questions.length ?? 0;
   const qualityValues = Object.values(result?.quality ?? {});
   const qualityPassed = qualityValues.filter(
@@ -331,8 +393,10 @@ export default async function ArtifactEvaluationDetailPage({
           role="status"
           className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm"
         >
-          This run used an earlier rubric that could misidentify questions.
-          Current dashboard metrics use the corrected rubric.
+          {evaluation.rubricVersion === 'diagram-quiz-v1'
+            ? 'This run used an earlier rubric that could misidentify questions.'
+            : 'This run predates the rubric with validated source and diagram excerpts.'}
+          {' '}Current dashboard metrics use the latest rubric.
         </p>
       )}
       {quizMissing && (
@@ -431,7 +495,7 @@ export default async function ArtifactEvaluationDetailPage({
                 </CardDescription>
               </CardHeader>
               <CardContent className="px-5 pb-5">
-                <Rubric values={result?.quality ?? {}} traceUrl={traceUrl} />
+                <Rubric values={result?.quality ?? {}} traceUrl={traceUrl} evaluationId={evaluationId} />
               </CardContent>
             </Card>
             <div className="min-w-0 space-y-4">
@@ -543,7 +607,8 @@ export default async function ArtifactEvaluationDetailPage({
               <dl className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
                 <Field label="Generator" value={result?.generationModel} />
                 <Field label="Agent model" value={result?.agentModel} />
-                <Field label="Evaluator" value={evaluation.model} />
+                <Field label="Blind answer judge" value={evaluation.model} />
+                {result?.rubricModel && <Field label="Rubric reviewer" value={result.rubricModel} />}
                 <Field label="Rubric" value={evaluation.rubricVersion} />
                 <Field
                   label="Generation date"
@@ -568,7 +633,13 @@ export default async function ArtifactEvaluationDetailPage({
                       : undefined
                   }
                 />
-                <Field label="Attempts" value={evaluation.attempts} />
+                {criticSteps.length > 0 && (
+                  <>
+                    <Field label="Critic time" value={`${(criticDurationMs / 1000).toFixed(1)}s`} />
+                    <Field label="Critic rounds" value={criticSteps.length} />
+                  </>
+                )}
+                <Field label="Evaluation attempts" value={evaluation.attempts} />
               </dl>
               {!!result?.issues.length && (
                 <ul className="mt-4 list-disc space-y-1 border-t border-border/60 pt-4 pl-5 text-sm text-muted-foreground">
@@ -635,6 +706,10 @@ export default async function ArtifactEvaluationDetailPage({
             const judged = answers.find(
               (entry) => entry.questionIndex === index,
             );
+            const sourceAssessment = result?.sourceAssessments?.find(({ questionIndex }) => questionIndex === index);
+            const findings = Object.entries(result?.quality ?? {}).flatMap(([criterion, answer]) =>
+              (answer.findings ?? []).filter(({ questionIndex }) => questionIndex === index).map((finding) => ({ criterion, finding })),
+            );
             const failures =
               result?.gateFailures.filter((failure) =>
                 failure.path?.startsWith(`questions[${index}]`),
@@ -700,6 +775,23 @@ export default async function ArtifactEvaluationDetailPage({
                   {judged && (
                     <Evidence answer={judged.answer} traceUrl={traceUrl} />
                   )}
+                  {sourceAssessment && (
+                    <div className="space-y-2 rounded-lg border border-border/60 p-3 text-sm">
+                      <p className="font-medium">
+                        Source support · {sourceAssessment.support === 'unclear' ? 'inconclusive' : sourceAssessment.support}
+                      </p>
+                      {sourceAssessment.sourceExcerpt && (
+                        <blockquote className="break-words text-muted-foreground">{sourceAssessment.sourceExcerpt}</blockquote>
+                      )}
+                      {sourceAssessment.explanation && <p>{sourceAssessment.explanation}</p>}
+                    </div>
+                  )}
+                  {findings.map(({ criterion, finding }, index) => (
+                    <div key={index} className="space-y-2 text-xs text-muted-foreground">
+                      <p className="font-medium capitalize">{RUBRIC_LABELS[criterion] ?? criterion.replaceAll('_', ' ')}</p>
+                      <FindingEvidence finding={finding} />
+                    </div>
+                  ))}
                   <GateFindings failures={failures} />
                   {question && (
                     <DiagramPreview
@@ -905,7 +997,7 @@ export default async function ArtifactEvaluationDetailPage({
               <CardTitle className="text-lg">Trajectory rubric</CardTitle>
             </CardHeader>
             <CardContent className="px-5 pb-5">
-              <Rubric values={result?.trajectory ?? {}} traceUrl={traceUrl} />
+              <Rubric values={result?.trajectory ?? {}} traceUrl={traceUrl} evaluationId={evaluationId} />
             </CardContent>
           </Card>
         </div>

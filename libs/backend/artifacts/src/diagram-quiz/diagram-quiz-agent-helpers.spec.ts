@@ -62,6 +62,8 @@ function response(optionB: 'supported' | 'contradicted') {
           D: 'contradicted',
         },
         sourceQuote: source,
+        sourceSupport: 'explicit',
+        distractorIssues: [],
       },
     ],
   });
@@ -104,6 +106,62 @@ describe('diagram quiz duplicate options', () => {
     await expect(diagramQuizMermaidGate.run(candidate, context)).resolves.toEqual([]);
   });
 
+  it('finds the reversed-but-equivalent Tzivia association while preserving direction-sensitive questions', async () => {
+    const candidate = structuredClone(draft);
+    const question = candidate.questions[0];
+    question.question = 'Which diagram best represents the memory strategies compared in the source, including retrieval units and weaknesses?';
+    question.diagrams = [
+      'flowchart TD\nV[Vector Retrieval] --> U[Similar chunks]\nV --> W[Heavy maintenance]',
+      'flowchart TD\nU[Similar chunks] --> V[Vector Retrieval]\nW[Loses relations] --> V',
+      'flowchart TD\nV[Vector Retrieval] --> U[Similar chunks]\nV --> W[Loses relations]',
+      'flowchart TD\nV[Vector Retrieval] --> U[Whole conversation]\nV --> W[Heavy maintenance]',
+    ];
+    question.correctAnswer = 2;
+    await expect(diagramQuizMermaidGate.run(candidate, context)).resolves.toEqual([
+      expect.objectContaining({
+        gateId: 'duplicateOptions',
+        message: expect.stringContaining('same factual pairings'),
+        repairTarget: expect.objectContaining({ questionIndex: 0, diagramIndex: 1 }),
+      }),
+    ]);
+    question.question = 'Which diagram represents the same concepts and the specified arrow direction?';
+    await expect(diagramQuizMermaidGate.run(candidate, context)).resolves.toEqual([]);
+  });
+
+  it('routes the TCP zero-window ornament outlier to whole-question repair', async () => {
+    const candidate = structuredClone(draft);
+    const question = candidate.questions[0];
+    question.question = 'Which diagram best shows TCP flow control with a zero-window situation?';
+    question.diagrams = [
+      'flowchart LR\nS[📤 Sender] -->|window probe 🔍| R[📥 Receiver]\nR -->|window opens ✅| S',
+      'flowchart LR\nS[📤 Sender] -->|FIN| R[📥 Receiver]\nR -->|window opens ✅| S',
+      'flowchart LR\nR[📥 Receiver] -->|window probe 🔍| S[📤 Sender]\nS -->|window opens ✅| R',
+      'flowchart LR\nR[📥 Receiver] -->|window probe 🔍| S[📤 Sender]\nR -->|window opens ✅| S',
+    ];
+    const failures = await diagramQuizMermaidGate.run(candidate, context);
+    expect(failures).toEqual([
+      expect.objectContaining({
+        gateId: 'visualComplexity', repairTarget: expect.objectContaining({ questionIndex: 0, diagramIndex: 1 }),
+      }),
+    ]);
+    rebalance.mockResolvedValue(question.diagrams);
+    await diagramQuizRepairStrategy.repair(candidate, failures, context, diagnostics());
+    expect(rebalance).toHaveBeenCalledWith(
+      'user', expect.objectContaining({ validationError: expect.stringContaining('decorative icon count') }),
+    );
+  });
+
+  it('accepts different labels and topic-appropriate icons with the same visual weight', async () => {
+    const candidate = structuredClone(draft);
+    candidate.questions[0].diagrams = [
+      'flowchart LR\nA[🚪 CLOSED] --> B[📥 SYN-RECEIVED] --> C[✅ ESTABLISHED]',
+      'flowchart LR\nC[✅ ESTABLISHED] --> B[📤 SYN-SENT] --> A[🚪 CLOSED]',
+      'flowchart LR\nA[🚪 CLOSED] --> B[📤 SYN-SENT] --> C[✅ ESTABLISHED]',
+      'flowchart LR\nA[🚪 CLOSED] --> B[👂 LISTEN] --> C[✅ ESTABLISHED]',
+    ];
+    await expect(diagramQuizMermaidGate.run(candidate, context)).resolves.toEqual([]);
+  });
+
   it('ignores real style directives and repairs the distractor with all four options and the key', async () => {
     const candidate = structuredClone(draft);
     const question = candidate.questions[0];
@@ -113,7 +171,7 @@ describe('diagram quiz duplicate options', () => {
     const failures = await diagramQuizMermaidGate.run(candidate, context);
     expect(failures).toEqual([expect.objectContaining({
       gateId: 'duplicateOptions',
-      repairTarget: { questionIndex: 0, diagramIndex: 0 },
+      repairTarget: expect.objectContaining({ questionIndex: 0, diagramIndex: 0 }),
     })]);
     critique.mockClear();
     await expect(

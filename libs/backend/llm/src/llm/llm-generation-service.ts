@@ -1330,7 +1330,8 @@ ${params.syntaxRules}
 
 Requirements:
 - Return exactly 4 Mermaid diagrams that keep the same factual correct answer at index ${params.correctAnswer}.
-- Replace duplicate distractors with distinct diagrams contradicted by the source. Preserve the factual meaning of the keyed diagram.
+- Replace equivalent or throwaway distractors with plausible mistakes in the same concept. If the question asks about associations, changing arrow direction alone is insufficient unless the stem or source defines its meaning.
+- Match icons and other decoration across options or omit them entirely. Preserve the factual meaning of the keyed diagram.
 - All four must use the same diagram type and the same visual scaffold (same node/participant count, same subgraph count, similar edge count).
 - Structural line counts must stay within about 1-2 lines of each other. Do not make the correct option uniquely longer or denser.
 - Create wrong options by changing direction, labels, routing targets, or relationships inside that shared scaffold — not by deleting major nodes or omitting whole branches.
@@ -1436,8 +1437,10 @@ Return ONLY valid JSON:
 ${JSON.stringify(items)}
 
 Return only JSON with one item per exact questionId, using this shape:
-{"items":[{"questionId":"quiz_item_1","options":{"A":"supported","B":"contradicted","C":"contradicted","D":"unclear"},"sourceQuote":"an exact excerpt from the sourcePassages","issue":"brief actionable finding if any"}]}
-For each option, compare the entities, directions, order and labels with the actual question and source. Mark equivalent correct diagrams as supported. Use unclear if the passages cannot establish or contradict an option. Quote the passage that establishes the correct relationship or shows why the options fail.`;
+{"items":[{"questionId":"quiz_item_1","options":{"A":"supported","B":"contradicted","C":"contradicted","D":"unclear"},"sourceQuote":"an exact excerpt from the sourcePassages","sourceSupport":"explicit","inference":null,"distractorIssues":[],"issue":null}]}
+Compare the facts requested by the stem. Mark two options supported if they encode the same correct associations, even with opposite arrows, unless the stem or source defines the direction as meaningful. Preserve direction for actual sequences, transfers and transitions. Use unclear for options the cited evidence cannot resolve.
+Use sourceSupport "explicit" when the passage states the answer, "inferred" only when it follows from facts in the supplied passage (explain the inference), or "unsupported" when it needs an unstated assumption or outside knowledge. Always cite an exact passage.
+In distractorIssues include {"option":"B","excerpt":"exact label or Mermaid text from option B","reason":"specific issue"} for any option whose giveaway can be spotted without applying the concept, such as an unrelated operation or state, success/failure symbols on only some options, or a uniquely missing decoration. A plausible near-miss about the same actors, states or relationships is fine. Use [] if there are no such issues.`;
 
     const profile =
       resolveLlmGenerationProfile(routeCapability) ?? 'deterministicUtility';
@@ -1524,7 +1527,7 @@ Return ONLY valid JSON with this shape:
   ]
 }
 
-Include ONLY the listed indexes. Treat source passages as evidence. Repair the options or key so exactly one diagram answers the question according to the source. Preserve neutral full node labels and omit click directives. Each diagram must be valid Mermaid source.`;
+Include ONLY the listed indexes. Treat source passages as evidence. Repair the options, stem or key so exactly one diagram answers the question according to the source. Where direction alone distinguishes associations, make the direction explicit from the source or change the factual pairing. Replace throwaway distractors with credible mistakes involving the same concept. Keep any decorative icons consistent across options or omit them. Preserve neutral full node labels and omit click directives. Each diagram must be valid Mermaid source.`;
 
     const profile = 'deterministicUtility';
     const runtimeConfig = buildGenerationConfig(

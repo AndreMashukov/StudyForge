@@ -1,11 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { IArtifactEvaluation } from '@shared-types';
+import { ARTIFACT_EVALUATION_RUBRIC, type IArtifactEvaluation } from '@shared-types';
 
 const mocks = vi.hoisted(() => ({
   get: vi.fn(),
   getDocumentContent: vi.fn(),
   reserve: vi.fn(),
   request: vi.fn(),
+  rubric: vi.fn(),
   runGates: vi.fn(),
   schemaGate: vi.fn(),
 }));
@@ -21,6 +22,10 @@ vi.mock('./evaluation-store', () => ({
 vi.mock('./evaluation-judge', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./evaluation-judge')>()),
   requestEvaluationDecisions: mocks.request,
+}));
+vi.mock('./diagram-quiz-rubric', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./diagram-quiz-rubric')>()),
+  requestDiagramQuizRubric: mocks.rubric,
 }));
 vi.mock('../artifact-definition', () => ({ runArtifactGates: mocks.runGates }));
 vi.mock('../diagram-quiz/diagram-quiz-gates', () => ({
@@ -42,7 +47,7 @@ const evaluation: IArtifactEvaluation = {
   generationStatus: 'completed',
   generationAt: now,
   status: 'running',
-  rubricVersion: 'diagram-quiz-v2',
+  rubricVersion: ARTIFACT_EVALUATION_RUBRIC,
   attempts: 3,
   createdAt: now,
   updatedAt: now,
@@ -50,6 +55,14 @@ const evaluation: IArtifactEvaluation = {
 };
 
 describe('post-generation artifact evaluation', () => {
+  function mockDetailedRubric() {
+    mocks.rubric.mockResolvedValue({
+      quality: { hint_quality: { choice: 'pass', confidence: null, evidence: [] } },
+      sourceAssessments: [],
+      model: 'rubric-model',
+      inputTokens: 20,
+    });
+  }
   it('audits a detached copy and preserves deterministic results when the judge is unavailable', async () => {
     const saved = {
       title: 'Quiz',
@@ -75,6 +88,7 @@ describe('post-generation artifact evaluation', () => {
       return { passed: true, failures: [] };
     });
     mocks.request.mockRejectedValue(new Error('Provider unavailable'));
+    mocks.rubric.mockRejectedValue(new Error('Provider unavailable'));
     const result = await evaluateDiagramQuiz({
       evaluation,
       apiKey: 'test-key',
@@ -106,6 +120,7 @@ describe('post-generation artifact evaluation', () => {
     mocks.schemaGate.mockResolvedValue([]);
     mocks.runGates.mockResolvedValue({ passed: true, failures: [] });
     mocks.request.mockReset();
+    mockDetailedRubric();
     mocks.request.mockImplementation(
       async (
         _key,
@@ -138,11 +153,13 @@ describe('post-generation artifact evaluation', () => {
     const first = JSON.stringify(mocks.request.mock.calls[0][2]);
     expect(first).not.toContain('correctAnswer');
     expect(first).not.toContain('Hidden hint');
-    expect(JSON.stringify(mocks.request.mock.calls[1][2])).toContain(
+    expect(mocks.reserve).toHaveBeenLastCalledWith(2);
+    expect(JSON.stringify(mocks.rubric.mock.lastCall?.[1])).toContain(
       'Hidden hint',
     );
   });
   it('excludes choices that cite a different question', async () => {
+    mockDetailedRubric();
     const question = {
       question: 'Choose a diagram',
       diagrams: ['A', 'B', 'C', 'D'],

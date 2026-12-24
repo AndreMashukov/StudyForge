@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const ARTIFACT_EVALUATION_RUBRIC = 'diagram-quiz-v2';
+export const ARTIFACT_EVALUATION_RUBRIC = 'diagram-quiz-v3';
 
 /** Shared identity for automatic requests and historical backfills. */
 export function artifactEvaluationIdentity(
@@ -46,9 +46,33 @@ export const artifactEvaluationVerdictSchema = z.enum([
   'blocker',
   'unavailable',
 ]);
+export const artifactEvaluationSourceSupportSchema = z.enum(['explicit', 'inferred', 'unsupported', 'unclear']);
+
+export const artifactEvaluationFindingSchema = z.object({
+  questionIndex: z.number().int().nonnegative(),
+  explanation: z.string(),
+  optionExcerpts: z.array(z.object({
+    option: z.enum(['A', 'B', 'C', 'D']),
+    excerpt: z.string(),
+  })),
+  questionExcerpt: z.string().optional(),
+  sourceExcerpt: z.string().optional(),
+  instructionExcerpt: z.string().optional(),
+});
+export type IArtifactEvaluationFinding = z.infer<typeof artifactEvaluationFindingSchema>;
+
+export const artifactEvaluationSourceAssessmentSchema = z.object({
+  questionIndex: z.number().int().nonnegative(),
+  support: artifactEvaluationSourceSupportSchema,
+  sourceExcerpt: z.string().optional(),
+  explanation: z.string().optional(),
+});
+export type IArtifactEvaluationSourceAssessment = z.infer<typeof artifactEvaluationSourceAssessmentSchema>;
+
 export const artifactEvaluationAnswerSchema = z.object({
   choice: z.string(),
   confidence: z.number().min(0).max(1).nullable(),
+  findings: z.array(artifactEvaluationFindingSchema).optional(),
   evidence: z.array(
     z.object({
       step: z.string(),
@@ -71,6 +95,7 @@ export type IArtifactEvaluationQuestion = z.infer<
 >;
 export const artifactEvaluationGateSchema = z.object({
   gateId: z.string(),
+  message: z.string().optional(),
   severity: z.enum(['warning', 'blocker']),
   path: z.string().optional(),
 });
@@ -107,6 +132,8 @@ export const artifactEvaluationResultSchema = z.object({
   gatesChecked: z.boolean(),
   questions: z.array(artifactEvaluationQuestionSchema),
   quality: z.record(z.string(), artifactEvaluationAnswerSchema),
+  sourceAssessments: z.array(artifactEvaluationSourceAssessmentSchema).optional(),
+  rubricModel: z.string().optional(),
   trajectory: z.record(z.string(), artifactEvaluationAnswerSchema),
   inputTokens: z.number().int().nonnegative(),
   issues: z.array(z.string()),

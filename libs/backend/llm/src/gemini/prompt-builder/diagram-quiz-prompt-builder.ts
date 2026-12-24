@@ -95,14 +95,14 @@ ${this.getDiagramSyntaxRules()}`;
 - **NEVER** use spaces in \`subgraph\` IDs. Always use camelCase/snake_case for the ID and put the display label in **square brackets**: \`subgraph topFrame["Top Frame"]\`. Do NOT use parentheses for subgraph labels — \`subgraph Init ('1D DP Array')\` is INVALID syntax; use \`subgraph initArray["1D DP Array"]\` instead.
 - **NEVER** use a colon (\`:\`) inside a parenthesis-style node label \`(text)\` — colons inside \`()\` confuse the Mermaid lexer. Use a dash or spell it out: \`(Size - Capacity plus 1)\` instead of \`(Size: Capacity + 1)\`.
 - **NEVER** put a bare negative number directly inside a circle node \`((text))\`. \`A((-1))\` causes a parse error because Mermaid tokenizes \`(-\` as an operator. **Always quote it**: \`A(("-1"))\`.
-- **Visual styling is encouraged**: use \`style\` / \`classDef\` with a shared neutral palette (e.g. \`fill:#2b6cb0,color:#fff\`) and include relevant emojis in node labels for engagement.
+- **Visual styling is encouraged**: use \`style\` / \`classDef\` with a shared neutral palette (e.g. \`fill:#2b6cb0,color:#fff\`) and use neutral icons only when their placement and meaning are consistent across all options. Omit them when parity is difficult.
 - Apply the **same color palette** across all four diagrams in each question. Never use semantic green, red, or blue to mark correct vs incorrect options.
 - When setting \`fill:\`, always set \`color:\` explicitly for readable contrast.
 - Each of the four diagrams for a question should be **visually comparable** (same diagram type when possible) so the question tests understanding, not diagram style.
 - Do not make the correct answer the only diagram with more nodes, subgraphs, labels, or arrows. All four options should use the same scaffold and be within about 1-2 structural lines of each other.
 - For \`sequenceDiagram\`, do **not** emit \`style\` / \`classDef\` / \`class\` lines — Mermaid rejects them there. Keep sequence options balanced with participants and messages only.
 - For \`classDiagram\`, assign named styles using \`cssClass "Reader,Writer" neutral\` after a \`classDef neutral fill:#2b6cb0,color:#fff\` definition. Never use the flowchart assignment \`class Reader,Writer neutral\` in a class diagram. Keep ordinary declarations such as \`class Reader\` and relationships intact.
-- Use concise, neutral node labels. Include the full label text when a label needs detail. The renderer derives hover text from node labels. Do not emit \`click\` directives, links, answer labels, or comments that identify distractors.`;
+- Use concise, neutral node labels. Avoid success and failure symbols. Include the full label text when a label needs detail. The renderer derives hover text from node labels. Do not emit \`click\` directives, links, answer labels, or comments that identify distractors.`;
   }
 
   private static formatContentSection(content: ScrapedContent): string {
@@ -257,7 +257,7 @@ ${optionLines}
 **TASK:** For each question below, output exactly 4 Mermaid diagram strings in array \`diagrams\` (indices 0–3).
 The diagram at \`correctAnswer\` must be factually correct per the source; the other three must be plausible but wrong.
 Ground each correct relationship, direction, and label in the source passages for that question. Use the option plans as guidance. Do NOT repeat the question text inside the diagram unless needed as a short label.
-All four diagrams for a question must be balanced: same diagram type, same visual scaffold, similar node/edge count, and similar label density. Do not make the correct answer longer or more detailed than the distractors; wrong options should be created by changing direction, labels, targets, or relationships inside the same-sized scaffold. Keep every option within about 1-2 structural lines of the others.
+All four diagrams for a question must be balanced: same diagram type, same visual scaffold, similar node/edge count, and similar label density. Do not make the correct answer longer or more detailed than the distractors; wrong options should be created by changing direction, labels, targets, or relationships inside the same-sized scaffold. Keep every option within about 1-2 structural lines of the others. Keep decorative icons and emphasis consistent across options, or omit them. Make every distractor a believable mistake about the same scenario and concept. Reversing arrows is a factual difference only where the question or source establishes their direction.
 
 ${questionBlocks}
 
@@ -282,6 +282,8 @@ For each question provide:
 **OPTION PLAN BALANCE (MANDATORY):**
 - All four \`optionPlans\` must describe the **same scaffold size** (same nodes/participants/subgraphs).
 - Wrong options must differ by label, arrow direction, routing target, or relationship — not by omitting major branches or adding unique extra detail.
+- Ground the keyed option in source facts. If an answer would need outside knowledge, ask about a relationship the source establishes.
+- Use plausible near-misses within the tested concept. State how to read arrows if direction determines the answer. For association questions, change a factual pairing instead of reversing arrows.
 - Never plan a distractor as "missing node/branch" or "extra branch" unless every option keeps the same node count and only the connection/label is wrong.`;
   }
 

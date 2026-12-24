@@ -18,9 +18,11 @@ const response = {
     D: 'contradicted',
   },
   sourceQuote: source,
+  sourceSupport: 'explicit',
+  distractorIssues: [] as { option: string; excerpt: string; reason: string }[],
 };
 
-function verify(item: typeof response & { issue?: string | null }) {
+function verify(item: typeof response & { issue?: string | null; inference?: string }) {
   return verifyDiagramQuizCriticResponse(
     JSON.stringify({ items: [item] }),
     source,
@@ -62,6 +64,33 @@ describe('diagram quiz verification', () => {
         ]),
       ).toThrow('one result per');
     }
+  });
+
+  it('routes obvious TCP distractors to refinement even with a correctly identified key', () => {
+    const result = verifyDiagramQuizCriticResponse(JSON.stringify({ items: [{
+      ...response,
+      distractorIssues: [{ option: 'B', excerpt: 'FIN', reason: 'FIN belongs to teardown, not a zero-window probe.' }],
+    }] }), source, [{
+      ...question, question: 'Which diagram shows a zero-window probe?', diagrams: ['window probe', 'FIN', 'receive probe', 'advertise zero'],
+    }]);
+    expect(result).toMatchObject({
+      overallVerdict: 'revise',
+      items: [{ severity: 'blocker', issues: [expect.stringContaining('FIN belongs to teardown')] }],
+    });
+  });
+
+  it('does not refine on an invented distractor excerpt', () => {
+    expect(() => verify({
+      ...response,
+      distractorIssues: [{ option: 'B', excerpt: 'FIN', reason: 'Irrelevant operation.' }],
+    })).toThrow('outside the flagged diagram');
+  });
+
+  it('requires a source-backed explanation for an inference and rejects unsupported answers', () => {
+    expect(verify({ ...response, sourceSupport: 'inferred', inference: 'The benchmark table gives the per-question cost.' }).overallVerdict)
+      .toBe('pass');
+    expect(verify({ ...response, sourceSupport: 'inferred' }).overallVerdict).toBe('revise');
+    expect(verify({ ...response, sourceSupport: 'unsupported' }).overallVerdict).toBe('revise');
   });
 
   it('accepts null notes and truncates long notes on real findings', () => {

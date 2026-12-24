@@ -12,33 +12,36 @@ flowchart LR
     R --> Q[Cloud Tasks processArtifactEvaluation]
     Q --> V[Read quiz and trace]
     V --> D[Existing deterministic gates on a copy]
-    V --> J[Raven blind and quality judges]
+    V --> J[Raven blind answer judge]
+    V --> F[Rubric reviewer with cited findings]
     V --> P[Raven trajectory judge]
     D --> S[artifactEvaluations record]
     J --> S
+    F --> S
     P --> S
     S --> U[Admin evaluations]
     S --> L[LangSmith feedback]
 ```
 
-- `requestCompletedArtifactEvaluation` handles terminal diagram quiz job updates. `requestExternalDiagramQuizEvaluation` observes quizzes generated inline through the external API when their persisted generation status becomes terminal. The API records its origin in the existing pending quiz write. Stable job/rubric and record/rubric identifiers deduplicate Firestore deliveries and historical backfills.
+- `requestCompletedArtifactEvaluation` handles terminal diagram quiz job updates. The external API uses the same queue. `requestExternalDiagramQuizEvaluation` handles terminal writes from the legacy inline path. Stable job/rubric and record/rubric identifiers deduplicate Firestore deliveries and historical backfills.
 - `enqueueRequestedArtifactEvaluation` enqueues newly created requests only. `processArtifactEvaluation` transactionally claims a request and uses a bounded lease, so concurrent deliveries cannot update each other's results.
 - `reconcileArtifactEvaluationsSchedule` recovers requests whose original enqueue failed, whose worker lease expired, or whose daily request allowance deferred processing. It also retries pending or failed LangSmith feedback using the persisted evaluation result and a separate four-attempt publication limit.
-- Artifact content and original source are read from Firestore and LangSmith. If a historical trace is unavailable, the current source is used where accessible and the evaluation is recorded as partial. Source and final quiz fingerprints identify the evaluated versions. The actual source documents and Mermaid strings remain in their existing systems.
-- The worker applies the existing production gate functions to an in-memory copy. It also detects exact duplicate options and noninteger keys. The v2 blind solver uses a stable ID for each question and receives shuffled choices with the key and hint withheld. Answers citing a different question are excluded and the run is marked partial. A separate rubric evaluates grounding, uniqueness, hints, visual clues in the Mermaid code and instruction adherence. The trajectory rubric covers repair, critic behavior and terminal handling. No generation route is invoked by the evaluator.
-- Missing evidence or model disagreements lead to administrative review. Deterministic blockers receive a blocker verdict. The generator's persisted status remains independent from evaluation status and human review.
+- Artifact content and original source are read from Firestore and LangSmith. If a historical trace is unavailable, the current source is used where accessible and the evaluation is recorded as partial. Source and final quiz fingerprints identify the evaluated versions. Results store bounded, validated excerpts for review.
+- The worker runs the production gates on an in-memory copy. Raven solves shuffled questions by stable ID, with the key and hint withheld. A response citing another question is excluded and the run is marked partial.
+- Rubric v3 uses NVIDIA Nemotron 3.5 Super VL on OpenRouter's free route to return per-question findings. The worker checks cited Mermaid text, source passages, and effective instructions before accepting failures. The rubric distinguishes explicit support, inference, and unsupported claims. Missing or mismatched evidence is inconclusive. The worker associates confirmed rubric findings with the final critic pass and stores those as critic misses.
+- Deterministic blockers receive a blocker verdict. Key disagreements, supported failures, and incomplete evidence appear under Needs review. The evaluator uses its own queue and never invokes the generation route.
 
 ## Administration
 
-Open **AI → Evaluations** in the admin app. Settings contain an automatic evaluation switch (off by default), an independent Raven model, an evaluation request limit per UTC day and an optional extension of retention for evaluated LangSmith traces. The worker reserves the number of planned requests before making calls. A request that would exceed the daily allowance is deferred for the following UTC day. The queue runs at one concurrent dispatch with its own retry configuration.
+Open **AI → Evaluations** in the admin app. Settings contain an automatic evaluation switch (off by default), an independent Raven blind-answer model, a request limit per UTC day that counts both models and an optional extension of retention for evaluated LangSmith traces. The worker reserves the number of planned requests before making calls. A request that would exceed the daily allowance is deferred for the following UTC day. The queue runs at one concurrent dispatch with its own retry configuration.
 
 The dashboard lists the latest 500 evaluation records, with date, model and outcome filters, per-model metrics, daily key-agreement trends, gate issues and pagination. Stored quiz coverage counts all eligible currently stored quizzes within the date and model selection, including quizzes with no evaluation request. Key agreement measures agreement between the blind solver and stored keys. A quiz-level pass means all evaluated questions agree, the deterministic gates have no blockers and the semantic findings have no outstanding concern. Human-review labels remain separate from automated scores.
 
-Use **Evaluate existing quizzes** to queue a backfill of saved diagram quizzes with no evaluation record for the current rubric, including older artifacts with missing generation status. Earlier results remain visible in history, and dashboard aggregates use the current rubric. Re-evaluation creates a separate versioned record and retains prior results. The detail page contains overview, per-question results and lazy Mermaid previews, trajectory evidence and evaluation history. It highlights an artifact whose content fingerprint differs from the evaluated version. Human review can record both a quiz disposition and individual question judgments for calibration.
+Use **Evaluate existing quizzes** to queue a backfill of saved diagram quizzes with no evaluation record for the current rubric, including older artifacts with missing generation status. Earlier results remain visible in history, and dashboard aggregates use the current rubric. Re-evaluation creates a separate versioned record and retains prior results. The detail page shows key agreement, answer uniqueness, visual balance, and critic misses separately. Expand a finding to compare the cited option text, the source or instruction, and the explanation. The Questions tab shows grounding and renders full diagrams on demand. The detail page shows the measured critic time and rounds. It highlights an artifact whose content fingerprint differs from the evaluated version. Human review can record both a quiz disposition and individual question judgments for calibration.
 
 ## Storage and credentials
 
-- `artifactEvaluations/{evaluationId}` contains request state, generation outcome, rubric/model, quiz/source fingerprints, evidence references, judge answers, gate failures and human reviews.
+- `artifactEvaluations/{evaluationId}` contains request state, generation outcome, rubric/model, quiz/source fingerprints, evidence references, reviewed excerpts, judge answers, gate failures and human reviews.
 - `artifactEvaluationUsage/{utcDate}` tracks reserved evaluator requests.
 - `adminSettings/artifactEvaluationSettings` stores the feature switch, model, daily request limit and retention selection.
 
@@ -48,7 +51,11 @@ Before deploying the new Functions, provision the separate Secret Manager secret
 
 The new Firebase Functions are `requestCompletedArtifactEvaluation`, `requestExternalDiagramQuizEvaluation`, `enqueueRequestedArtifactEvaluation`, `processArtifactEvaluation`, and `reconcileArtifactEvaluationsSchedule`. Deploy Firestore rules and these functions together with the admin application using the existing release workflow. The default disabled flag allows staging the release independently of enabling evaluation traffic.
 
-Raven evaluates Mermaid source and its process trace. Admin renders diagrams for human inspection. Automated pixel-level rendering/vision grading and an independently calibrated human-labeled regression dataset remain follow-up improvements.
+The judges work from Mermaid source and the process trace. Admin renders diagrams for human inspection.
+
+## Regression checks
+
+The TCP and Tzivia cases cover correctly grounded handshake and teardown answers, the zero-window throwaway distractor and icon imbalance, an out-of-phase teardown distractor, and equivalent association options with reversed arrows. Replay the same saved quizzes under each rubric for a fair comparison. Compare confirmed defects, false positives, and inconclusive findings against human review. Use the critic round counts and durations from the generation traces to compare generation configurations. Check both median and slow runs before promoting a new model. The saved quiz hash links repeated evaluations of the same version.
 
 ## Verification
 

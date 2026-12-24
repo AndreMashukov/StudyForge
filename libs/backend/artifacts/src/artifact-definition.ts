@@ -56,6 +56,7 @@ export interface ArtifactGateFailure {
   repairTarget?: {
     questionIndex?: number;
     diagramIndex?: number;
+    comparedDiagramIndex?: number;
   };
 }
 

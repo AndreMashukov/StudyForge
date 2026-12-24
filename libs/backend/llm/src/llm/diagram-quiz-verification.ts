@@ -16,6 +16,13 @@ const responseSchema = z.object({
         D: optionVerdict,
       }),
       sourceQuote: z.string(),
+      sourceSupport: z.enum(['explicit', 'inferred', 'unsupported']),
+      inference: z.string().nullish(),
+      distractorIssues: z.array(z.object({
+        option: z.enum(LETTERS),
+        excerpt: z.string().trim().min(3).max(400),
+        reason: z.string().trim().min(1),
+      })).max(4),
       issue: z.string().nullish(),
     }),
   ),
@@ -111,6 +118,18 @@ export function verifyDiagramQuizCriticResponse(
         issues.push(
           'The reviewer did not cite a matching excerpt from the supplied source. Ground the question and diagrams in a specific passage.',
         );
+      }
+      if (item.sourceSupport === 'unsupported' ||
+          (item.sourceSupport === 'inferred' && !item.inference?.trim())) {
+        issues.push('Ground the keyed diagram in the supplied passage. Name the facts that establish any inference and remove assumptions the source cannot support.');
+      }
+      for (const { option, excerpt, reason } of item.distractorIssues) {
+        const diagram = questions[itemIndex].diagrams[LETTERS.indexOf(option)];
+        const citedText = normalizeQuote(excerpt);
+        if (citedText.length < 3 || !normalizeQuote(diagram).includes(citedText)) {
+          throw new Error('Critic cited text outside the flagged diagram');
+        }
+        issues.push(`Option ${option} gives away the answer or is an implausible distractor. ${Array.from(reason).slice(0, 240).join('')}`);
       }
       const note = item.issue?.trim();
       if (issues.length && note) issues.push(Array.from(note).slice(0, 400).join(''));

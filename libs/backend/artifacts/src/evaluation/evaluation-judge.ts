@@ -44,6 +44,12 @@ const responseSchema = z.object({
     .optional(),
 });
 
+export function redactEvaluationText(text: string): string {
+  return text
+    .replace(/\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b/g, '[email]')
+    .replace(/\b(?:sk-or-v1-|sk-proj-|lsv2_pt_|AIza)[A-Za-z0-9_-]{16,}\b/g, '[credential]');
+}
+
 /** Never send provider configuration or account metadata to the evaluator. */
 export function evaluationMessage(
   role: IEvaluationMessage['role'],
@@ -56,13 +62,7 @@ export function evaluationMessage(
       )
     )
       return undefined;
-    if (typeof item !== 'string') return item;
-    return item
-      .replace(/\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b/g, '[email]')
-      .replace(
-        /\b(?:sk-or-v1-|sk-proj-|lsv2_pt_|AIza)[A-Za-z0-9_-]{16,}/g,
-        '[credential]',
-      );
+    return typeof item === 'string' ? redactEvaluationText(item) : item;
   });
   return { role, content };
 }

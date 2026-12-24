@@ -15,6 +15,7 @@ import type {
   ArtifactGateFailure,
 } from '../artifact-definition';
 import type { IDiagramQuizDraft } from './diagram-quiz-types';
+import { diagramQuizAssociationSignature, findDecorativeOptionOutlier } from './diagram-quiz-option-checks';
 
 const MAX_NODES_HEURISTIC = 12;
 const MAX_OPTION_STRUCTURE_LINE_SPREAD = 2;
@@ -231,7 +232,8 @@ async function validateMermaidParse(draft: IDiagramQuizDraft): Promise<ArtifactG
       });
     }
 
-    const matchingOptions = new Map<string, number[]>();
+    const exactOptions = new Map<string, number[]>();
+    const associations = new Map<string, number[]>();
     for (let diagramIndex = 0; diagramIndex < question.diagrams.length; diagramIndex += 1) {
       const diagram = question.diagrams[diagramIndex];
       const result = await validateMermaidDiagram(diagram);
@@ -250,24 +252,49 @@ async function validateMermaidParse(draft: IDiagramQuizDraft): Promise<ArtifactG
         .map((line) => line.trim())
         .filter((line) => line && !STYLE_DIRECTIVE.test(line))
         .join('\n');
-      const matches = matchingOptions.get(signature) ?? [];
-      matches.push(diagramIndex);
-      matchingOptions.set(signature, matches);
+      exactOptions.set(signature, [...(exactOptions.get(signature) ?? []), diagramIndex]);
+      const association = diagramQuizAssociationSignature(
+        question.question, result.sanitized, (line) => STYLE_DIRECTIVE.test(line),
+      );
+      if (association) associations.set(association, [...(associations.get(association) ?? []), diagramIndex]);
     }
 
-    for (const matches of matchingOptions.values()) {
-      if (matches.length < 2) continue;
-      const original = matches.includes(question.correctAnswer) ? question.correctAnswer : matches[0];
-      for (const diagramIndex of matches) {
-        if (diagramIndex === original) continue;
-        failures.push({
-          gateId: 'duplicateOptions',
-          severity: 'blocker',
-          message: `Question ${questionIndex + 1}, diagram ${diagramIndex + 1}: duplicates another option after normalization`,
-          path: `questions[${questionIndex}].diagrams[${diagramIndex}]`,
-          repairTarget: { questionIndex, diagramIndex },
-        });
+    const reported = new Set<number>();
+    const groups = [
+      { options: exactOptions, reason: 'duplicates another option after normalization' },
+      { options: associations, reason: 'shows the same factual pairings as another option; the stem leaves arrow direction unspecified' },
+    ];
+    for (const { options, reason } of groups) {
+      for (const matches of options.values()) {
+        if (matches.length < 2) continue;
+        const original = matches.includes(question.correctAnswer) ? question.correctAnswer : matches[0];
+        for (const diagramIndex of matches) {
+          if (diagramIndex === original || reported.has(diagramIndex)) continue;
+          reported.add(diagramIndex);
+          failures.push({
+            gateId: 'duplicateOptions',
+            severity: 'blocker',
+            message: `Question ${questionIndex + 1}, diagram ${diagramIndex + 1}: ${reason}`,
+            path: `questions[${questionIndex}].diagrams[${diagramIndex}]`,
+            repairTarget: { questionIndex, diagramIndex, comparedDiagramIndex: original },
+          });
+        }
       }
+    }
+
+    const outlier = findDecorativeOptionOutlier(question.diagrams);
+    if (outlier >= 0) {
+      failures.push({
+        gateId: 'visualComplexity',
+        severity: 'blocker',
+        message: `Question ${questionIndex + 1}, diagram ${outlier + 1}: this option differs in decorative icon count or answer-status symbols. Match icon use or omit it across all options.`,
+        path: `questions[${questionIndex}].diagrams[${outlier}]`,
+        repairTarget: {
+          questionIndex,
+          diagramIndex: outlier,
+          comparedDiagramIndex: outlier === 0 ? 1 : 0,
+        },
+      });
     }
   }
 
