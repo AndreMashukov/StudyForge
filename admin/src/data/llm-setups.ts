@@ -21,6 +21,7 @@ import {
   isGenerationKind,
   isGenerationWorkflow,
   isLlmModality,
+  llmModalityRouteSchema,
   PRIMARY_OPENROUTER_CONNECTION_ID,
   PRIMARY_TOGETHER_CONNECTION_ID,
 } from '@shared-types';
@@ -128,12 +129,16 @@ function parseLlmSetup(
     return null;
   }
 
+  const diagramQuizCriticRoute = llmModalityRouteSchema.safeParse(
+    data.diagramQuizCriticRoute,
+  ).data;
   return {
     id,
     name,
     description:
       typeof data.description === 'string' ? data.description : undefined,
     generationRoutes,
+    ...(diagramQuizCriticRoute ? { diagramQuizCriticRoute } : {}),
     updatedAt: typeof data.updatedAt === 'string' ? data.updatedAt : undefined,
     updatedBy: typeof data.updatedBy === 'string' ? data.updatedBy : undefined,
   };
@@ -194,6 +199,24 @@ export async function validateGenerationRoute(
     workflow: route.workflow,
     voice,
   };
+}
+
+function parseRequestedCriticRoute(value: unknown): ILlmModalityRoute {
+  const parsed = llmModalityRouteSchema.safeParse(value);
+  if (!parsed.success) {
+    throw new Error(
+      'Diagram quiz critic: select a provider connection and model.',
+    );
+  }
+  return parsed.data;
+}
+
+async function validateDiagramQuizCriticRoute(
+  input: ILlmModalityRoute,
+): Promise<ILlmModalityRoute> {
+  const route = parseRequestedCriticRoute(input);
+  await validateModalityRoute(route, 'text', 'Diagram quiz critic');
+  return route;
 }
 
 async function normalizeGenerationRoutes(
@@ -301,16 +324,27 @@ export async function createDefaultGenerationRoutes(): Promise<IGenerationRoutes
   return generationRoutes;
 }
 
-async function buildProviderWarnings(
-  generationRoutes: IGenerationRoutes,
-): Promise<string[]> {
+async function buildProviderWarnings(setup: ILlmSetup): Promise<string[]> {
   const catalog = await listProviderConnectionCatalog();
   const warnings: string[] = [];
-  const connectionIds = new Set<string>();
-
-  for (const kind of ALL_GENERATION_KINDS) {
-    connectionIds.add(generationRoutes[kind].connectionId);
+  const routes: {
+    route: ILlmModalityRoute;
+    label: string;
+    modality: LlmModality;
+  }[] = ALL_GENERATION_KINDS.map((kind) => ({
+    route: setup.generationRoutes[kind],
+    label: GENERATION_KIND_METADATA[kind].label,
+    modality: GENERATION_KIND_METADATA[kind].requiredModality,
+  }));
+  const criticRoute = setup.diagramQuizCriticRoute;
+  if (criticRoute) {
+    routes.push({
+      route: criticRoute,
+      label: 'Diagram quiz critic',
+      modality: 'text',
+    });
   }
+  const connectionIds = new Set(routes.map(({ route }) => route.connectionId));
 
   for (const connectionId of connectionIds) {
     const connection = catalog.find((entry) => entry.id === connectionId);
@@ -330,9 +364,7 @@ async function buildProviderWarnings(
     }
   }
 
-  for (const kind of ALL_GENERATION_KINDS) {
-    const route = generationRoutes[kind];
-    const metadata = GENERATION_KIND_METADATA[kind];
+  for (const { route, label, modality } of routes) {
     const connection = catalog.find((entry) => entry.id === route.connectionId);
     if (!connection || connection.availableModels.length === 0) {
       continue;
@@ -341,11 +373,11 @@ async function buildProviderWarnings(
     const modelExists = connection.availableModels.some(
       (model) =>
         model.id === route.model &&
-        model.supportedModalities.includes(metadata.requiredModality),
+        model.supportedModalities.includes(modality),
     );
     if (!modelExists) {
       warnings.push(
-        `${metadata.label}: model "${route.model}" is not in the ${connection.label} catalog for ${metadata.requiredModality}.`,
+        `${label}: model "${route.model}" is not in the ${connection.label} catalog for ${modality}.`,
       );
     }
   }
@@ -354,14 +386,18 @@ async function buildProviderWarnings(
 }
 
 function buildConnectionLabels(
-  generationRoutes: IGenerationRoutes,
+  setup: ILlmSetup,
   catalog: Awaited<ReturnType<typeof listProviderConnectionCatalog>>,
 ): Record<string, string> {
   const labels: Record<string, string> = {};
   const connectionIds = new Set<string>();
 
   for (const kind of ALL_GENERATION_KINDS) {
-    connectionIds.add(generationRoutes[kind].connectionId);
+    connectionIds.add(setup.generationRoutes[kind].connectionId);
+  }
+
+  if (setup.diagramQuizCriticRoute) {
+    connectionIds.add(setup.diagramQuizCriticRoute.connectionId);
   }
 
   for (const connectionId of connectionIds) {
@@ -402,8 +438,8 @@ export async function listLlmSetups(): Promise<IAdminLlmSetupSummary[]> {
     summaries.push({
       ...setup,
       referencedGroupCount: await countGroupsForSetup(doc.id),
-      providerWarnings: await buildProviderWarnings(setup.generationRoutes),
-      connectionLabels: buildConnectionLabels(setup.generationRoutes, catalog),
+      providerWarnings: await buildProviderWarnings(setup),
+      connectionLabels: buildConnectionLabels(setup, catalog),
     });
   }
 
@@ -432,8 +468,8 @@ export async function getLlmSetupById(
   return {
     ...setup,
     referencedGroupCount: await countGroupsForSetup(doc.id),
-    providerWarnings: await buildProviderWarnings(setup.generationRoutes),
-    connectionLabels: buildConnectionLabels(setup.generationRoutes, catalog),
+    providerWarnings: await buildProviderWarnings(setup),
+    connectionLabels: buildConnectionLabels(setup, catalog),
   };
 }
 
@@ -451,6 +487,9 @@ export async function createLlmSetup(
   const generationRoutes = await normalizeGenerationRoutes(
     input.generationRoutes,
   );
+  const diagramQuizCriticRoute = input.diagramQuizCriticRoute
+    ? await validateDiagramQuizCriticRoute(input.diagramQuizCriticRoute)
+    : undefined;
   const now = new Date().toISOString();
   const docRef = getAdminFirestore().collection(LLM_SETUPS_COLLECTION).doc();
 
@@ -459,11 +498,15 @@ export async function createLlmSetup(
     name,
     description: input.description?.trim() || undefined,
     generationRoutes,
+    ...(diagramQuizCriticRoute ? { diagramQuizCriticRoute } : {}),
     updatedAt: now,
     updatedBy: adminUid,
   };
 
-  await docRef.set(toFirestoreLlmSetupDocument(setup));
+  await docRef.set({
+    ...toFirestoreLlmSetupDocument(setup),
+    ...(diagramQuizCriticRoute ? { diagramQuizCriticRoute } : {}),
+  });
   return setup;
 }
 
@@ -482,7 +525,14 @@ export async function createLlmSetupFromRequest(
     throw new Error('generationRoutes must include every generation kind.');
   }
 
-  return createLlmSetup({ name, description, generationRoutes }, adminUid);
+  const diagramQuizCriticRoute =
+    body.diagramQuizCriticRoute == null
+      ? undefined
+      : parseRequestedCriticRoute(body.diagramQuizCriticRoute);
+  return createLlmSetup(
+    { name, description, generationRoutes, diagramQuizCriticRoute },
+    adminUid,
+  );
 }
 
 export async function updateLlmSetup(
@@ -512,8 +562,15 @@ export async function updateLlmSetup(
     ? trimmedDescription || undefined
     : current.description;
 
+  const criticRouteChanged = input.diagramQuizCriticRoute !== undefined;
+  const diagramQuizCriticRoute = criticRouteChanged
+    ? input.diagramQuizCriticRoute
+      ? await validateDiagramQuizCriticRoute(input.diagramQuizCriticRoute)
+      : undefined
+    : current.diagramQuizCriticRoute;
   const next: ILlmSetup = {
     ...current,
+    diagramQuizCriticRoute,
     name: input.name?.trim() || current.name,
     description: nextDescription,
     generationRoutes: input.generationRoutes
@@ -527,12 +584,14 @@ export async function updateLlmSetup(
     throw new Error('Setup name is required.');
   }
 
-  await docRef.set(
-    toFirestoreLlmSetupDocument(next, {
-      clearDescription: descriptionChanged && nextDescription === undefined,
-    }),
-    { merge: true },
-  );
+  const document = toFirestoreLlmSetupDocument(next, {
+    clearDescription: descriptionChanged && nextDescription === undefined,
+  });
+  if (criticRouteChanged) {
+    document.diagramQuizCriticRoute =
+      diagramQuizCriticRoute ?? admin.firestore.FieldValue.delete();
+  }
+  await docRef.set(document, { merge: true });
   return next;
 }
 
@@ -559,6 +618,13 @@ export async function updateLlmSetupFromRequest(
       throw new Error('generationRoutes must include every generation kind.');
     }
     input.generationRoutes = generationRoutes;
+  }
+
+  if (body.diagramQuizCriticRoute !== undefined) {
+    input.diagramQuizCriticRoute =
+      body.diagramQuizCriticRoute === null
+        ? null
+        : parseRequestedCriticRoute(body.diagramQuizCriticRoute);
   }
 
   return updateLlmSetup(setupId, input, adminUid);

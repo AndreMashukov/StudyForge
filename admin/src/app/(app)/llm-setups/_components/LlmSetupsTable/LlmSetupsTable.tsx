@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import type { ILlmModalityRoute } from '@shared-types';
 import type { IAdminLlmSetupSummary } from '@admin/data/llm-setups';
 import { Badge } from '@admin/components/ui/Badge';
 
@@ -9,7 +10,10 @@ export interface ILlmSetupsTableProps {
 function summarizeRoutes(setup: IAdminLlmSetupSummary): string {
   const models = new Set<string>();
 
-  for (const route of Object.values(setup.generationRoutes)) {
+  const routes: ILlmModalityRoute[] = Object.values(setup.generationRoutes);
+  if (setup.diagramQuizCriticRoute) routes.push(setup.diagramQuizCriticRoute);
+
+  for (const route of routes) {
     const label = setup.connectionLabels[route.connectionId] ?? route.connectionId;
     models.add(`${label} / ${route.model}`);
   }

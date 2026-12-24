@@ -176,6 +176,52 @@ describe('LlmSetupRepository with a legacy setup document', () => {
     expect(failures).toEqual([]);
   });
 
+  it('inherits the diagram quiz and escalation models for setups without a critic override', async () => {
+    const normal = await LlmSetupRepository.resolveGenerationRoute(
+      USER_ID,
+      'diagramQuiz',
+      true,
+    );
+    const escalated = await LlmSetupRepository.resolveGenerationRoute(
+      USER_ID,
+      'escalation',
+      true,
+    );
+
+    expect(normal.route.model).toBe('diagramQuiz-model');
+    expect(escalated.route.model).toBe('escalation-model');
+  });
+
+  it('uses the separate text route for both critic stages only', async () => {
+    store.set('llmSetups/setup-1', {
+      name: 'Custom critic setup',
+      generationRoutes: legacyGenerationRoutes(),
+      diagramQuizCriticRoute: {
+        connectionId: 'openrouter-primary',
+        model: ' critic-model ',
+      },
+    });
+
+    for (const kind of ['diagramQuiz', 'escalation'] as const) {
+      const inherited = await LlmSetupRepository.resolveGenerationRoute(
+        USER_ID,
+        kind,
+      );
+      const critic = await LlmSetupRepository.resolveGenerationRoute(
+        USER_ID,
+        kind,
+        true,
+      );
+
+      expect(inherited.route.model).toBe(`${kind}-model`);
+      expect(critic.route).toMatchObject({
+        connectionId: 'openrouter-primary',
+        model: 'critic-model',
+      });
+      expect(critic.providerApiKey).toBe('or-key');
+    }
+  });
+
   it('backfills promptDiagramDecision to the default OpenRouter decision model', async () => {
     const resolution = await LlmSetupRepository.resolveGenerationRoute(
       USER_ID,

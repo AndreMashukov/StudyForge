@@ -2,6 +2,7 @@ import * as functions from 'firebase-functions';
 import {
   LlmGenerationRouteResolver,
   type GenerationRouteResolution,
+  type LlmGenerationRouteOptions,
 } from './llm-generation-route-resolver';
 import type { LlmCapability, LlmTextConfig } from './types';
 import { LlmProviderClientFactory } from './llm-provider-client-factory';
@@ -24,8 +25,10 @@ export async function resolveTextRoute(
   userId: string,
   capability: LlmCapability,
   logLabel: string,
+  options?: Omit<LlmGenerationRouteOptions, 'userId'>,
 ): Promise<TextRouteContext> {
   const resolution = await LlmGenerationRouteResolver.resolve(capability, {
+    ...options,
     userId,
   });
 

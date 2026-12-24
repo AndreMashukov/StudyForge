@@ -1425,7 +1425,8 @@ Return ONLY valid JSON:
     const ctx = await resolveTextRoute(
       userId,
       routeCapability,
-      routeCapability,
+      'diagram quiz critic',
+      { useDiagramQuizCriticRoute: true },
     );
     const styleSection = params.styleRules?.trim()
       ? `\nDiagram quiz styling rules (must be enforced):\n${params.styleRules}\n`

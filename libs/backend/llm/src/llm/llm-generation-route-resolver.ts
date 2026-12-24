@@ -1,7 +1,10 @@
 import * as functions from 'firebase-functions';
 import type { GenerationKind } from '@shared-types';
 import { resolveGenerationKind } from '@shared-types';
-import { LlmSetupRepository, type SetupGenerationRouteResolution } from './llm-setup-repository';
+import {
+  LlmSetupRepository,
+  type SetupGenerationRouteResolution,
+} from './llm-setup-repository';
 import type { LlmCapability, ResolvedRoute } from './types';
 import { patchProviderCostContext } from '@study-forge/backend-core/services/provider-cost';
 
@@ -18,24 +21,26 @@ export interface GenerationRouteResolution {
 
 export interface LlmGenerationRouteOptions {
   userId: string;
+  useDiagramQuizCriticRoute?: boolean;
 }
 
 export class LlmGenerationRouteResolver {
   static async resolve(
     capability: LlmCapability | string,
-    options: LlmGenerationRouteOptions
+    options: LlmGenerationRouteOptions,
   ): Promise<GenerationRouteResolution> {
     const kind = resolveGenerationKind(capability);
 
     try {
       const setupResolution = await LlmSetupRepository.resolveGenerationRoute(
         options.userId,
-        kind
+        kind,
+        options.useDiagramQuizCriticRoute,
       );
 
       functions.logger.info('LLM generation route resolved', {
         capability,
-        kind,
+        kind: setupResolution.kind,
         userId: options.userId,
         userGroupId: setupResolution.userGroupId,
         llmSetupId: setupResolution.llmSetupId,

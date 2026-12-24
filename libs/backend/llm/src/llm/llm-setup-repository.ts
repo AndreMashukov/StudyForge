@@ -15,6 +15,7 @@ import {
   GENERATION_KIND_METADATA,
   isGenerationWorkflow,
   isLlmModality,
+  llmModalityRouteSchema,
 } from '@shared-types';
 import {
   createGenerationRouteNotConfiguredError,
@@ -129,12 +130,16 @@ function parseLlmSetup(
     return null;
   }
 
+  const diagramQuizCriticRoute = llmModalityRouteSchema.safeParse(
+    data.diagramQuizCriticRoute,
+  ).data;
   return {
     id,
     name,
     description:
       typeof data.description === 'string' ? data.description : undefined,
     generationRoutes,
+    ...(diagramQuizCriticRoute ? { diagramQuizCriticRoute } : {}),
     updatedAt: typeof data.updatedAt === 'string' ? data.updatedAt : undefined,
     updatedBy: typeof data.updatedBy === 'string' ? data.updatedBy : undefined,
   };
@@ -225,10 +230,18 @@ export class LlmSetupRepository {
 
   static async resolveGenerationRoute(
     userId: string,
-    kind: GenerationKind,
+    inheritedKind: GenerationKind,
+    useDiagramQuizCriticRoute = false,
   ): Promise<SetupGenerationRouteResolution> {
     const context = await this.resolveUserRoutingContext(userId);
+    const criticRoute = useDiagramQuizCriticRoute
+      ? context.setup.diagramQuizCriticRoute
+      : undefined;
+    const kind = criticRoute ? 'diagramQuiz' : inheritedKind;
     let generationRoute = context.setup.generationRoutes[kind];
+    if (generationRoute && criticRoute) {
+      generationRoute = { ...generationRoute, ...criticRoute };
+    }
     const metadata = GENERATION_KIND_METADATA[kind];
 
     if (

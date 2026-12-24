@@ -8,9 +8,10 @@ import {
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Button, Label } from '@study-forge/ui';
 import { usePathname, useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import {
   useForm,
+  useFormState,
   useWatch,
   type Control,
   type Path,
@@ -29,6 +30,8 @@ import {
   CardTitle,
 } from '@admin/components/ui/Card';
 import { Input } from '@admin/components/ui/Input';
+import { Checkbox } from '@admin/components/ui/Checkbox';
+import { Form, FormField, FormItem } from '@admin/components/ui/Form';
 import { Combobox } from '@admin/components/ui/Combobox';
 import { ConnectionModelSelect } from '@admin/components/connections/ConnectionModelSelect';
 import {
@@ -98,6 +101,10 @@ function GenerationKindRow({
   setValue: UseFormSetValue<ILlmSetupFormValues>;
 }) {
   const metadata = GENERATION_KIND_METADATA[kind];
+  const label =
+    kind === 'diagramQuiz'
+      ? 'Diagram quiz generator + refiner'
+      : metadata.label;
   const filteredConnections = filterConnectionsForModality(
     connections,
     metadata.requiredModality,
@@ -118,7 +125,7 @@ function GenerationKindRow({
   return (
     <tr className="border-b border-border last:border-0">
       <td className="px-3 py-3 align-top">
-        <div className="font-medium">{metadata.label}</div>
+        <div className="font-medium">{label}</div>
         <p className="text-xs text-muted-foreground">{metadata.description}</p>
         <p className="mt-1 text-xs text-muted-foreground">
           Modality: {metadata.requiredModality}
@@ -128,7 +135,7 @@ function GenerationKindRow({
         <Combobox
           control={control}
           name={connectionField}
-          aria-label={`${metadata.label} provider connection`}
+          aria-label={`${label} provider connection`}
           placeholder="Select connection"
           searchPlaceholder="Search connections…"
           options={filteredConnections.map((connection) => ({
@@ -157,7 +164,7 @@ function GenerationKindRow({
           models={selectedConnection?.availableModels ?? []}
           modality={metadata.requiredModality}
           currentValue={modelValue}
-          ariaLabel={`${metadata.label} model`}
+          ariaLabel={`${label} model`}
           emptyHint="Open Provider connections, then Test or Save to sync models."
         />
       </td>
@@ -204,6 +211,114 @@ function GenerationKindRow({
   );
 }
 
+interface IDiagramQuizCriticRowProps {
+  connections: IProviderConnectionCatalogEntry[];
+  control: Control<ILlmSetupFormValues>;
+  setValue: UseFormSetValue<ILlmSetupFormValues>;
+}
+
+function DiagramQuizCriticRow({
+  connections,
+  control,
+  setValue,
+}: IDiagramQuizCriticRowProps) {
+  const critic = useWatch({ control, name: 'diagramQuizCriticRoute' });
+  const inheritedModel = useWatch({
+    control,
+    name: 'generationRoutes.diagramQuiz.model',
+  });
+  const { errors } = useFormState({ control, name: 'diagramQuizCriticRoute' });
+  const textConnections = filterConnectionsForModality(connections, 'text');
+  const selectedConnection = textConnections.find(
+    (connection) => connection.id === critic.connectionId,
+  );
+
+  return (
+    <tr className="border-b border-border last:border-0">
+      <td className="space-y-2 px-3 py-3 align-top">
+        <div className="font-medium">Diagram quiz critic</div>
+        <FormField
+          control={control}
+          name="diagramQuizCriticRoute.enabled"
+          render={({ field }) => (
+            <FormItem>
+              <Checkbox
+                checked={field.value}
+                onChange={field.onChange}
+                onBlur={field.onBlur}
+                ref={field.ref}
+                label="Use separate critic model"
+              />
+            </FormItem>
+          )}
+        />
+      </td>
+      {critic.enabled ? (
+        <>
+          <td className="px-3 py-3 align-top">
+            <Combobox
+              control={control}
+              name="diagramQuizCriticRoute.connectionId"
+              aria-label="Diagram quiz critic provider connection"
+              placeholder="Select connection"
+              searchPlaceholder="Search connections…"
+              options={textConnections.map((connection) => ({
+                value: connection.id,
+                label: formatConnectionLabel(connection),
+              }))}
+              onValueChange={(connectionId) => {
+                const connection = textConnections.find(
+                  (entry) => entry.id === connectionId,
+                );
+                setValue(
+                  'diagramQuizCriticRoute.model',
+                  defaultModelForConnection(connection, 'text'),
+                  { shouldDirty: true, shouldValidate: true },
+                );
+              }}
+            />
+            {errors.diagramQuizCriticRoute?.connectionId?.message && (
+              <p role="alert" className="mt-1 text-xs text-destructive">
+                {errors.diagramQuizCriticRoute.connectionId.message}
+              </p>
+            )}
+          </td>
+          <td className="px-3 py-3 align-top">
+            <ConnectionModelSelect
+              control={control}
+              name="diagramQuizCriticRoute.model"
+              models={selectedConnection?.availableModels ?? []}
+              modality="text"
+              currentValue={critic.model}
+              ariaLabel="Diagram quiz critic model"
+            />
+            {errors.diagramQuizCriticRoute?.model?.message && (
+              <p role="alert" className="mt-1 text-xs text-destructive">
+                {errors.diagramQuizCriticRoute.model.message}
+              </p>
+            )}
+          </td>
+          <td
+            colSpan={2}
+            className="px-3 py-3 align-top text-xs text-muted-foreground"
+          >
+            Used for every critic round.
+          </td>
+        </>
+      ) : (
+        <td
+          colSpan={4}
+          className="px-3 py-3 align-top text-sm text-muted-foreground"
+        >
+          Inherits the generator + refiner model
+          {inheritedModel ? ` (${inheritedModel})` : ''} and follows the
+          Escalation route when triggered.
+        </td>
+      )}
+    </tr>
+  );
+}
+
 export function LlmSetupForm({
   setupId,
   defaultValues,
@@ -226,10 +341,12 @@ export function LlmSetupForm({
     setNotice(null);
 
     try {
+      const { enabled, connectionId, model } = values.diagramQuizCriticRoute;
       const payload = {
         name: values.name.trim(),
         description: values.description?.trim() || undefined,
         generationRoutes: toGenerationRoutes(values),
+        diagramQuizCriticRoute: enabled ? { connectionId, model } : null,
       };
 
       const { response, payload: result } = await saveLlmSetup(
@@ -317,13 +434,17 @@ export function LlmSetupForm({
 
           <div className="space-y-2">
             <Label htmlFor="description">Description</Label>
-            <Input id="description" control={form.control} name="description" />
+            <Input
+              id="description"
+              control={form.control}
+              name="description"
+            />
           </div>
 
           <p className="text-sm text-muted-foreground">
-            Test route sends one small real request with the selected connection
-            and model, saved or not. The provider charges for it, and image
-            routes generate one image.
+            Test route sends one small real request with the selected
+            connection and model, saved or not. The provider charges for it,
+            and image routes generate one image.
           </p>
 
           {groups.map((group) => (
@@ -358,13 +479,23 @@ export function LlmSetupForm({
                   </thead>
                   <tbody>
                     {group.kinds.map((kind) => (
-                      <GenerationKindRow
-                        key={kind}
-                        kind={kind}
-                        connections={providerConnections}
-                        control={form.control}
-                        setValue={form.setValue}
-                      />
+                      <Fragment key={kind}>
+                        <GenerationKindRow
+                          kind={kind}
+                          connections={providerConnections}
+                          control={form.control}
+                          setValue={form.setValue}
+                        />
+                        {kind === 'diagramQuiz' && (
+                          <Form {...form}>
+                            <DiagramQuizCriticRow
+                              connections={providerConnections}
+                              control={form.control}
+                              setValue={form.setValue}
+                            />
+                          </Form>
+                        )}
+                      </Fragment>
                     ))}
                   </tbody>
                 </table>
@@ -372,7 +503,9 @@ export function LlmSetupForm({
             </div>
           ))}
 
-          {notice ? <p className="text-sm text-destructive">{notice}</p> : null}
+          {notice ? (
+            <p className="text-sm text-destructive">{notice}</p>
+          ) : null}
 
           <div className="flex flex-wrap gap-3">
             <Button type="submit" disabled={isSubmitting || isDeleting}>

@@ -42,7 +42,8 @@ export default async function LlmSetupDetailPage({
         defaultValues={generationRoutesToFormValues(
           setup.name,
           setup.description,
-          setup.generationRoutes
+          setup.generationRoutes,
+          setup.diagramQuizCriticRoute,
         )}
         providerConnections={providerConnections}
         providerWarnings={setup.providerWarnings}

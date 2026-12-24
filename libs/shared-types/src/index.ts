@@ -2224,6 +2224,8 @@ export {
   LLM_GENERATION_FLOW_IDS,
 } from './llm-generation-flows';
 
+export { llmModalityRouteSchema } from './llm-modality-route';
+
 export interface ILlmModalityRoute {
   connectionId: string;
   model: string;
@@ -2291,6 +2293,8 @@ export interface ILlmSetup {
   name: string;
   description?: string;
   generationRoutes: IGenerationRoutes;
+  /** Optional text route used by every diagram quiz critic round. */
+  diagramQuizCriticRoute?: ILlmModalityRoute;
   updatedAt?: string;
   updatedBy?: string;
 }
@@ -2322,12 +2326,15 @@ export interface ICreateLlmSetupRequest {
   name: string;
   description?: string;
   generationRoutes: IGenerationRoutes;
+  diagramQuizCriticRoute?: ILlmModalityRoute;
 }
 
 export interface IUpdateLlmSetupRequest {
   name?: string;
   description?: string;
   generationRoutes?: IGenerationRoutes;
+  /** Null clears the override and resumes inherited routing. */
+  diagramQuizCriticRoute?: ILlmModalityRoute | null;
 }
 
 export interface ICreateUserGroupRequest {

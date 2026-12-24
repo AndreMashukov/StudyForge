@@ -3,6 +3,7 @@ import type {
   GenerationWorkflow,
   IGenerationRoute,
   IGenerationRoutes,
+  ILlmModalityRoute,
   IProviderConnectionCatalogEntry,
   LlmModality,
 } from '@shared-types';
@@ -10,6 +11,7 @@ import {
   ADMIN_CONFIGURABLE_GENERATION_KINDS,
   GENERATION_KIND_METADATA,
   isGenerationWorkflow,
+  llmModalityRouteSchema,
 } from '@shared-types';
 import { z } from 'zod';
 
@@ -28,10 +30,20 @@ const generationRoutesShape = Object.fromEntries(
   ]),
 ) as Record<GenerationKind, typeof generationRouteFormEntrySchema>;
 
+const diagramQuizCriticFormSchema = z.discriminatedUnion('enabled', [
+  z.object({
+    enabled: z.literal(false),
+    connectionId: z.string(),
+    model: z.string(),
+  }),
+  llmModalityRouteSchema.extend({ enabled: z.literal(true) }),
+]);
+
 export const llmSetupFormSchema = z.object({
   name: z.string().trim().min(1, 'Name is required'),
   description: z.string().optional(),
   generationRoutes: z.object(generationRoutesShape),
+  diagramQuizCriticRoute: diagramQuizCriticFormSchema,
 });
 
 export type ILlmSetupFormValues = z.infer<typeof llmSetupFormSchema>;
@@ -99,6 +111,7 @@ export function generationRoutesToFormValues(
   name: string,
   description: string | undefined,
   generationRoutes: IGenerationRoutes,
+  diagramQuizCriticRoute?: ILlmModalityRoute,
 ): ILlmSetupFormValues {
   const routes = createEmptyGenerationRouteFormValues();
 
@@ -119,6 +132,9 @@ export function generationRoutesToFormValues(
     name,
     description: description ?? '',
     generationRoutes: routes,
+    diagramQuizCriticRoute: diagramQuizCriticRoute
+      ? { enabled: true, ...diagramQuizCriticRoute }
+      : { enabled: false, connectionId: '', model: '' },
   };
 }
 
