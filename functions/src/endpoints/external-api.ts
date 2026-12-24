@@ -36,7 +36,6 @@ import {
 import { enqueueGenerationJob } from '@study-forge/backend-generation/generation-enqueue';
 import { submitExternalDocument } from '@study-forge/backend-generation/external-document-submission';
 import {
-  completePendingDiagramQuiz,
   completePendingFlashcardSet,
   completePendingQuiz,
   completePendingSequenceQuiz,
@@ -52,6 +51,10 @@ import {
   failPendingSequenceQuiz,
   failPendingSlideDeck,
 } from '@study-forge/backend-artifacts/artifact-generation-records';
+import type { ArtifactAgentJobPayload } from '@study-forge/backend-artifacts/artifact-definition';
+import { DIAGRAM_QUIZ_VERIFICATION_FAILURE_MESSAGE } from '@study-forge/backend-artifacts/artifact-errors';
+import type { IDiagramQuizJobPayload } from '@study-forge/backend-artifacts/diagram-quiz/diagram-quiz-types';
+import { waitForExternalDiagramQuiz } from './external-diagram-quiz-status';
 import {
   isRuleResolutionMode,
   resolveEffectiveRules,
@@ -179,6 +182,7 @@ export const api = onRequest(
     region: "asia-east1",
   },
   async (req, res) => {
+    const requestStartedAt = Date.now();
     // --- Authentication ---
     let authResult: ExternalAuthResult;
     try {
@@ -510,93 +514,105 @@ export const api = onRequest(
           || (documentIds.length === 1
             ? `Diagram Quiz from ${documentDataList[0].doc.title}`
             : `Diagram Quiz from ${documentDataList[0].doc.title} + ${documentIds.length - 1} more`);
-        const pendingDiagramQuizId = await createPendingDiagramQuiz({
-          generationOrigin: 'externalApi',
-          directoryId: resolvedDirectoryId,
-          userId,
-          documentId: documentIds[0],
-          documentIds: documentIds.length > 1 ? documentIds : undefined,
-          documentTitle: documentDataList[0].doc.title,
-          title: pendingTitle,
-          documentColor: documentDataList[0].doc.color ?? getDocumentFallbackColor(documentDataList[0].doc.id),
-          documentColors: documentDataList.length > 1
-            ? documentDataList.map(d => d.doc.color ?? getDocumentFallbackColor(d.doc.id))
-            : undefined,
-        });
-
-        try {
-          await withExternalUsageReservation(
-            userId,
-            authResult.limiterKey,
-            'diagramQuiz',
-            undefined,
-            async () => {
-          let enhancedPrompt = additionalPrompt || "";
-          let appliedRuleIdsForSave: string[] = [];
-          const ruleResolutionMode = isRuleResolutionMode(requestData.ruleResolutionMode)
-            ? requestData.ruleResolutionMode
-            : undefined;
-          const hasLegacyExplicitRules = Boolean(ruleIds?.length || quizRuleIds?.length);
-          const mode = ruleResolutionMode
-            ?? (hasLegacyExplicitRules ? "explicit-only" : "inherit-plus-explicit");
-          const selectedQuizRuleIds = ruleIds?.length
-            ? ruleIds
-            : quizRuleIds?.length
+        const mode = isRuleResolutionMode(requestData.ruleResolutionMode)
+          ? requestData.ruleResolutionMode
+          : (ruleIds?.length || quizRuleIds?.length ? 'explicit-only' : 'inherit-plus-explicit');
+        const selectedRuleIds = ruleIds?.length
+          ? ruleIds
+          : quizRuleIds?.length
             ? quizRuleIds
             : additionalRuleIds;
 
-          const { text: quizRulesText, ruleIds: resolvedAppliedIds } = await resolveEffectiveRules({
+        const reservation = await enforceExternalDualGenerationLimits(
+          userId, authResult.limiterKey, 'diagramQuiz',
+        );
+        let pendingDiagramQuizId: string | undefined;
+        let jobId: string;
+        try {
+          // Queued quizzes are evaluated from the generation job's terminal event.
+          pendingDiagramQuizId = await createPendingDiagramQuiz({
+            directoryId: resolvedDirectoryId,
+            userId,
+            documentId: documentIds[0],
+            documentIds: documentIds.length > 1 ? documentIds : undefined,
+            documentTitle: documentDataList[0].doc.title,
+            title: pendingTitle,
+            documentColor: documentDataList[0].doc.color ?? getDocumentFallbackColor(documentDataList[0].doc.id),
+            documentColors: documentDataList.length > 1
+              ? documentDataList.map(({ doc }) => doc.color ?? getDocumentFallbackColor(doc.id))
+              : undefined,
+          });
+
+          const payload: ArtifactAgentJobPayload<IDiagramQuizJobPayload> = {
+            artifactKind: 'diagramQuiz',
+            documentIds,
+            directoryId: resolvedDirectoryId,
+            recordId: pendingDiagramQuizId,
+            title: pendingTitle,
+            additionalPrompt,
+            ruleIds: selectedRuleIds,
+            ruleResolutionMode: mode,
+            artifactPayload: { externalApi: true },
+          };
+          jobId = await enqueueGenerationJob({
             userId,
             directoryId: resolvedDirectoryId,
-            operation: RuleApplicability.DIAGRAM_QUIZ,
-            additionalRuleIds: selectedQuizRuleIds,
-            mode,
+            recordId: pendingDiagramQuizId,
+            kind: 'artifactAgent',
+            artifactKind: 'diagramQuiz',
+            usageReservationId: reservation.id,
+            payload,
           });
-          if (quizRulesText) enhancedPrompt = `${quizRulesText}\n\n${enhancedPrompt}`;
-          appliedRuleIdsForSave = resolvedAppliedIds;
-
-          const geminiQuiz = await LlmGenerationService.generateDiagramQuiz(userId, documentContent, enhancedPrompt);
-
-          if (diagramQuizName) {
-            geminiQuiz.title = diagramQuizName;
-          } else if (documentIds.length === 1) {
-            geminiQuiz.title = `Diagram Quiz from ${documentDataList[0].doc.title}`;
-          } else {
-            geminiQuiz.title = `Diagram Quiz from ${documentDataList[0].doc.title} + ${documentIds.length - 1} more`;
+        } catch (error) {
+          await refundUsageReservationSafe(userId, reservation.id);
+          if (pendingDiagramQuizId) {
+            const message = error instanceof Error ? error.message : String(error);
+            await failPendingDiagramQuiz(userId, pendingDiagramQuizId, message).catch(() => undefined);
           }
-
-          const existingSnap = await FirestorePaths.diagramQuizzes(userId)
-            .where("documentId", "==", documentIds[0])
-            .get();
-          const generationAttempt = existingSnap.size;
-
-          const { generationModel: diagramQuizGenerationModel, generationModelUsage: diagramQuizGenerationModelUsage } =
-            await resolveTextGenerationAudit(userId, 'diagramQuiz');
-
-          await completePendingDiagramQuiz(userId, pendingDiagramQuizId, {
-            title: geminiQuiz.title,
-            questions: geminiQuiz.questions.map((q) => ({
-              question: q.question,
-              diagrams: q.diagrams,
-              ...(q.diagramLabels?.length ? { diagramLabels: q.diagramLabels } : {}),
-              correctAnswer: q.correctAnswer,
-              ...(q.hint ? { hint: q.hint } : {}),
-            })),
-            appliedRuleIds: appliedRuleIdsForSave,
-            generationAttempt,
-            generationModel: diagramQuizGenerationModel,
-            generationModelUsage: diagramQuizGenerationModelUsage,
-          });
-          const saved = await FirestorePaths.diagramQuiz(userId, pendingDiagramQuizId).get();
-
-          res.status(201).json({ success: true, data: { diagramQuizId: pendingDiagramQuizId, diagramQuiz: { id: pendingDiagramQuizId, ...saved.data() } } });
-            }
-          );
-        } catch (innerError) {
-          const msg = innerError instanceof Error ? innerError.message : String(innerError);
-          await failPendingDiagramQuiz(userId, pendingDiagramQuizId, msg).catch(() => { /* best-effort */ });
-          throw innerError;
+          throw error;
         }
+
+        const respondAsync = req.get('Prefer')?.split(',').some(
+          (preference) => preference.trim().toLowerCase() === 'respond-async',
+        );
+        const result = respondAsync
+          ? { status: 'pending' as const }
+          : await waitForExternalDiagramQuiz(userId, jobId, requestStartedAt, res);
+        if (res.destroyed) return;
+
+        if (result.status === 'pending') {
+          res.set('Location', `./${encodeURIComponent(pendingDiagramQuizId)}`);
+          if (respondAsync) res.set('Preference-Applied', 'respond-async');
+          res.status(202).json({
+            success: true,
+            data: { diagramQuizId: pendingDiagramQuizId, jobId, generationStatus: 'pending' },
+          });
+          return;
+        }
+
+        if (result.status === 'failed') {
+          if (result.error !== DIAGRAM_QUIZ_VERIFICATION_FAILURE_MESSAGE) {
+            throw new Error(result.error ?? 'Diagram quiz generation failed');
+          }
+          res.status(422).json({
+            success: false,
+            error: DIAGRAM_QUIZ_VERIFICATION_FAILURE_MESSAGE,
+            data: { diagramQuizId: pendingDiagramQuizId, jobId, generationStatus: 'failed' },
+          });
+          return;
+        }
+
+        const saved = await FirestorePaths.diagramQuiz(userId, pendingDiagramQuizId).get();
+        if (!saved.exists || saved.get('generationStatus') !== 'completed') {
+          throw new Error('Completed diagram quiz record is unavailable');
+        }
+        res.status(201).json({
+          success: true,
+          data: {
+            diagramQuizId: pendingDiagramQuizId,
+            diagramQuiz: { id: pendingDiagramQuizId, ...saved.data() },
+          },
+        });
         return;
       }
 

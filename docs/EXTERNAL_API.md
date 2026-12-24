@@ -489,6 +489,23 @@ curl -X POST https://asia-east1-{project-id}.cloudfunctions.net/api/diagram-quiz
   }'
 ```
 
+Diagram quizzes use the same generation, repair, and source verification pipeline as the app.
+A verified quiz that finishes during the request returns `201 Created` with
+`data.diagramQuizId` and `data.diagramQuiz`, which includes the questions.
+
+Send `Prefer: respond-async` to return immediately after submission. This returns
+`202 Accepted` with `data.diagramQuizId`, `data.jobId`, and
+`data.generationStatus: "pending"`. Requests that are still running near the HTTP
+deadline also return `202`. The `Location` header points to the quiz record.
+Use the same API key to poll `GET /diagram-quizzes/:id`. Check `data.generationStatus` for `pending`,
+`completed`, or `failed`. Questions become available when the quiz is completed.
+
+If the pipeline exhausts its repair and verification rounds during the request,
+it returns `422 Unprocessable Content` with the record ID and this error:
+"The generated diagram quiz could not be verified against the source. Please try again."
+After a `202`, the same message appears in `data.generationError` on a failed
+quiz record.
+
 #### `GET /diagram-quizzes` — List diagram quizzes
 
 ```bash
