@@ -642,6 +642,7 @@ export async function evaluateDiagramQuiz({
           result.inputTokens += rubric.inputTokens;
           result.rubricModel = rubric.model;
           result.sourceAssessments.push(...rubric.sourceAssessments);
+          if (rubric.incomplete) result.issues.push('Rubric reviewer returned an incomplete response');
           rubricResults.push(rubric.quality);
         } catch (error) {
           if (evaluation.attempts < 3) throw error;

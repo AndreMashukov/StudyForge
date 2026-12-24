@@ -276,7 +276,7 @@ describe('diagram quiz rubric regression cases', () => {
     });
   });
 
-  it('requests all seven decisions for each exact ID using the provider schema', async () => {
+  it('requests all seven decisions and the exact stable item ID', async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
       Response.json({
         model: 'test-reviewer',
@@ -317,15 +317,49 @@ describe('diagram quiz rubric regression cases', () => {
         '',
       );
       const request = JSON.parse(String(fetchMock.mock.lastCall?.[1]?.body));
-      const schema =
-        request.response_format.json_schema.schema.properties.items.items;
-      expect(schema.properties.questionId.enum).toEqual(['tcp-1']);
-      expect(schema.properties.checks.required).toHaveLength(7);
+      expect(request.response_format.type).toBe('json_object');
+      const state = JSON.parse(request.messages[1].content);
+      expect(state.items[0].questionId).toBe('tcp-1');
+      expect(Object.keys(state.criteria)).toHaveLength(7);
       expect(result.sourceAssessments[0]).toMatchObject({
         questionIndex: 0,
         support: 'explicit',
       });
       expect(result.quality.source_grounding.choice).toBe('pass');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('keeps verified items and marks missing decisions inconclusive when provider output is cut off', async () => {
+    const first = { questionId: 'tcp-1', ...passChecks(tcpSource[0]) };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>().mockResolvedValue(
+        Response.json({
+          choices: [
+            {
+              finish_reason: 'length',
+              message: {
+                content: `{"items":[${JSON.stringify(first)},{"questionId":"tcp-3","checks":`,
+              },
+            },
+          ],
+        }),
+      ),
+    );
+    try {
+      const result = await requestDiagramQuizRubric(
+        'key',
+        [handshake, probe],
+        '',
+      );
+      expect(result.incomplete).toBe(true);
+      expect(result.sourceAssessments.map(({ support }) => support)).toEqual([
+        'explicit',
+        'unclear',
+      ]);
+      expect(result.quality.source_grounding.choice).toBe('unclear');
     } finally {
       vi.unstubAllGlobals();
     }
