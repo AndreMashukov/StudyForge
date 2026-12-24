@@ -11,6 +11,12 @@ export default defineConfig({
         ),
       },
       {
+        find: /^@shared-types\/(.+)$/,
+        replacement: fileURLToPath(
+          new URL('../libs/shared-types/src/$1', import.meta.url),
+        ),
+      },
+      {
         find: '@shared-types',
         replacement: fileURLToPath(
           new URL('../libs/shared-types/src/index.ts', import.meta.url),
@@ -52,6 +58,7 @@ export default defineConfig({
       'src/pages/HomePage/HomePageContainer/DirectoryShareChart/*.spec.ts',
       'src/pages/SlideDeckPage/**/*.spec.ts',
       'src/utils/slideDeckImageExport.spec.ts',
+      'src/utils/applyMermaidLabelTooltips.spec.ts',
       'src/utils/ruleApplicabilityUtils.spec.ts',
       'src/components/MathText/*.spec.tsx',
       'src/pages/SupportPage/*.spec.ts',
