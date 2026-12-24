@@ -191,11 +191,15 @@ ${buildQuizMathInstruction({ scope: 'question-and-hint' })}`;
   static buildDiagramQuizQuestionPlanPrompt(
     content: ScrapedContent,
     additionalPrompt: string | undefined,
-    questionCount: number
+    questionCount: number,
+    strict = false
   ): string {
     const distribution = this.getCorrectAnswerPlacementRules();
     const contentSection = this.formatContentSectionForPlans(content, questionCount);
     const customSection = additionalPrompt?.trim() ? `${additionalPrompt.trim()}\n\n` : '';
+    const strictSection = strict
+      ? `\n\n**STRICT MODE:** Your previous answer did not match the required shape. Return ONLY valid JSON, with no markdown fences. Each \`optionPlans\` array must hold exactly 4 different strings: the correct option, then 3 wrong options. Stop after the fourth. Never repeat an option.`
+      : '';
 
     return `${customSection}${this.getBaseInstructionsForPlans()}
 
@@ -205,7 +209,7 @@ ${distribution}
 
 ${this.getQuestionPlanJsonRules()}
 
-${this.getQuestionPlanExample(questionCount)}
+${this.getQuestionPlanExample(questionCount)}${strictSection}
 
 Generate the JSON now:`;
   }

@@ -45,13 +45,15 @@ function wrongDiagram(index: number, option: number): string {
   return `flowchart TD\n  Q${index}[wrong ${index}-${option}]`;
 }
 
-function planJson(): string {
+const OPTION_PLANS = ['correct plan', 'wrong plan 1', 'wrong plan 2', 'wrong plan 3'];
+
+function planJson(optionPlans = OPTION_PLANS): string {
   return JSON.stringify({
     title: 'Diagram quiz',
     questions: Array.from({ length: QUESTION_COUNT }, (_, index) => ({
       question: `Question ${index}?`,
       correctAnswer: 0,
-      optionPlans: ['correct plan', 'wrong plan 1', 'wrong plan 2', 'wrong plan 3'],
+      optionPlans,
       hint: `Hint ${index}`,
       knowledge: {
         subjectName: 'Errors',
@@ -158,5 +160,93 @@ describe('generateDiagramQuizChunked', () => {
     expect(question.correctAnswer).toBe(3);
     expect(question.diagrams[3]).toBe(correctDiagram(0));
     expect(question.diagramLabels?.[3]).toBe('correct label');
+  });
+
+  describe('when the model returns an unusable answer', () => {
+    const READABLE_MESSAGE =
+      'The AI returned a quiz in the wrong format. Please generate it again.';
+    const FIVE_OPTIONS = planJson([...OPTION_PLANS, 'wrong plan 4']);
+
+    /** Answer each plan request with the next text, and every diagram batch correctly. */
+    function answerPlansWith(...plans: string[]): void {
+      generateExternalProviderTextMock.mockImplementation(
+        async (_ctx: unknown, prompt: string, _config: unknown, _log: string, options: { flow: string }) =>
+          options.flow === 'diagramQuiz.plan' ? plans.shift() : batchJson(prompt),
+      );
+    }
+
+    function callsFor(flow: string) {
+      return generateExternalProviderTextMock.mock.calls.filter(
+        ([, , , , options]) => options.flow === flow,
+      );
+    }
+
+    beforeEach(() => {
+      resolveTextRouteMock.mockResolvedValue({
+        resolution: {
+          route: { model: 'MiniMaxAI/MiniMax-M3.1-Flash', providerType: 'together' },
+        },
+        usesExternalProvider: true,
+      });
+    });
+
+    it('uses a plan that lists the wrong options twice, without asking again', async () => {
+      answerPlansWith(planJson([...OPTION_PLANS, ...OPTION_PLANS.slice(1)]));
+
+      const quiz = await generateDiagramQuizChunked('user-1', content);
+
+      expect(callsFor('diagramQuiz.plan')).toHaveLength(1);
+      expect(quiz.questions).toHaveLength(QUESTION_COUNT);
+      quiz.questions.forEach((question, index) => {
+        expect(question.diagrams).toHaveLength(4);
+        expect(question.diagrams[question.correctAnswer]).toBe(correctDiagram(index));
+      });
+    });
+
+    it('plans once more with the strict prompt when there are too many options', async () => {
+      answerPlansWith(FIVE_OPTIONS, planJson());
+
+      const quiz = await generateDiagramQuizChunked('user-1', content, 'Folder rules');
+
+      const [first, second, ...others] = callsFor('diagramQuiz.plan');
+      expect(others).toHaveLength(0);
+      expect(first[1]).not.toContain('STRICT MODE');
+      expect(first[2]).not.toHaveProperty('temperature');
+      expect(second[1]).toContain('STRICT MODE');
+      expect(second[1]).toContain('Folder rules');
+      expect(second[2]).toHaveProperty('temperature', 0.2);
+      expect(quiz.questions).toHaveLength(QUESTION_COUNT);
+    });
+
+    it('stops with a readable error when the second plan is unusable too', async () => {
+      answerPlansWith(FIVE_OPTIONS, FIVE_OPTIONS);
+
+      await expect(generateDiagramQuizChunked('user-1', content)).rejects.toThrow(
+        READABLE_MESSAGE,
+      );
+      expect(callsFor('diagramQuiz.plan')).toHaveLength(2);
+      expect(callsFor('diagramQuiz.batch')).toHaveLength(0);
+    });
+
+    it('leaves provider errors to the generation job instead of planning again', async () => {
+      const providerError = new Error('Together API error 503: upstream unavailable');
+      generateExternalProviderTextMock.mockRejectedValue(providerError);
+
+      await expect(generateDiagramQuizChunked('user-1', content)).rejects.toBe(providerError);
+      expect(generateExternalProviderTextMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('stops with a readable error when the diagrams stay unusable', async () => {
+      generateExternalProviderTextMock.mockImplementation(
+        async (_ctx: unknown, _prompt: string, _config: unknown, _log: string, options: { flow: string }) =>
+          options.flow === 'diagramQuiz.plan'
+            ? planJson()
+            : JSON.stringify({ questions: [{ index: 0, diagrams: ['flowchart TD'] }] }),
+      );
+
+      await expect(generateDiagramQuizChunked('user-1', content)).rejects.toThrow(
+        READABLE_MESSAGE,
+      );
+    });
   });
 });

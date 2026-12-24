@@ -11,6 +11,7 @@ import type { TextRouteContext } from '@study-forge/backend-llm/llm/llm-text-run
 import {
   DEFAULT_DIAGRAM_QUIZ_QUESTION_COUNT,
   DIAGRAM_BATCH_CONCURRENCY,
+  DiagramQuizResponseError,
   assertFourStringTuple,
   buildDiagramQuestionBatches,
   mergeQuestionPlansWithDiagramBatches,
@@ -67,11 +68,6 @@ async function generateUnshuffledDiagramQuiz(
   }
 
   const questionCount = DEFAULT_DIAGRAM_QUIZ_QUESTION_COUNT;
-  const planPrompt = DiagramQuizPromptBuilder.buildDiagramQuizQuestionPlanPrompt(
-    content,
-    additionalPrompt,
-    questionCount
-  );
 
   logger.info('Generating diagram quiz question plans', {
     providerType: ctx.resolution.route.providerType,
@@ -79,17 +75,12 @@ async function generateUnshuffledDiagramQuiz(
     questionCount,
   });
 
-  const planText = await generateExternalProviderText(
+  const planResponse = await generateQuestionPlanWithRetry({
     ctx,
-    planPrompt,
-    {
-      model: ctx.resolution.route.model,
-    },
-    'Diagram quiz question plans generated via external provider',
-    { profile: 'structuredArtifact', flow: 'diagramQuiz.plan' },
-  );
-
-  const planResponse = parseDiagramQuizQuestionPlanResponse(planText);
+    content,
+    additionalPrompt,
+    questionCount,
+  });
   if (planResponse.questions.length < 1) {
     throw new Error('Diagram quiz question planning returned no questions');
   }
@@ -116,6 +107,63 @@ async function generateUnshuffledDiagramQuiz(
   );
 
   return mergeQuestionPlansWithDiagramBatches(planResponse, batchResponses);
+}
+
+interface IQuestionPlanParams {
+  ctx: TextRouteContext;
+  content: ScrapedContent;
+  additionalPrompt: string | undefined;
+  questionCount: number;
+}
+
+/**
+ * Plan the questions, and plan them once more if the answer cannot be used.
+ * Provider errors go straight to the caller: the generation job already retries
+ * the temporary ones.
+ */
+async function generateQuestionPlanWithRetry(
+  params: IQuestionPlanParams
+): Promise<IDiagramQuizQuestionPlanResponse> {
+  try {
+    return await generateQuestionPlan({ ...params, strict: false });
+  } catch (firstError) {
+    if (!(firstError instanceof DiagramQuizResponseError)) {
+      throw firstError;
+    }
+    logger.warn('Diagram quiz question plan failed; retrying with strict prompt', {
+      providerType: params.ctx.resolution.route.providerType,
+      model: params.ctx.resolution.route.model,
+    });
+    return generateQuestionPlan({ ...params, strict: true });
+  }
+}
+
+async function generateQuestionPlan(
+  params: IQuestionPlanParams & { strict: boolean }
+): Promise<IDiagramQuizQuestionPlanResponse> {
+  const { ctx, content, additionalPrompt, questionCount, strict } = params;
+
+  const prompt = DiagramQuizPromptBuilder.buildDiagramQuizQuestionPlanPrompt(
+    content,
+    additionalPrompt,
+    questionCount,
+    strict
+  );
+
+  const text = await generateExternalProviderText(
+    ctx,
+    prompt,
+    {
+      model: ctx.resolution.route.model,
+      ...(strict ? { temperature: 0.2 } : {}),
+    },
+    strict
+      ? 'Diagram quiz question plans retry via external provider'
+      : 'Diagram quiz question plans generated via external provider',
+    { profile: 'structuredArtifact', flow: 'diagramQuiz.plan' },
+  );
+
+  return parseDiagramQuizQuestionPlanResponse(text);
 }
 
 async function generateDiagramBatchWithRetry(params: {

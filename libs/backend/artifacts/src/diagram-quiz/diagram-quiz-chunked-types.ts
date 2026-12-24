@@ -1,3 +1,4 @@
+import { logger } from 'firebase-functions/v2';
 import { z } from 'zod';
 import { JsonSanitizer } from '@study-forge/backend-llm/llm/json-sanitizer';
 import type { DiagramQuizGenerationResponse } from '@study-forge/backend-llm/llm';
@@ -16,13 +17,40 @@ const knowledgeSchema = z.object({
   topicTags: z.array(z.string().min(1)).min(1).max(5),
 });
 
-export const diagramQuizQuestionPlanSchema = z.object({
+const questionPlanFields = z.object({
   question: z.string().min(1),
-  correctAnswer: z.number().int().min(0).max(3),
-  optionPlans: z.array(z.string().min(1)).length(4),
+  correctAnswer: z.number().int().min(0),
+  optionPlans: z.array(z.string().min(1)),
   hint: z.string().min(1),
   knowledge: knowledgeSchema,
 });
+
+/**
+ * Some models list the wrong options twice: [right, a, b, c, a, b, c]. Drop the
+ * exact copies, and keep `correctAnswer` on the option it named.
+ */
+function dropRepeatedOptionPlans(
+  plan: z.infer<typeof questionPlanFields>
+): z.infer<typeof questionPlanFields> {
+  if (plan.optionPlans.length <= 4) {
+    return plan;
+  }
+  const optionPlans = [...new Set(plan.optionPlans)];
+  return {
+    ...plan,
+    optionPlans,
+    correctAnswer: optionPlans.indexOf(plan.optionPlans[plan.correctAnswer]),
+  };
+}
+
+export const diagramQuizQuestionPlanSchema = questionPlanFields
+  .transform(dropRepeatedOptionPlans)
+  .pipe(
+    questionPlanFields.extend({
+      correctAnswer: z.number().int().min(0).max(3),
+      optionPlans: z.array(z.string().min(1)).length(4),
+    })
+  );
 
 export const diagramQuizQuestionPlanResponseSchema = z.object({
   title: z.string().min(1),
@@ -41,6 +69,17 @@ export const diagramQuizDiagramBatchResponseSchema = z.object({
 export type IDiagramQuizQuestionPlan = z.infer<typeof diagramQuizQuestionPlanSchema>;
 export type IDiagramQuizQuestionPlanResponse = z.infer<typeof diagramQuizQuestionPlanResponseSchema>;
 export type IDiagramQuizDiagramBatchResponse = z.infer<typeof diagramQuizDiagramBatchResponseSchema>;
+
+/**
+ * The model answered, but not with JSON that fits the quiz. The message is saved
+ * on the quiz and shown to the learner, so the details only go to the log.
+ */
+export class DiagramQuizResponseError extends Error {
+  constructor() {
+    super('The AI returned a quiz in the wrong format. Please generate it again.');
+    this.name = 'DiagramQuizResponseError';
+  }
+}
 
 export function assertFourStringTuple(values: readonly string[], label: string): [string, string, string, string] {
   if (values.length !== 4 || values.some((value) => !value)) {
@@ -63,14 +102,30 @@ function sanitizeAndParseJson(raw: string): unknown {
   }
 }
 
+function describeParseFailure(error: unknown): string {
+  if (error instanceof z.ZodError) {
+    return z.prettifyError(error);
+  }
+  return error instanceof Error ? error.message : String(error);
+}
+
+function parseResponse<T>(raw: string, schema: z.ZodType<T>): T {
+  try {
+    return schema.parse(sanitizeAndParseJson(raw));
+  } catch (error) {
+    logger.warn('Diagram quiz response does not fit the expected format', {
+      reason: describeParseFailure(error),
+    });
+    throw new DiagramQuizResponseError();
+  }
+}
+
 export function parseDiagramQuizQuestionPlanResponse(raw: string): IDiagramQuizQuestionPlanResponse {
-  const parsed = sanitizeAndParseJson(raw);
-  return diagramQuizQuestionPlanResponseSchema.parse(parsed);
+  return parseResponse(raw, diagramQuizQuestionPlanResponseSchema);
 }
 
 export function parseDiagramQuizDiagramBatchResponse(raw: string): IDiagramQuizDiagramBatchResponse {
-  const parsed = sanitizeAndParseJson(raw);
-  return diagramQuizDiagramBatchResponseSchema.parse(parsed);
+  return parseResponse(raw, diagramQuizDiagramBatchResponseSchema);
 }
 
 /** Split question indexes into batches of 2, merging a lone remainder into the previous batch when possible. */
