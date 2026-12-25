@@ -1,6 +1,17 @@
 import { z } from 'zod';
 
 export const ARTIFACT_EVALUATION_RUBRIC = 'diagram-quiz-v3';
+export const DEFAULT_ARTIFACT_RUBRIC_MODEL =
+  'nvidia/nemotron-3.5-super-vl:free';
+
+const rubricModelSchema = z
+  .string()
+  .trim()
+  .max(160)
+  .regex(
+    /^[\w~.-]+\/[\w.-]+(?::[\w.-]+)*$/,
+    'Enter an OpenRouter model ID such as provider/model:free.',
+  );
 
 /** Shared identity for automatic requests and historical backfills. */
 export function artifactEvaluationIdentity(
@@ -17,6 +28,7 @@ export const ARTIFACT_EVALUATION_SETTINGS_DOCUMENT =
 export const artifactEvaluationSettingsSchema = z.object({
   enabled: z.boolean(),
   judgeModel: z.string().regex(/^langchain\/raven-1(?::free)?$/),
+  rubricModel: rubricModelSchema.default(DEFAULT_ARTIFACT_RUBRIC_MODEL),
   maxDailyRequests: z.number().int().min(3).max(10000),
   extendTraceRetention: z.boolean().default(false),
 });
@@ -27,6 +39,7 @@ export const DEFAULT_ARTIFACT_EVALUATION_SETTINGS: IArtifactEvaluationSettings =
   {
     enabled: false,
     judgeModel: 'langchain/raven-1:free',
+    rubricModel: DEFAULT_ARTIFACT_RUBRIC_MODEL,
     maxDailyRequests: 100,
     extendTraceRetention: false,
   };
@@ -155,6 +168,7 @@ export const artifactEvaluationSchema = z.object({
   updatedAt: z.string(),
   attempts: z.number().int().nonnegative(),
   model: z.string().optional(),
+  rubricModel: rubricModelSchema.optional(),
   leaseUntil: z.number().optional(),
   executionId: z.string().optional(),
   retryAfter: z.number().optional(),

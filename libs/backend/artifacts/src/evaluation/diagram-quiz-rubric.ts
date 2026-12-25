@@ -12,7 +12,6 @@ import type { ArtifactGateFailure } from '../artifact-definition';
 import { evaluationMessage, redactEvaluationText } from './evaluation-judge';
 
 const OPTIONS = ['A', 'B', 'C', 'D'] as const;
-const RUBRIC_MODEL = 'nvidia/nemotron-3.5-super-vl:free';
 const MAX_FINDINGS_PER_CRITERION = 12;
 
 export const DIAGRAM_QUIZ_RUBRIC_CRITERIA = {
@@ -436,6 +435,7 @@ function parseRubricContent(content: string, truncated: boolean): unknown {
 
 export async function requestDiagramQuizRubric(
   apiKey: string,
+  model: string,
   items: readonly IRubricItem[],
   effectiveInstructions: string,
 ): Promise<IDiagramQuizRubricResult> {
@@ -450,7 +450,7 @@ export async function requestDiagramQuizRubric(
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        model: RUBRIC_MODEL,
+        model,
         response_format: { type: 'json_object' },
         temperature: 0,
         max_tokens: 6000,
@@ -502,6 +502,6 @@ export async function requestDiagramQuizRubric(
     ),
     ...(incomplete ? { incomplete: true } : {}),
     inputTokens: body.usage?.prompt_tokens ?? 0,
-    model: body.model ?? RUBRIC_MODEL,
+    model: body.model ?? model,
   };
 }

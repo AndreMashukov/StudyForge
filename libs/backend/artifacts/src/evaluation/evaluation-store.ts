@@ -207,11 +207,18 @@ export async function claimEvaluation(
       return null;
     }
     const executionId = randomUUID();
-    const model = evaluation.model ?? settings.judgeModel;
+    const wasDeferred = evaluation.status === 'deferred';
+    const model = wasDeferred
+      ? settings.judgeModel
+      : evaluation.model ?? settings.judgeModel;
+    const rubricModel = wasDeferred
+      ? settings.rubricModel
+      : evaluation.rubricModel ?? settings.rubricModel;
     const claimed: IArtifactEvaluation = {
       ...evaluation,
       status: 'running',
       model,
+      rubricModel,
       executionId,
       leaseUntil: now + LEASE_MS,
       attempts: evaluation.attempts + 1,
@@ -220,6 +227,7 @@ export async function claimEvaluation(
     transaction.update(ref, {
       status: claimed.status,
       model,
+      rubricModel,
       executionId,
       leaseUntil: claimed.leaseUntil,
       attempts: claimed.attempts,

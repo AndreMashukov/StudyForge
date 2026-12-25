@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 import {
   DEFAULT_ARTIFACT_EVALUATION_SETTINGS,
+  DEFAULT_ARTIFACT_RUBRIC_MODEL,
   artifactEvaluationIdentity,
   type IArtifactEvaluationResult,
 } from '@shared-types';
@@ -111,6 +112,89 @@ describe('isolated evaluation storage', () => {
     await requestTerminalEvaluation(generation);
     expect(fixture.writes).toHaveLength(1);
     expect(fixture.writes[0]).toMatch(/^artifactEvaluations\//);
+  });
+
+  it('pins both configured models at first claim and retains them on ordinary retries', async () => {
+    await requestTerminalEvaluation(generation);
+    const id = fixture.writes[0].split('/')[1];
+    const selected = {
+      ...settings,
+      judgeModel: 'langchain/raven-1',
+      rubricModel: 'openai/gpt-oss-120b',
+    };
+    const first = await claimEvaluation(id, selected);
+    if (!first) throw new Error('Expected evaluation claim');
+    expect(first.evaluation).toMatchObject({
+      model: selected.judgeModel,
+      rubricModel: selected.rubricModel,
+    });
+
+    await updateClaimedEvaluation(id, first.executionId, {
+      status: 'queued',
+      leaseUntil: 0,
+    });
+    const retry = await claimEvaluation(id, settings);
+    expect(retry?.evaluation).toMatchObject({
+      model: selected.judgeModel,
+      rubricModel: selected.rubricModel,
+    });
+
+    await requestTerminalEvaluation({ ...generation, jobId: 'next-job' });
+    const nextId = createHash('sha256')
+      .update(artifactEvaluationIdentity(
+        generation.userId, generation.recordId, 'next-job',
+      ))
+      .digest('hex');
+    expect((await claimEvaluation(nextId, settings))?.evaluation).toMatchObject({
+      model: settings.judgeModel,
+      rubricModel: DEFAULT_ARTIFACT_RUBRIC_MODEL,
+    });
+  });
+
+  it('refreshes both pinned models when a budget-deferred evaluation becomes eligible', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-23T12:00:00Z'));
+    await requestTerminalEvaluation(generation);
+    const id = fixture.writes[0].split('/')[1];
+    const selected = {
+      ...settings,
+      judgeModel: 'langchain/raven-1',
+      rubricModel: 'openai/gpt-oss-120b',
+    };
+    const first = await claimEvaluation(id, selected);
+    if (!first) throw new Error('Expected evaluation claim');
+
+    const nextDay = Date.parse('2026-12-24T00:00:00Z');
+    expect(await updateClaimedEvaluation(id, first.executionId, {
+      status: 'deferred',
+      attempts: first.evaluation.attempts - 1,
+      retryAfter: nextDay,
+      leaseUntil: 0,
+    })).toBe(true);
+    expect(await claimEvaluation(id, settings)).toBeNull();
+
+    vi.setSystemTime(nextDay);
+    const resumed = await claimEvaluation(id, settings);
+    if (!resumed) throw new Error('Expected deferred evaluation claim');
+    expect(resumed.evaluation).toMatchObject({
+      model: settings.judgeModel,
+      rubricModel: settings.rubricModel,
+      attempts: first.evaluation.attempts,
+    });
+    expect(fixture.docs.get(`artifactEvaluations/${id}`)).toMatchObject({
+      model: settings.judgeModel,
+      rubricModel: settings.rubricModel,
+      retryAfter: 0,
+    });
+
+    await updateClaimedEvaluation(id, resumed.executionId, {
+      status: 'queued',
+      leaseUntil: 0,
+    });
+    expect((await claimEvaluation(id, selected))?.evaluation).toMatchObject({
+      model: settings.judgeModel,
+      rubricModel: settings.rubricModel,
+    });
   });
 
   it('deduplicates direct external API requests against the record-based backfill identity', async () => {

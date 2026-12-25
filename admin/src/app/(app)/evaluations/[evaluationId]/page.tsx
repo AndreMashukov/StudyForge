@@ -608,7 +608,20 @@ export default async function ArtifactEvaluationDetailPage({
                 <Field label="Generator" value={result?.generationModel} />
                 <Field label="Agent model" value={result?.agentModel} />
                 <Field label="Blind answer judge" value={evaluation.model} />
-                {result?.rubricModel && <Field label="Rubric reviewer" value={result.rubricModel} />}
+                {(result?.rubricModel || evaluation.rubricModel) && (
+                  <Field
+                    label="Rubric reviewer"
+                    value={result?.rubricModel ?? evaluation.rubricModel}
+                  />
+                )}
+                {evaluation.rubricModel &&
+                  result?.rubricModel &&
+                  evaluation.rubricModel !== result.rubricModel && (
+                    <Field
+                      label="Requested rubric model"
+                      value={evaluation.rubricModel}
+                    />
+                  )}
                 <Field label="Rubric" value={evaluation.rubricVersion} />
                 <Field
                   label="Generation date"

@@ -313,11 +313,14 @@ describe('diagram quiz rubric regression cases', () => {
     try {
       const result = await requestDiagramQuizRubric(
         'test-key',
+        'openai/gpt-oss-120b',
         [handshake],
         '',
       );
       const request = JSON.parse(String(fetchMock.mock.lastCall?.[1]?.body));
       expect(request.response_format.type).toBe('json_object');
+      expect(request.model).toBe('openai/gpt-oss-120b');
+      expect(result.model).toBe('test-reviewer');
       const state = JSON.parse(request.messages[1].content);
       expect(state.items[0].questionId).toBe('tcp-1');
       expect(Object.keys(state.criteria)).toHaveLength(7);
@@ -351,10 +354,12 @@ describe('diagram quiz rubric regression cases', () => {
     try {
       const result = await requestDiagramQuizRubric(
         'key',
+        'provider/selected-model:free',
         [handshake, probe],
         '',
       );
       expect(result.incomplete).toBe(true);
+      expect(result.model).toBe('provider/selected-model:free');
       expect(result.sourceAssessments.map(({ support }) => support)).toEqual([
         'explicit',
         'unclear',

@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { logger } from 'firebase-functions/v2';
 import {
   artifactEvaluationQuizSchema,
+  DEFAULT_ARTIFACT_RUBRIC_MODEL,
   serializeArtifactEvaluationQuiz,
   type IArtifactEvaluation,
   type IArtifactEvaluationResult,
@@ -370,6 +371,7 @@ export async function evaluateDiagramQuiz({
   langsmithKey,
 }: IEvaluationRunOptions): Promise<IArtifactEvaluationResult> {
   const model = evaluation.model ?? 'langchain/raven-1:free';
+  const rubricModel = evaluation.rubricModel ?? DEFAULT_ARTIFACT_RUBRIC_MODEL;
   if (!apiKey.trim()) throw new Error('Evaluation provider key is unavailable');
   const result: IArtifactEvaluationResult = {
     verdict: 'unavailable',
@@ -638,7 +640,12 @@ export async function evaluateDiagramQuiz({
           buildDiagramQuizRubricItem(evaluationQuestionId(seed, start + i), start + i, question, sourceText),
         );
         try {
-          const rubric = await requestDiagramQuizRubric(apiKey, items, context?.enhancedPrompt ?? '');
+          const rubric = await requestDiagramQuizRubric(
+            apiKey,
+            rubricModel,
+            items,
+            context?.enhancedPrompt ?? '',
+          );
           result.inputTokens += rubric.inputTokens;
           result.rubricModel = rubric.model;
           result.sourceAssessments.push(...rubric.sourceAssessments);

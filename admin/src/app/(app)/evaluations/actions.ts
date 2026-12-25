@@ -7,6 +7,7 @@ import {
   queueUnevaluatedDiagramQuizzes,
   reviewArtifactEvaluation,
   reviewArtifactEvaluationQuestion,
+  readArtifactEvaluationSettings,
   saveArtifactEvaluationSettings,
 } from '@admin/data/artifact-evaluations';
 
@@ -14,6 +15,9 @@ export async function saveEvaluationSettingsAction(form: FormData) {
   await saveArtifactEvaluationSettings({
     enabled: form.get('enabled') === 'on',
     judgeModel: form.get('judgeModel'),
+    rubricModel:
+      form.get('rubricModel') ??
+      (await readArtifactEvaluationSettings()).rubricModel,
     maxDailyRequests: Number(form.get('maxDailyRequests')),
     extendTraceRetention: form.get('extendTraceRetention') === 'on',
   });

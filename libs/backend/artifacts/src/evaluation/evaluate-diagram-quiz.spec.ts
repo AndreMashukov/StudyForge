@@ -143,7 +143,7 @@ describe('post-generation artifact evaluation', () => {
       }),
     );
     const result = await evaluateDiagramQuiz({
-      evaluation,
+      evaluation: { ...evaluation, rubricModel: 'provider/rubric-test:free' },
       apiKey: 'test-key',
       langsmithKey: '',
     });
@@ -154,7 +154,9 @@ describe('post-generation artifact evaluation', () => {
     expect(first).not.toContain('correctAnswer');
     expect(first).not.toContain('Hidden hint');
     expect(mocks.reserve).toHaveBeenLastCalledWith(2);
-    expect(JSON.stringify(mocks.rubric.mock.lastCall?.[1])).toContain(
+    expect(mocks.rubric.mock.lastCall?.[1]).toBe('provider/rubric-test:free');
+    expect(mocks.request.mock.lastCall?.[1]).toBe(evaluation.model);
+    expect(JSON.stringify(mocks.rubric.mock.lastCall?.[2])).toContain(
       'Hidden hint',
     );
   });

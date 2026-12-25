@@ -36,6 +36,9 @@ export function EvaluationSettings({ settings }: IEvaluationSettingsProps) {
                 : 'Raven-1'}{' '}
               · {settings.maxDailyRequests.toLocaleString()} requests/day
             </p>
+            <p className="break-words text-xs text-muted-foreground">
+              Rubric reviewer · {settings.rubricModel}
+            </p>
           </div>
           <StatusBadge
             tone={settings.enabled ? 'success' : 'neutral'}
@@ -69,13 +72,45 @@ export function EvaluationSettings({ settings }: IEvaluationSettingsProps) {
               />
               <SelectField
                 name="judgeModel"
-                label="Evaluator model"
+                label="Blind answer judge"
                 defaultValue={settings.judgeModel}
                 options={[
                   { value: 'langchain/raven-1:free', label: 'Raven-1 (free)' },
                   { value: 'langchain/raven-1', label: 'Raven-1' },
                 ]}
               />
+              <div className="space-y-1.5">
+                <Label htmlFor="evaluation-rubric-model">
+                  Rubric reviewer model
+                </Label>
+                <Input
+                  id="evaluation-rubric-model"
+                  name="rubricModel"
+                  defaultValue={settings.rubricModel}
+                  placeholder="provider/model:free"
+                  aria-describedby="evaluation-rubric-model-help"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  required
+                  maxLength={160}
+                />
+                <p
+                  id="evaluation-rubric-model-help"
+                  className="text-xs text-muted-foreground"
+                >
+                  Enter an{' '}
+                  <a
+                    href="https://openrouter.ai/models"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-primary hover:underline"
+                  >
+                    OpenRouter model ID
+                  </a>{' '}
+                  that supports chat and JSON output. Paid models use credits
+                  from the evaluation account.
+                </p>
+              </div>
               <div className="space-y-1.5">
                 <Label htmlFor="evaluation-request-limit">
                   Daily request limit

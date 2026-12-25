@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 import {
   ARTIFACT_EVALUATION_RUBRIC,
+  DEFAULT_ARTIFACT_RUBRIC_MODEL,
   serializeArtifactEvaluationQuiz,
   artifactEvaluationSchema,
 } from '@shared-types';
@@ -18,6 +19,10 @@ const fixture = vi.hoisted(() => {
       path,
       get: async () => snap(path),
       collection: (name: string) => collection(`${path}/${name}`),
+      set: async (data: Record<string, unknown>) => {
+        writes.push(path);
+        docs.set(path, data);
+      },
       create: async (data: Record<string, unknown>) => {
         writes.push(path);
         docs.set(path, data);
@@ -89,6 +94,8 @@ const fixture = vi.hoisted(() => {
 vi.mock('../firebase/admin', () => ({ getAdminFirestore: () => fixture.db }));
 import {
   readArtifactEvaluation,
+  readArtifactEvaluationSettings,
+  saveArtifactEvaluationSettings,
   queueArtifactReevaluation,
   readArtifactEvaluationCoverage,
   selectEvaluationResultsForMetrics,
@@ -143,6 +150,32 @@ beforeEach(() => {
     enabled: true,
     judgeModel: 'langchain/raven-1:free',
     maxDailyRequests: 100,
+  });
+});
+
+describe('rubric reviewer settings', () => {
+  it('defaults legacy settings without changing the evaluation switch or budget', async () => {
+    expect(await readArtifactEvaluationSettings()).toMatchObject({
+      enabled: true,
+      rubricModel: DEFAULT_ARTIFACT_RUBRIC_MODEL,
+      maxDailyRequests: 100,
+    });
+  });
+
+  it('saves a selected reviewer independently of the blind answer judge', async () => {
+    const previous = await readArtifactEvaluationSettings();
+    await saveArtifactEvaluationSettings({
+      ...previous,
+      rubricModel: '  openai/gpt-oss-120b  ',
+    });
+    expect(await readArtifactEvaluationSettings()).toEqual({
+      ...previous,
+      rubricModel: 'openai/gpt-oss-120b',
+    });
+    await expect(saveArtifactEvaluationSettings({
+      ...previous, rubricModel: ' ',
+    })).rejects.toThrow();
+    expect((await readArtifactEvaluationSettings()).rubricModel).toBe('openai/gpt-oss-120b');
   });
 });
 
