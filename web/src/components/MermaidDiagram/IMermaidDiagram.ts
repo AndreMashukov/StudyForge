@@ -1,3 +1,5 @@
+import type { RefObject } from 'react';
+
 export interface IMermaidDiagram {
   code: string;
   className?: string;
@@ -10,4 +12,6 @@ export interface IMermaidDiagram {
   enablePanZoom?: boolean;
   /** When false, mouse wheel / trackpad scroll does not zoom the diagram. Defaults to true. */
   enableWheelZoom?: boolean;
+  /** An enclosing viewer that owns fullscreen layout and the exit control. */
+  fullscreenTargetRef?: RefObject<HTMLElement | null>;
 }
