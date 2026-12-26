@@ -53,7 +53,7 @@ export const DiagramSlideViewer: React.FC<IDiagramSlideViewer> = ({
         )}
       >
         {isFullscreen ? (
-          <div className="shrink-0 space-y-2 border-b border-border px-4 py-3">
+          <div className="shrink-0 border-b border-border px-4 py-3">
             <details open className="group">
               <summary className="flex cursor-pointer list-none items-center gap-1 text-xs font-medium text-muted-foreground [&::-webkit-details-marker]:hidden">
                 <ChevronRight className="h-4 w-4 transition-transform group-open:rotate-90" />
@@ -63,6 +63,42 @@ export const DiagramSlideViewer: React.FC<IDiagramSlideViewer> = ({
                 <MathText text={questionText} />
               </div>
             </details>
+          </div>
+        ) : (
+          <div className="absolute left-3 top-3 z-10 rounded-md border border-border bg-background/90 px-2 py-1 text-xs font-semibold text-primary backdrop-blur">
+            Option {LABELS[safeIndex]}
+          </div>
+        )}
+        <Card
+          className={cn(
+            'overflow-hidden border-2',
+            isFullscreen && 'min-h-0 flex-1 rounded-none border-0'
+          )}
+        >
+          <div
+            className={cn(
+              'relative aspect-video w-full min-h-[200px]',
+              isFullscreen && 'aspect-auto h-full min-h-0'
+            )}
+          >
+            {/*
+              Mount only the visible option. Pre-mounting A–D with `invisible`
+              races Mermaid's non-concurrent renderer and can leave a stuck
+              error/blank until a hard reload remounts the page.
+            */}
+            <div className="absolute inset-0">
+              <MermaidDiagram
+                key={`${safeIndex}:${visibleDiagrams[safeIndex] ?? ''}`}
+                code={neutralizeMermaidQuizStyles(visibleDiagrams[safeIndex] ?? '')}
+                className="h-full max-h-none min-h-0 border-0 bg-transparent"
+                enableWheelZoom={false}
+                fullscreenTargetRef={fullscreenRef}
+              />
+            </div>
+          </div>
+        </Card>
+        {isFullscreen && (
+          <div className="shrink-0 space-y-2 border-t border-border px-4 py-3">
             <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
               <div className="col-start-2 flex items-center gap-3">
                 <Button
@@ -107,39 +143,7 @@ export const DiagramSlideViewer: React.FC<IDiagramSlideViewer> = ({
               </p>
             )}
           </div>
-        ) : (
-          <div className="absolute left-3 top-3 z-10 rounded-md border border-border bg-background/90 px-2 py-1 text-xs font-semibold text-primary backdrop-blur">
-            Option {LABELS[safeIndex]}
-          </div>
         )}
-        <Card
-          className={cn(
-            'overflow-hidden border-2',
-            isFullscreen && 'min-h-0 flex-1 rounded-none border-0'
-          )}
-        >
-          <div
-            className={cn(
-              'relative aspect-video w-full min-h-[200px]',
-              isFullscreen && 'aspect-auto h-full min-h-0'
-            )}
-          >
-            {/*
-              Mount only the visible option. Pre-mounting A–D with `invisible`
-              races Mermaid's non-concurrent renderer and can leave a stuck
-              error/blank until a hard reload remounts the page.
-            */}
-            <div className="absolute inset-0">
-              <MermaidDiagram
-                key={`${safeIndex}:${visibleDiagrams[safeIndex] ?? ''}`}
-                code={neutralizeMermaidQuizStyles(visibleDiagrams[safeIndex] ?? '')}
-                className="h-full max-h-none min-h-0 border-0 bg-transparent"
-                enableWheelZoom={false}
-                fullscreenTargetRef={fullscreenRef}
-              />
-            </div>
-          </div>
-        </Card>
       </div>
       <div className="flex items-center justify-between gap-2 border-t border-border pt-3">
         <Button
