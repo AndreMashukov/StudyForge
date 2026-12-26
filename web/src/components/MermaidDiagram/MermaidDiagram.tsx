@@ -591,8 +591,9 @@ function computeMermaidFitTransform(
 
   return {
     scale,
-    panX: (hostElement.clientWidth - scaledWidth) / 2,
-    panY: (hostElement.clientHeight - scaledHeight) / 2,
+    // Panzoom applies translation before scaling, so convert viewport pixels into diagram units.
+    panX: (hostElement.clientWidth - scaledWidth) / (2 * scale),
+    panY: (hostElement.clientHeight - scaledHeight) / (2 * scale),
     minScale: Math.min(PANZOOM_MIN_SCALE, scale),
   };
 }
@@ -622,6 +623,7 @@ export const MermaidDiagram: React.FC<IMermaidDiagram> = ({
   className,
   enablePanZoom = true,
   enableWheelZoom = true,
+  fullscreenTargetRef,
 }) => {
   const diagramRef = useRef<HTMLDivElement | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
@@ -679,7 +681,7 @@ export const MermaidDiagram: React.FC<IMermaidDiagram> = ({
   };
 
   const handleFullscreenToggle = async () => {
-    const diagramElement = diagramRef.current;
+    const diagramElement = fullscreenTargetRef?.current ?? diagramRef.current;
     if (!diagramElement) return;
 
     setFullscreenError(null);
@@ -711,13 +713,15 @@ export const MermaidDiagram: React.FC<IMermaidDiagram> = ({
     );
 
     const handleFullscreenChange = () => {
-      setIsFullscreen(document.fullscreenElement === diagramRef.current);
+      const target = fullscreenTargetRef?.current ?? diagramRef.current;
+      setIsFullscreen(target !== null && document.fullscreenElement === target);
     };
 
     const handleFullscreenError = () => {
       setFullscreenError('Fullscreen is unavailable in this browser.');
     };
 
+    handleFullscreenChange();
     document.addEventListener('fullscreenchange', handleFullscreenChange);
     document.addEventListener('fullscreenerror', handleFullscreenError);
 
@@ -725,7 +729,7 @@ export const MermaidDiagram: React.FC<IMermaidDiagram> = ({
       document.removeEventListener('fullscreenchange', handleFullscreenChange);
       document.removeEventListener('fullscreenerror', handleFullscreenError);
     };
-  }, []);
+  }, [fullscreenTargetRef]);
 
   useEffect(() => {
     autoRetriedForCodeRef.current = null;
@@ -1173,7 +1177,8 @@ export const MermaidDiagram: React.FC<IMermaidDiagram> = ({
       className={cn(
         'mermaid-diagram relative flex max-h-[min(70vh,520px)] overflow-hidden rounded-lg border border-border bg-card opacity-0 transition-opacity duration-150',
         className,
-        isFullscreen && 'h-screen max-h-none w-screen rounded-none border-0 bg-background'
+        isFullscreen && 'max-h-none rounded-none border-0 bg-background',
+        isFullscreen && !fullscreenTargetRef && 'h-screen w-screen'
       )}
     >
       <TooltipProvider>
@@ -1235,7 +1240,7 @@ export const MermaidDiagram: React.FC<IMermaidDiagram> = ({
               </Tooltip>
             </>
           )}
-          {isFullscreenSupported && (
+          {isFullscreenSupported && (!fullscreenTargetRef || !isFullscreen) && (
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button

@@ -50,6 +50,7 @@ export const DiagramQuestionCard: React.FC<IDiagramQuestionCard> = ({
       <CardContent className="space-y-4">
         <DiagramSlideViewer
           diagrams={question.diagrams}
+          questionText={question.question}
           currentIndex={currentDiagramIndex}
           onPrev={onPrevDiagram}
           onNext={onNextDiagram}
