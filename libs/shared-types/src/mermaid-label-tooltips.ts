@@ -1,6 +1,6 @@
 import { expandMermaidClickStatements } from './mermaid-click-statements';
 
-const MAX_VISIBLE_LABEL_CHARS = 28;
+export const MAX_VISIBLE_LABEL_CHARS = 28;
 
 export interface IMermaidLabelTooltipsResult {
   source: string;

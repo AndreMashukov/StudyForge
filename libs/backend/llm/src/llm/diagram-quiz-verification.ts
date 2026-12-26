@@ -1,6 +1,11 @@
 import type { DiagramQuizQuestion, IArtifactCriticResult } from '@shared-types';
 import { z } from 'zod';
-import { selectDiagramQuizSourcePassages } from './diagram-quiz-source-passages';
+import {
+  normalizeQuote,
+  normalizeSourceQuote,
+  resolveSourceQuote,
+  selectDiagramQuizSourcePassages,
+} from './diagram-quiz-source-passages';
 import { JsonSanitizer } from './json-sanitizer';
 
 const LETTERS = ['A', 'B', 'C', 'D'] as const;
@@ -45,10 +50,6 @@ export function buildDiagramQuizVerificationItems(
   }));
 }
 
-function normalizeQuote(text: string): string {
-  return text.replace(/`/g, '').replace(/["'“”‘’]/g, "'").replace(/\s+/g, ' ').trim();
-}
-
 function parseCriticJson(raw: string): unknown {
   const text = raw.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, '$1');
   try {
@@ -70,6 +71,7 @@ export function verifyDiagramQuizCriticResponse(
 ): IArtifactCriticResult {
   const response = responseSchema.parse(parseCriticJson(raw));
   const requested = buildDiagramQuizVerificationItems(source, questions);
+  const normalizedSource = normalizeSourceQuote(source);
   const byId = new Map(response.items.map((item) => [item.questionId, item]));
   if (
     !requested.length ||
@@ -82,10 +84,7 @@ export function verifyDiagramQuizCriticResponse(
   }
 
   const items = requested.map(
-    (
-      { questionId, sourcePassages },
-      itemIndex,
-    ): IArtifactCriticResult['items'][number] => {
+    ({ questionId }, itemIndex): IArtifactCriticResult['items'][number] => {
       const item = byId.get(questionId);
       if (!item)
         throw new Error(
@@ -98,7 +97,6 @@ export function verifyDiagramQuizCriticResponse(
         (letter) => item.options[letter] === 'unclear',
       );
       const stored = LETTERS[questions[itemIndex].correctAnswer];
-      const quote = normalizeQuote(item.sourceQuote);
       const issues: string[] = [];
       if (supported.length !== 1 || unclear.length) {
         issues.push(
@@ -109,12 +107,7 @@ export function verifyDiagramQuizCriticResponse(
           `The source supports option ${supported[0]}, while the stored key is ${stored ?? 'invalid'}. Verify and repair the key or diagrams.`,
         );
       }
-      if (
-        quote.length < 12 ||
-        !sourcePassages.some((passage) =>
-          normalizeQuote(passage).includes(quote),
-        )
-      ) {
+      if (!resolveSourceQuote(item.sourceQuote, normalizedSource)) {
         issues.push(
           'The reviewer did not cite a matching excerpt from the supplied source. Ground the question and diagrams in a specific passage.',
         );

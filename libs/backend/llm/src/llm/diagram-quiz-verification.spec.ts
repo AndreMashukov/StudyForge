@@ -118,6 +118,75 @@ describe('diagram quiz verification', () => {
     expect(verify({ ...response, sourceQuote: 'Graph' }).overallVerdict).toBe('revise');
   });
 
+  describe('quotes from a lesson sent as separate passages', () => {
+    const filler = (count: number) => 'Lorem ipsum. '.repeat(count).trim();
+    const costs =
+      'Graph memory uses approximately 990 context tokens per question. Vector search uses about 330 tokens per question but loses relations. A running summary uses about 480 tokens per question and forgets details. Sending the whole history uses 26400 tokens per question.';
+    const lesson = [
+      filler(53),
+      costs,
+      'The benchmark ran in May (2026) . Costs exclude the indexing step.',
+      'A longer context window does not guarantee better answers.',
+      'The agent waits for the reply… then it retries the request.',
+      '图检索会返回实体之间的关系。老师说：“它并不适合每一个问题。”向量检索只返回相似的段落。',
+      filler(180),
+    ].join(' ');
+    const verdict = (sourceQuote: string) =>
+      verifyDiagramQuizCriticResponse(
+        JSON.stringify({ items: [{ ...response, sourceQuote }] }),
+        lesson,
+        [question],
+      ).overallVerdict;
+
+    it.each([
+      [
+        'drops the space HTML conversion leaves before punctuation',
+        'The benchmark ran in May (2026). Costs exclude the indexing step.',
+      ],
+      ['runs across two passages', costs],
+      [
+        "contains the lesson's own ellipsis",
+        'The agent waits for the reply... then it retries the request.',
+      ],
+      [
+        'leaves out a whole sentence in Chinese',
+        '图检索会返回实体之间的关系。……向量检索只返回相似的段落。',
+      ],
+      [
+        'leaves out whole sentences',
+        'Graph memory uses approximately 990 context tokens per question. ... Sending the whole history uses 26400 tokens per question.',
+      ],
+    ])('accepts a quote that %s', (_case, quote) => {
+      const passages = selectDiagramQuizSourcePassages(
+        lesson,
+        [question.question, ...question.diagrams].join(' '),
+      );
+      expect(passages.some((passage) => passage.includes(quote))).toBe(false);
+      expect(verdict(quote)).toBe('pass');
+    });
+
+    it.each([
+      [
+        'changes a number',
+        'The benchmark ran in May (2025). Costs exclude the indexing step.',
+      ],
+      [
+        'leaves out a "not"',
+        'A longer context window does ... guarantee better answers.',
+      ],
+      [
+        'leaves out a "not" in Chinese',
+        '图检索会返回实体之间的关系。老师说：“它……适合每一个问题。”向量检索只返回相似的段落。',
+      ],
+      [
+        'leaves out the end of a sentence',
+        'A running summary uses about 480 tokens ... Sending the whole history uses 26400 tokens per question.',
+      ],
+    ])('rejects a quote that %s', (_case, quote) => {
+      expect(verdict(quote)).toBe('revise');
+    });
+  });
+
   it.each([
     ['叶绿体通过光合作用产生氧气。', '哪张图显示植物的光合作用？'],
     ['検索エンジンはクローラーでウェブページを収集する。', 'どの図がクローラーで情報を集める工程を示すか？'],

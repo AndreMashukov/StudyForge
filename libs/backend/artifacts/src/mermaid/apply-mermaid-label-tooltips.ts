@@ -1,4 +1,5 @@
 export {
+  MAX_VISIBLE_LABEL_CHARS,
   applyMermaidLabelTooltips,
   decodeMermaidLabelForDisplay,
   restoreMermaidFullLabels,

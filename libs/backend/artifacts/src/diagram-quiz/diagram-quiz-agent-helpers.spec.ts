@@ -98,6 +98,12 @@ describe('diagram quiz duplicate options', () => {
   it.each([
     ['Style --> Layout', 'Style --> Paint'],
     ['Stylesheet[CSS file] --> CSSOM', 'Stylesheet[CSS file] --> DOM'],
+    ['Click --> Capture', 'Click --> Bubble'],
+    ['A[Plan A] --> B[Plan B]', 'C[Plan C] --> D[Plan D]'],
+    ['A[Start] -- B --> B[End]', 'A[Start] -- C --> C[End]'],
+    ['A[Start] --> B[End]', 'A[Start] --> B((End))'],
+    ['A[Start] --> B[End]', 'B[End] --> A[Start]'],
+    ['A[Start] --> B[End]', 'A[Start] -.-> B[End]'],
   ])('preserves ordinary diagram statements such as %s', async (first, second) => {
     const candidate = structuredClone(draft);
     candidate.questions[0].diagrams = [first, second, 'X --> Y', 'X --> Z'].map(
@@ -189,6 +195,63 @@ describe('diagram quiz duplicate options', () => {
     }));
     expect(repair).not.toHaveBeenCalled();
     expect(question.correctAnswer).toBe(1);
+  });
+
+  it.each([
+    [
+      'flowcharts with other node IDs',
+      'flowchart TD\nA[Client] --> B{Ready?}\nB -->|yes| C[Server]',
+      'flowchart TD\nX["Client"] --> Y{Ready?}\nY -->|yes| Z[Server]',
+    ],
+    [
+      'flowcharts with swapped node IDs',
+      'flowchart TD\nA[Client] --> B[Server]',
+      'flowchart TD\nB[Client] --> A[Server]',
+    ],
+    [
+      'sequence diagrams with swapped participant IDs',
+      'sequenceDiagram\nparticipant C as Client\nparticipant S as Server\nC->>S: SYN',
+      'sequenceDiagram\nparticipant S as Client\nparticipant C as Server\nS->>C: SYN',
+    ],
+  ])('reports %s as identical', async (_case, first, second) => {
+    const candidate = structuredClone(draft);
+    candidate.questions[0].diagrams = [first, second, 'flowchart TD\nX --> Y', 'flowchart TD\nX --> Z'];
+    await expect(diagramQuizMermaidGate.run(candidate, context)).resolves.toEqual([
+      expect.objectContaining({
+        gateId: 'duplicateOptions',
+        message: expect.stringContaining('looks identical to another option on screen'),
+        repairTarget: { questionIndex: 0, diagramIndex: 1, comparedDiagramIndex: 0 },
+      }),
+    ]);
+  });
+
+  it('reports options that differ only in hidden label text and tells the repair model why', async () => {
+    const candidate = structuredClone(draft);
+    const question = candidate.questions[0];
+    const options = [
+      'Audit claim 95 percent as of 2026-04-10',
+      'Audit claim 95 percent as of 2026-04-05',
+      'Audit claim 78 percent as of 2026-04-10',
+      'Audit claim 80 percent as of 2026-04-10',
+    ].map((label) => `flowchart TD\nAudit["${label}"] --> Contested[Contested section]`);
+    question.diagrams = [...options];
+
+    const failures = await diagramQuizMermaidGate.run(candidate, context);
+    expect(failures).toEqual([expect.objectContaining({
+      gateId: 'duplicateOptions',
+      severity: 'blocker',
+      message: expect.stringContaining('labels longer than 28 characters are cut'),
+      repairTarget: { questionIndex: 0, diagramIndex: 1, comparedDiagramIndex: 0 },
+    })]);
+    // The evaluation checks the saved form, where labels are already cut.
+    await expect(diagramQuizMermaidGate.run(candidate, context)).resolves.toEqual(failures);
+
+    rebalance.mockResolvedValue(options);
+    await diagramQuizRepairStrategy.repair(candidate, failures, context, diagnostics());
+    expect(rebalance).toHaveBeenLastCalledWith('user', expect.objectContaining({
+      diagrams: options,
+      validationError: failures[0].message,
+    }));
   });
 });
 

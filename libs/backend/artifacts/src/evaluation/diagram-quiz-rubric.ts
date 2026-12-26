@@ -1,12 +1,17 @@
 import {
   artifactEvaluationSourceSupportSchema,
+  type ArtifactEvaluationUnclearReason,
   type DiagramQuizQuestion,
   type IArtifactEvaluationAnswer,
   type IArtifactEvaluationFinding,
   type IArtifactEvaluationSourceAssessment,
 } from '@shared-types';
 import { restoreMermaidFullLabels } from '@shared-types/mermaid-label-tooltips';
-import { selectDiagramQuizSourcePassages } from '@study-forge/backend-llm/llm/diagram-quiz-source-passages';
+import {
+  normalizeSourceQuote,
+  resolveSourceQuote,
+  selectDiagramQuizSourcePassages,
+} from '@study-forge/backend-llm/llm/diagram-quiz-source-passages';
 import { z } from 'zod';
 import type { ArtifactGateFailure } from '../artifact-definition';
 import { evaluationMessage, redactEvaluationText } from './evaluation-judge';
@@ -83,6 +88,19 @@ interface IRubricItem {
   key?: string;
   hint?: string;
   sourcePassages: string[];
+  /** The whole lesson, for checking quotes. The reviewer only receives the passages. */
+  normalizedSource: string;
+}
+
+interface IUnclearCause {
+  reason: ArtifactEvaluationUnclearReason;
+  quote?: string;
+}
+
+interface IGroundingReview {
+  assessment: IArtifactEvaluationSourceAssessment;
+  /** Present when the assessment is unclear. */
+  cause?: IUnclearCause;
 }
 
 export interface IDiagramQuizRubricResult {
@@ -113,6 +131,7 @@ export function buildDiagramQuizRubricItem(
     sourcePassages: selectDiagramQuizSourcePassages(source, query).map(
       redactEvaluationText,
     ),
+    normalizedSource: normalizeSourceQuote(redactEvaluationText(source)),
   };
 }
 
@@ -153,24 +172,55 @@ function matchesExcerpt(
   );
 }
 
+function unclearAnswer(
+  { questionIndex }: IRubricItem,
+  { reason, quote }: IUnclearCause,
+): IArtifactEvaluationAnswer {
+  return {
+    choice: 'unclear',
+    confidence: null,
+    evidence: [],
+    unclearReasons: [
+      {
+        questionIndex,
+        reason,
+        ...(quote ? { quote: redactEvaluationText(quote) } : {}),
+      },
+    ],
+  };
+}
+
 function validateGrounding(
   item: IRubricItem,
   value: unknown,
-): IArtifactEvaluationSourceAssessment {
+): IGroundingReview {
+  const unclear = (
+    reason: ArtifactEvaluationUnclearReason,
+    quote?: string,
+  ): IGroundingReview => ({
+    assessment: { questionIndex: item.questionIndex, support: 'unclear' },
+    cause: { reason, quote },
+  });
+  if (!item.sourcePassages.length) return unclear('context_missing');
   const grounding = assessmentSchema.safeParse(value).data;
-  if (
-    !grounding ||
-    grounding.support === 'unclear' ||
-    !matchesExcerpt(grounding.sourceExcerpt, item.sourcePassages, 12) ||
-    (grounding.support === 'inferred' && !grounding.explanation)
-  ) {
-    return { questionIndex: item.questionIndex, support: 'unclear' };
-  }
+  if (!grounding) return unclear('no_answer');
+  if (grounding.support === 'unclear') return unclear('reviewer_unsure');
+  if (!grounding.sourceExcerpt) return unclear('evidence_missing');
+  const sourceExcerpt = resolveSourceQuote(
+    grounding.sourceExcerpt,
+    item.normalizedSource,
+  );
+  if (!sourceExcerpt)
+    return unclear('quote_not_found', grounding.sourceExcerpt);
+  if (grounding.support === 'inferred' && !grounding.explanation)
+    return unclear('evidence_missing');
   return {
-    questionIndex: item.questionIndex,
-    support: grounding.support,
-    sourceExcerpt: grounding.sourceExcerpt,
-    ...(grounding.explanation ? { explanation: grounding.explanation } : {}),
+    assessment: {
+      questionIndex: item.questionIndex,
+      support: grounding.support,
+      sourceExcerpt,
+      ...(grounding.explanation ? { explanation: grounding.explanation } : {}),
+    },
   };
 }
 
@@ -179,71 +229,72 @@ function verifyFinding(
   item: IRubricItem,
   check: z.infer<typeof checkSchema>,
   instructions: string,
-): IArtifactEvaluationFinding | undefined {
-  if (!check.explanation) return undefined;
+): IArtifactEvaluationFinding | IUnclearCause {
+  const missing: IUnclearCause = { reason: 'evidence_missing' };
+  if (!check.explanation) return missing;
   const optionExcerpts = check.optionExcerpts ?? [];
+  const misquoted = optionExcerpts.find(
+    ({ option, excerpt }) =>
+      !matchesExcerpt(excerpt, [
+        item.options[option],
+        restoreMermaidFullLabels(item.options[option] ?? ''),
+      ]),
+  );
+  if (misquoted) return { reason: 'quote_not_found', quote: misquoted.excerpt };
   if (
     new Set(optionExcerpts.map(({ option }) => option)).size !==
-      optionExcerpts.length ||
-    optionExcerpts.some(
-      ({ option, excerpt }) =>
-        !matchesExcerpt(excerpt, [
-          item.options[option],
-          restoreMermaidFullLabels(item.options[option] ?? ''),
-        ]),
-    )
+    optionExcerpts.length
   )
-    return undefined;
+    return missing;
 
   const matchingQuestion = matchesExcerpt(check.questionExcerpt, [
     item.stem,
     item.hint,
   ]);
-  const matchingSource = matchesExcerpt(
+  const sourceExcerpt = resolveSourceQuote(
     check.sourceExcerpt,
-    item.sourcePassages,
-    12,
+    item.normalizedSource,
   );
   const matchingInstruction = matchesExcerpt(
     check.instructionExcerpt,
     [instructions],
     6,
   );
-  if (
-    (check.questionExcerpt && !matchingQuestion) ||
-    (check.sourceExcerpt && !matchingSource) ||
-    (check.instructionExcerpt && !matchingInstruction)
-  )
-    return undefined;
+  if (check.questionExcerpt && !matchingQuestion)
+    return { reason: 'quote_not_found', quote: check.questionExcerpt };
+  if (check.sourceExcerpt && !sourceExcerpt)
+    return { reason: 'quote_not_found', quote: check.sourceExcerpt };
+  if (check.instructionExcerpt && !matchingInstruction)
+    return { reason: 'quote_not_found', quote: check.instructionExcerpt };
 
   switch (criterion) {
     case 'instruction_adherence':
       if (!matchingInstruction || (!optionExcerpts.length && !matchingQuestion))
-        return undefined;
+        return missing;
       break;
     case 'source_grounding':
       if (
-        !matchingSource ||
+        !sourceExcerpt ||
         !optionExcerpts.some(({ option }) => option === item.key)
       )
-        return undefined;
+        return missing;
       break;
     case 'unique_answer':
-      if (!matchingSource || optionExcerpts.length < 2) return undefined;
+      if (!sourceExcerpt || optionExcerpts.length < 2) return missing;
       break;
     case 'distractor_quality':
-      if (!matchingSource || !optionExcerpts.length) return undefined;
+      if (!sourceExcerpt || !optionExcerpts.length) return missing;
       break;
     case 'visual_clues':
       if (
         new Set(optionExcerpts.map(({ excerpt }) => normalizeExcerpt(excerpt)))
           .size < 2
       )
-        return undefined;
+        return missing;
       break;
     case 'hint_quality':
     case 'pedagogical_quality':
-      if (!matchingQuestion) return undefined;
+      if (!matchingQuestion) return missing;
       break;
   }
 
@@ -252,7 +303,7 @@ function verifyFinding(
     explanation: redactEvaluationText(check.explanation),
     optionExcerpts,
     ...(matchingQuestion ? { questionExcerpt: check.questionExcerpt } : {}),
-    ...(matchingSource ? { sourceExcerpt: check.sourceExcerpt } : {}),
+    ...(sourceExcerpt ? { sourceExcerpt } : {}),
     ...(matchingInstruction
       ? { instructionExcerpt: check.instructionExcerpt }
       : {}),
@@ -264,35 +315,38 @@ function assessCheck(
   item: IRubricItem,
   value: unknown,
   instructions: string,
-  source: IArtifactEvaluationSourceAssessment,
+  grounding: IGroundingReview,
 ): IArtifactEvaluationAnswer {
-  const check = checkSchema.safeParse(value).data;
   const evidence = [
     { step: 'final_question', questionIndex: item.questionIndex },
   ];
-  const unclear = { choice: 'unclear', confidence: null, evidence: [] };
   if (criterion === 'hint_quality' && !item.hint?.trim()) {
     return { choice: 'pass', confidence: null, evidence: [] };
   }
   if (
-    !check ||
-    check.verdict === 'unclear' ||
     (criterion === 'instruction_adherence' && !instructions.trim()) ||
-    (criterion === 'unique_answer' && !item.sourcePassages.length) ||
-    (criterion === 'source_grounding' && source.support === 'unclear')
+    (criterion === 'unique_answer' && !item.sourcePassages.length)
   )
-    return unclear;
-  if (check.verdict === 'pass') {
-    if (criterion === 'source_grounding' && source.support === 'unsupported')
-      return unclear;
+    return unclearAnswer(item, { reason: 'context_missing' });
+  if (criterion === 'source_grounding' && grounding.cause)
+    return unclearAnswer(item, grounding.cause);
+  const check = checkSchema.safeParse(value).data;
+  if (!check) return unclearAnswer(item, { reason: 'no_answer' });
+  if (check.verdict === 'unclear')
+    return unclearAnswer(item, { reason: 'reviewer_unsure' });
+  // A pass needs a supported key, and a failure needs an unsupported one.
+  if (
+    criterion === 'source_grounding' &&
+    (check.verdict === 'pass') ===
+      (grounding.assessment.support === 'unsupported')
+  )
+    return unclearAnswer(item, { reason: 'contradiction' });
+  if (check.verdict === 'pass')
     return { choice: 'pass', confidence: null, evidence };
-  }
-  if (criterion === 'source_grounding' && source.support !== 'unsupported')
-    return unclear;
   const finding = verifyFinding(criterion, item, check, instructions);
-  return finding
-    ? { choice: 'fail', confidence: null, evidence, findings: [finding] }
-    : unclear;
+  return 'reason' in finding
+    ? unclearAnswer(item, finding)
+    : { choice: 'fail', confidence: null, evidence, findings: [finding] };
 }
 
 export function mergeQuizRubricAnswers(
@@ -302,11 +356,16 @@ export function mergeQuizRubricAnswers(
   const findings = failures
     .flatMap((answer) => answer.findings ?? [])
     .slice(0, MAX_FINDINGS_PER_CRITERION);
+  const unclearReasons = answers.flatMap(
+    (answer) => answer.unclearReasons ?? [],
+  );
+  const reasons = unclearReasons.length ? { unclearReasons } : {};
   if (findings.length)
     return {
       choice: 'fail',
       confidence: null,
       findings,
+      ...reasons,
       evidence: findings.map(({ questionIndex }) => ({
         step: 'final_question',
         questionIndex,
@@ -319,6 +378,7 @@ export function mergeQuizRubricAnswers(
         : 'unclear',
     confidence: null,
     evidence: [],
+    ...reasons,
   };
 }
 
@@ -391,21 +451,21 @@ export function verifyDiagramQuizRubric(
   const instructions = redactEvaluationText(effectiveInstructions);
   const reviews = items.map((item) => {
     const row = byId.get(item.questionId);
-    return { item, row, source: validateGrounding(item, row?.grounding) };
+    return { item, row, grounding: validateGrounding(item, row?.grounding) };
   });
   return {
-    sourceAssessments: reviews.map(({ source }) => source),
+    sourceAssessments: reviews.map(({ grounding }) => grounding.assessment),
     quality: Object.fromEntries(
       CRITERIA.map((criterion) => [
         criterion,
         mergeQuizRubricAnswers(
-          reviews.map(({ item, row, source }) =>
+          reviews.map(({ item, row, grounding }) =>
             assessCheck(
               criterion,
               item,
               row?.checks[criterion],
               instructions,
-              source,
+              grounding,
             ),
           ),
         ),

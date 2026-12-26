@@ -4,6 +4,12 @@ const PASSAGE_LENGTH = 900;
 const PASSAGE_OVERLAP = 160;
 const MAX_PASSAGES = 3;
 const FALLBACK_LENGTH = 8_000;
+const MIN_SOURCE_QUOTE_LENGTH = 12;
+const MAX_SHORTENED_QUOTE_SPAN = 600;
+const ELLIPSIS = /\s*[[(]?\.{3,}[\])]?\s*/;
+/** The start of a sentence, or of a Mermaid message such as "A->>B: text". */
+const STATEMENT_START =
+  /(?<=[.!?]['")\]]*\s|[。！？]['")\]」』]*\s?)(?=[^\s\p{Ll}])|\b\w+\s*-{1,2}>{1,2}\s*[+-]?\w+\s*:/uy;
 const COMMON_WORDS = new Set([
   'about',
   'after',
@@ -87,4 +93,63 @@ export function selectDiagramQuizSourcePassages(
     .slice(0, MAX_PASSAGES)
     .sort((a, b) => a.index - b.index)
     .map((passage) => passage.text);
+}
+
+/** Ignore differences that keep the wording: whitespace, backticks and quote-mark style. */
+export function normalizeQuote(text: string): string {
+  return text
+    .replace(/`/g, '')
+    .replace(/["'“”‘’]/g, "'")
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Converting a lesson from HTML leaves a space where inline tags end: "(2026) ." for "(2026).". */
+export function normalizeSourceQuote(text: string): string {
+  return normalizeQuote(text)
+    .replace(/…/g, '...')
+    .replace(/ (?=[.,;:!?)\]])/g, '');
+}
+
+function startsStatement(text: string, index: number): boolean {
+  STATEMENT_START.lastIndex = index;
+  return STATEMENT_START.test(text);
+}
+
+/**
+ * Find a reviewer's quote in the lesson. A quote joined with "..." may only leave out whole
+ * statements, because dropping words such as "not" or "unless" would change what one says.
+ * It resolves to the full passage, so that what it left out stays visible.
+ */
+export function resolveSourceQuote(
+  excerpt: string | null | undefined,
+  normalizedSource: string,
+): string | undefined {
+  if (!excerpt) return undefined;
+  const quote = normalizeSourceQuote(excerpt);
+  const [first, ...rest] = normalizedSource.includes(quote)
+    ? [quote]
+    : quote.split(ELLIPSIS).filter(Boolean);
+  if (!first || [first, ...rest].some((part) => part.length < MIN_SOURCE_QUOTE_LENGTH))
+    return undefined;
+
+  let start = normalizedSource.indexOf(first);
+  if (!rest.length) return start < 0 ? undefined : excerpt;
+  for (; start >= 0; start = normalizedSource.indexOf(first, start + 1)) {
+    const passage = normalizedSource.slice(start, start + MAX_SHORTENED_QUOTE_SPAN);
+    let end = first.length;
+    const keepsStatementsWhole = rest.every((part) => {
+      const next = passage.indexOf(part, end);
+      if (next < 0) return false;
+      // Punctuation that closes the previous part does not count as left out.
+      const omitted = passage.slice(end, next).replace(/^['")\]」』.!?。！？]*\s*/, '');
+      end = next + part.length;
+      return (
+        !omitted ||
+        (startsStatement(passage, next - omitted.length) && startsStatement(passage, next))
+      );
+    });
+    if (keepsStatementsWhole) return passage.slice(0, end);
+  }
+  return undefined;
 }

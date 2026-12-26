@@ -9,6 +9,7 @@ import {
   sanitizeSingleQuotedBracketLabels,
   validateMermaidDiagram,
 } from '../mermaid';
+import { MAX_VISIBLE_LABEL_CHARS } from '../mermaid/apply-mermaid-label-tooltips';
 import type {
   ArtifactAgentContext,
   ArtifactGate,
@@ -233,6 +234,7 @@ async function validateMermaidParse(draft: IDiagramQuizDraft): Promise<ArtifactG
     }
 
     const exactOptions = new Map<string, number[]>();
+    const visibleOptions = new Map<string, number[]>();
     const associations = new Map<string, number[]>();
     for (let diagramIndex = 0; diagramIndex < question.diagrams.length; diagramIndex += 1) {
       const diagram = question.diagrams[diagramIndex];
@@ -253,6 +255,8 @@ async function validateMermaidParse(draft: IDiagramQuizDraft): Promise<ArtifactG
         .filter((line) => line && !STYLE_DIRECTIVE.test(line))
         .join('\n');
       exactOptions.set(signature, [...(exactOptions.get(signature) ?? []), diagramIndex]);
+      const { drawing } = result;
+      if (drawing) visibleOptions.set(drawing, [...(visibleOptions.get(drawing) ?? []), diagramIndex]);
       const association = diagramQuizAssociationSignature(
         question.question, result.sanitized, (line) => STYLE_DIRECTIVE.test(line),
       );
@@ -262,6 +266,10 @@ async function validateMermaidParse(draft: IDiagramQuizDraft): Promise<ArtifactG
     const reported = new Set<number>();
     const groups = [
       { options: exactOptions, reason: 'duplicates another option after normalization' },
+      {
+        options: visibleOptions,
+        reason: `looks identical to another option on screen, where node IDs are not shown and labels longer than ${MAX_VISIBLE_LABEL_CHARS} characters are cut. Change the visible labels or arrows, and put the words that differ first in long labels`,
+      },
       { options: associations, reason: 'shows the same factual pairings as another option; the stem leaves arrow direction unspecified' },
     ];
     for (const { options, reason } of groups) {

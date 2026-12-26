@@ -98,6 +98,12 @@ describe('post-generation artifact evaluation', () => {
     expect(result.sanitizerChanged).toBe(true);
     expect(result.quizHash).toBe(quizEvaluationHash(saved));
     expect(result.issues).toContain('Artifact quality evaluation incomplete');
+    expect(result.quality.source_grounding.unclearReasons).toEqual([
+      { questionIndex: 0, reason: 'no_answer' },
+    ]);
+    expect(result.sourceAssessments).toEqual([
+      { questionIndex: 0, support: 'unclear' },
+    ]);
     expect(result.verdict).toBe('review');
     expect(saved.questions[0].diagrams[0]).toBe('flowchart TD\n A-->B');
     expect(mocks.get).toHaveBeenCalledTimes(1);

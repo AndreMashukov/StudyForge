@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const ARTIFACT_EVALUATION_RUBRIC = 'diagram-quiz-v3';
+export const ARTIFACT_EVALUATION_RUBRIC = 'diagram-quiz-v4';
 export const DEFAULT_ARTIFACT_RUBRIC_MODEL =
   'nvidia/nemotron-3.5-super-vl:free';
 
@@ -82,10 +82,33 @@ export const artifactEvaluationSourceAssessmentSchema = z.object({
 });
 export type IArtifactEvaluationSourceAssessment = z.infer<typeof artifactEvaluationSourceAssessmentSchema>;
 
+/** Why a rubric check could not be settled for a question. */
+export const artifactEvaluationUnclearReasonSchema = z.enum([
+  'quote_not_found',
+  'evidence_missing',
+  'reviewer_unsure',
+  'contradiction',
+  'no_answer',
+  'context_missing',
+]);
+export type ArtifactEvaluationUnclearReason = z.infer<
+  typeof artifactEvaluationUnclearReasonSchema
+>;
+
 export const artifactEvaluationAnswerSchema = z.object({
   choice: z.string(),
   confidence: z.number().min(0).max(1).nullable(),
   findings: z.array(artifactEvaluationFindingSchema).optional(),
+  unclearReasons: z
+    .array(
+      z.object({
+        questionIndex: z.number().int().nonnegative(),
+        reason: artifactEvaluationUnclearReasonSchema,
+        /** The reviewer's text that could not be matched. */
+        quote: z.string().optional(),
+      }),
+    )
+    .optional(),
   evidence: z.array(
     z.object({
       step: z.string(),

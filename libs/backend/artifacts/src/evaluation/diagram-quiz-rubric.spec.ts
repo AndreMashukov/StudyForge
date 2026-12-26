@@ -323,6 +323,7 @@ describe('diagram quiz rubric regression cases', () => {
       expect(result.model).toBe('test-reviewer');
       const state = JSON.parse(request.messages[1].content);
       expect(state.items[0].questionId).toBe('tcp-1');
+      expect(state.items[0]).not.toHaveProperty('normalizedSource');
       expect(Object.keys(state.criteria)).toHaveLength(7);
       expect(result.sourceAssessments[0]).toMatchObject({
         questionIndex: 0,
@@ -370,11 +371,177 @@ describe('diagram quiz rubric regression cases', () => {
     }
   });
 
+  it('records why each question is inconclusive', () => {
+    const { quality } = verifyDiagramQuizRubric(
+      {
+        items: [
+          {
+            questionId: 'tcp-3',
+            grounding: { support: 'unclear' },
+            checks: {
+              unique_answer: 'unclear',
+              visual_clues: {
+                verdict: 'fail',
+                explanation: 'Only one option is cited.',
+                optionExcerpts: [{ option: 'A', excerpt: 'window probe 🔍' }],
+              },
+              distractor_quality: {
+                verdict: 'fail',
+                explanation: 'The cited label is not in the option.',
+                optionExcerpts: [{ option: 'B', excerpt: 'S -->|RST| R' }],
+                sourceExcerpt: tcpSource[1],
+              },
+            },
+          },
+          {
+            questionId: 'tcp-4',
+            grounding: { support: 'unsupported', sourceExcerpt: tcpSource[2] },
+            checks: {
+              source_grounding: 'pass',
+              unique_answer: 'pass',
+              visual_clues: 'pass',
+              distractor_quality: 'pass',
+            },
+          },
+        ],
+      },
+      [handshake, probe, teardown],
+      '',
+    );
+    expect(quality.source_grounding.unclearReasons).toEqual([
+      { questionIndex: 0, reason: 'no_answer' },
+      { questionIndex: 2, reason: 'reviewer_unsure' },
+      { questionIndex: 3, reason: 'contradiction' },
+    ]);
+    expect(quality.unique_answer.unclearReasons).toEqual([
+      { questionIndex: 0, reason: 'no_answer' },
+      { questionIndex: 2, reason: 'reviewer_unsure' },
+    ]);
+    expect(quality.visual_clues.unclearReasons).toContainEqual({
+      questionIndex: 2,
+      reason: 'evidence_missing',
+    });
+    expect(quality.distractor_quality.unclearReasons).toContainEqual({
+      questionIndex: 2,
+      reason: 'quote_not_found',
+      quote: 'S -->|RST| R',
+    });
+    expect(
+      quality.instruction_adherence.unclearReasons?.map(({ reason }) => reason),
+    ).toEqual(['context_missing', 'context_missing', 'context_missing']);
+  });
+
   it('does not trust duplicated question IDs', () => {
     const row = { questionId: 'tcp-1', ...passChecks(tcpSource[0]) };
     expect(
       verifyDiagramQuizRubric({ items: [row, row] }, [handshake], '').quality
         .source_grounding.choice,
     ).toBe('unclear');
+  });
+});
+
+describe('lesson quotes', () => {
+  const filler = (count: number) => 'Lorem ipsum. '.repeat(count).trim();
+  const sequence =
+    'C->>A: Read supplier audit A-->>C: Claims with source and date C->>L: Read logistics L-->>C: Claims with source and date C->>Q: Read quality Q-->>C: Claims or no relevant metric C->>N: Read news N-->>C: Claims or no relevant metric C->>M: Add all successful claims';
+  const lesson = [
+    filler(53),
+    sequence,
+    'The count was Well-Established with 11.0 shipments (as of 2026-04-05) . After the timeout, it becomes Incomplete because logistics was its exclusive source.',
+    'The supplier contract defines “on time” as `within two days` of the promised date.',
+    'The logistics audit from June does not treat the supplier estimate as evidence of delivery.',
+    filler(180),
+    'The appendix lists every reader.',
+  ].join(' ');
+  const item = buildDiagramQuizRubricItem(
+    'readers',
+    3,
+    {
+      question: 'Which diagram shows the reader sequence?',
+      diagrams: [sequence, 'Audit', 'Logistics', 'News'],
+      correctAnswer: 0,
+    },
+    lesson,
+  );
+  const review = (sourceExcerpt: string) =>
+    verifyDiagramQuizRubric(
+      { items: [{ questionId: 'readers', ...passChecks(sourceExcerpt) }] },
+      [item],
+      '',
+    );
+
+  it.each<[string, string, string?]>([
+    [
+      'drops the space HTML conversion leaves before punctuation',
+      'with 11.0 shipments (as of 2026-04-05). After the timeout, it becomes Incomplete',
+    ],
+    ['runs across two passages', sequence],
+    [
+      'leaves out whole Mermaid messages',
+      'A-->>C: Claims with source and date ... C->>M: Add all successful claims',
+      sequence.slice(sequence.indexOf('A-->>C')),
+    ],
+    [
+      'leaves out a whole sentence',
+      'because logistics was its exclusive source. [...] The logistics audit from June does not treat the supplier estimate',
+      "because logistics was its exclusive source. The supplier contract defines 'on time' as within two days of the promised date. The logistics audit from June does not treat the supplier estimate",
+    ],
+    [
+      'marks a sentence that goes on',
+      '... it becomes Incomplete because logistics was its exclusive ...',
+    ],
+    [
+      'uses other quote marks and no backticks',
+      'The supplier contract defines "on time" as within two days of the promised date.',
+    ],
+  ])('accepts a quote that %s', (_case, quote, original = quote) => {
+    expect(item.sourcePassages.some((passage) => passage.includes(quote))).toBe(
+      false,
+    );
+    const { quality, sourceAssessments } = review(quote);
+    expect(sourceAssessments[0]).toMatchObject({
+      support: 'explicit',
+      sourceExcerpt: original,
+    });
+    expect(quality.source_grounding).toEqual({
+      choice: 'pass',
+      confidence: null,
+      evidence: [],
+    });
+  });
+
+  it.each([
+    ['changes a number', 'with 12.0 shipments (as of 2026-04-05).'],
+    ['contains no words', '... ... ... ...'],
+    [
+      'changes a word',
+      'it becomes Contested because logistics was its exclusive source.',
+    ],
+    [
+      'reverses its parts',
+      'C->>M: Add all successful claims ... C->>A: Read supplier audit',
+    ],
+    [
+      'leaves out a "not"',
+      'The logistics audit from June does ... treat the supplier estimate as evidence of delivery.',
+    ],
+    [
+      'leaves out other words inside a sentence',
+      'After the timeout, it becomes Incomplete ... its exclusive source.',
+    ],
+    [
+      'joins distant parts of the lesson',
+      'The logistics audit from June does not treat the supplier estimate as evidence of delivery. ... The appendix lists every reader.',
+    ],
+  ])('rejects a quote that %s and records it', (_case, quote) => {
+    const { quality, sourceAssessments } = review(quote);
+    expect(sourceAssessments[0]).toEqual({
+      questionIndex: 3,
+      support: 'unclear',
+    });
+    expect(quality.source_grounding).toMatchObject({
+      choice: 'unclear',
+      unclearReasons: [{ questionIndex: 3, reason: 'quote_not_found', quote }],
+    });
   });
 });

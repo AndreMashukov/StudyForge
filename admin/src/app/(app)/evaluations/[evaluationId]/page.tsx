@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { notFound } from 'next/navigation';
 import type {
+  ArtifactEvaluationUnclearReason,
   IArtifactEvaluationAnswer,
   IArtifactEvaluationFinding,
   IArtifactEvaluationResult,
@@ -71,7 +72,9 @@ function Evidence({ answer, traceUrl }: IEvidenceProps) {
   if (!answer.evidence.length)
     return (
       <p className="text-xs text-muted-foreground">
-        Evidence reference unavailable
+        {answer.choice === 'unclear'
+          ? 'No reason was saved for this result'
+          : 'Evidence reference unavailable'}
       </p>
     );
   return (
@@ -167,6 +170,65 @@ function FindingEvidence({ finding, evaluationId }: IFindingEvidenceProps) {
   );
 }
 
+const EARLIER_RUBRICS: Record<string, string> = {
+  'diagram-quiz-v1':
+    'This run used an earlier rubric that could misidentify questions.',
+  'diagram-quiz-v2':
+    'This run predates the rubric with validated source and diagram excerpts.',
+  'diagram-quiz-v3':
+    'This run used an earlier rubric that could miss options that look the same and reject correct lesson quotes.',
+};
+
+const UNCLEAR_REASONS: Record<ArtifactEvaluationUnclearReason, string> = {
+  quote_not_found:
+    'The text the reviewer quoted could not be matched to the lesson, quiz or instructions.',
+  evidence_missing: 'The reviewer did not give the evidence this check needs.',
+  reviewer_unsure: 'The reviewer could not tell from the lesson and quiz.',
+  contradiction: 'The reviewer gave conflicting answers about source support.',
+  no_answer: 'The reviewer returned no usable answer.',
+  context_missing: 'There was no lesson text or instructions to check against.',
+};
+
+interface IUnclearReasonsProps {
+  entries: NonNullable<IArtifactEvaluationAnswer['unclearReasons']>;
+  evaluationId: string;
+}
+
+function UnclearReasons({ entries, evaluationId }: IUnclearReasonsProps) {
+  const reasons = [...new Set(entries.map(({ reason }) => reason))];
+  return (
+    <div className="space-y-3 text-xs text-muted-foreground">
+      {reasons.map((reason) => (
+        <div key={reason} className="space-y-1.5">
+          <p>{UNCLEAR_REASONS[reason]}</p>
+          <ul className="flex flex-wrap gap-x-3 gap-y-1.5">
+            {entries
+              .filter((entry) => entry.reason === reason)
+              .map(({ questionIndex, quote }) => (
+                <li
+                  key={questionIndex}
+                  className={quote ? 'min-w-0 basis-full space-y-1' : undefined}
+                >
+                  <Link
+                    className="font-medium text-primary hover:underline"
+                    href={`/evaluations/${evaluationId}?tab=questions#question-${questionIndex + 1}`}
+                  >
+                    Question {questionIndex + 1}
+                  </Link>
+                  {quote && (
+                    <blockquote className="whitespace-pre-wrap break-words border-l-2 border-border pl-2">
+                      {quote}
+                    </blockquote>
+                  )}
+                </li>
+              ))}
+          </ul>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 interface IRubricProps {
   values: Record<string, IArtifactEvaluationAnswer>;
   traceUrl?: string;
@@ -212,7 +274,13 @@ function Rubric({ values, traceUrl, evaluationId }: IRubricProps) {
               </div>
             </details>
           )}
-          {(!answer.findings?.length || answer.evidence.some(({ runId }) => runId)) && (
+          {!!answer.unclearReasons?.length && (
+            <UnclearReasons entries={answer.unclearReasons} evaluationId={evaluationId} />
+          )}
+          {(answer.findings?.length
+            ? answer.evidence.some(({ runId }) => runId)
+            : answer.evidence.length > 0 ||
+              (answer.choice !== 'pass' && !answer.unclearReasons?.length)) && (
             <Evidence answer={answer} traceUrl={traceUrl} />
           )}
         </div>
@@ -393,10 +461,9 @@ export default async function ArtifactEvaluationDetailPage({
           role="status"
           className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm"
         >
-          {evaluation.rubricVersion === 'diagram-quiz-v1'
-            ? 'This run used an earlier rubric that could misidentify questions.'
-            : 'This run predates the rubric with validated source and diagram excerpts.'}
-          {' '}Current dashboard metrics use the latest rubric.
+          {EARLIER_RUBRICS[evaluation.rubricVersion] ??
+            'This run used a different rubric.'}{' '}
+          Current dashboard metrics use the latest rubric.
         </p>
       )}
       {quizMissing && (
@@ -720,6 +787,7 @@ export default async function ArtifactEvaluationDetailPage({
               (entry) => entry.questionIndex === index,
             );
             const sourceAssessment = result?.sourceAssessments?.find(({ questionIndex }) => questionIndex === index);
+            const sourceIssue = result?.quality.source_grounding?.unclearReasons?.find(({ questionIndex }) => questionIndex === index);
             const findings = Object.entries(result?.quality ?? {}).flatMap(([criterion, answer]) =>
               (answer.findings ?? []).filter(({ questionIndex }) => questionIndex === index).map((finding) => ({ criterion, finding })),
             );
@@ -793,6 +861,12 @@ export default async function ArtifactEvaluationDetailPage({
                       <p className="font-medium">
                         Source support · {sourceAssessment.support === 'unclear' ? 'inconclusive' : sourceAssessment.support}
                       </p>
+                      {sourceIssue && (
+                        <p className="text-muted-foreground">{UNCLEAR_REASONS[sourceIssue.reason]}</p>
+                      )}
+                      {sourceIssue?.quote && (
+                        <blockquote className="whitespace-pre-wrap break-words border-l-2 border-border pl-2 text-muted-foreground">{sourceIssue.quote}</blockquote>
+                      )}
                       {sourceAssessment.sourceExcerpt && (
                         <blockquote className="break-words text-muted-foreground">{sourceAssessment.sourceExcerpt}</blockquote>
                       )}

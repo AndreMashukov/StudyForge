@@ -38,6 +38,7 @@ import {
   diagramQuizGateRubricAnswers,
   mergeQuizRubricAnswers,
   requestDiagramQuizRubric,
+  verifyDiagramQuizRubric,
 } from './diagram-quiz-rubric';
 
 const contextSchema = z.object({
@@ -653,7 +654,10 @@ export async function evaluateDiagramQuiz({
           rubricResults.push(rubric.quality);
         } catch (error) {
           if (evaluation.attempts < 3) throw error;
-          rubricResults.push({});
+          // Record every question as unanswered, so that the Questions tab can show why.
+          const unanswered = verifyDiagramQuizRubric({ items: [] }, items, context?.enhancedPrompt ?? '');
+          result.sourceAssessments.push(...unanswered.sourceAssessments);
+          rubricResults.push(unanswered.quality);
           result.issues.push('Artifact quality evaluation incomplete');
         }
       }
