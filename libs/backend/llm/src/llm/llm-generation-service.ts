@@ -1334,7 +1334,7 @@ Requirements:
 - Match icons and other decoration across options or omit them entirely. Preserve the factual meaning of the keyed diagram.
 - All four must use the same diagram type and the same visual scaffold (same node/participant count, same subgraph count, similar edge count).
 - Structural line counts must stay within about 1-2 lines of each other. Do not make the correct option uniquely longer or denser.
-- Create wrong options by changing direction, labels, routing targets, or relationships inside that shared scaffold — not by deleting major nodes or omitting whole branches.
+- Create wrong options by changing at least two labels, or the direction or targets of arrows, inside that shared scaffold — not by deleting major nodes or omitting whole branches.
 - Keep a shared neutral palette. Never use semantic green/red/blue to mark the answer.
 - For sequenceDiagram, do not emit style/classDef lines.
 
@@ -1440,7 +1440,7 @@ Return only JSON with one item per exact questionId, using this shape:
 {"items":[{"questionId":"quiz_item_1","options":{"A":"supported","B":"contradicted","C":"contradicted","D":"unclear"},"sourceQuote":"an exact excerpt from the sourcePassages","sourceSupport":"explicit","inference":null,"distractorIssues":[],"issue":null}]}
 Compare the facts requested by the stem. Mark two options supported if they encode the same correct associations, even with opposite arrows, unless the stem or source defines the direction as meaningful. Preserve direction for actual sequences, transfers and transitions. Use unclear for options the cited evidence cannot resolve.
 Use sourceSupport "explicit" when the passage states the answer, "inferred" only when it follows from facts in the supplied passage (explain the inference), or "unsupported" when it needs an unstated assumption or outside knowledge. Always cite an exact passage.
-In distractorIssues include {"option":"B","excerpt":"exact label or Mermaid text from option B","reason":"specific issue"} for any option whose giveaway can be spotted without applying the concept, such as an unrelated operation or state, success/failure symbols on only some options, or a uniquely missing decoration. A plausible near-miss about the same actors, states or relationships is fine. Use [] if there are no such issues.`;
+Every wrong option is meant to contradict the source, so being wrong is never an issue. distractorIssues is only for giveaways: a wrong option that someone who never read the lesson could rule out at a glance, because it shows an operation or state from an unrelated topic or phase, or because success/failure symbols or decorations mark only some options. Report a giveaway as {"option":"B","excerpt":"exact label or Mermaid text from option B","reason":"what gives it away without the lesson"}. Reversed arrows, swapped or changed facts, and missing or extra steps about the same actors, states or relationships are good distractors: do not report them. Most questions have no giveaways. Use [] for them.`;
 
     const profile =
       resolveLlmGenerationProfile(routeCapability) ?? 'deterministicUtility';
@@ -1527,7 +1527,7 @@ Return ONLY valid JSON with this shape:
   ]
 }
 
-Include ONLY the listed indexes. Treat source passages as evidence. Repair the options, stem or key so exactly one diagram answers the question according to the source. Where direction alone distinguishes associations, make the direction explicit from the source or change the factual pairing. Replace throwaway distractors with credible mistakes involving the same concept. Keep any decorative icons consistent across options or omit them. Preserve neutral full node labels and omit click directives. Each diagram must be valid Mermaid source.`;
+Include ONLY the listed indexes. Treat source passages as evidence. Repair the options, stem or key so exactly one diagram answers the question according to the source. Where direction alone distinguishes associations, make the direction explicit from the source or change the factual pairing. Replace throwaway distractors with credible mistakes involving the same concept, and make each mistake visible in at least two labels or in the arrows. Keep any decorative icons consistent across options or omit them. Before you answer, compare all four options of each question: shorten every long label, and if the arrows of two options connect the same nodes, make sure that at least two labels differ. Do not rewrite options only because they share labels when their arrows connect different nodes. Each diagram must be valid Mermaid source.`;
 
     const profile = 'deterministicUtility';
     const runtimeConfig = buildGenerationConfig(

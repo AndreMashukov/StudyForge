@@ -106,6 +106,20 @@ describe('class diagram style assignments', () => {
     expect(sanitizeMermaidCode(expected)).toBe(expected);
   });
 
+  it.each([
+    `cssClass 'Reader,Writer' neutral`,
+    'cssClass Reader,Writer neutral',
+    'cssClass Reader, Writer neutral;',
+  ])('quotes the classes in %s', async (assignment) => {
+    const source = `classDiagram
+  Reader --> Writer
+  classDef neutral fill:#4a5568,color:#fff
+  ${assignment}`;
+    const result = await validateMermaidDiagram(source);
+    expect(result.error).toBeUndefined();
+    expect(result.sanitized).toContain('  cssClass "Reader,Writer" neutral');
+  });
+
   it('preserves flowchart style assignments and valid class declarations', () => {
     const flowchart = `flowchart TD
   A --> B

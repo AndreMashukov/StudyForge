@@ -1,4 +1,6 @@
+import { createHash } from 'node:crypto';
 import { restoreMermaidFullLabels } from '../mermaid/apply-mermaid-label-tooltips';
+import type { IMermaidDrawing } from '../mermaid/describe-mermaid-drawing';
 
 const ASSOCIATION =
   /\b(?:matches?|matching|pair\w*|compar\w*|associat\w*|mappings?|relationships?)\b/i;
@@ -57,6 +59,167 @@ export function diagramQuizAssociationSignature(
       )
       .sort(),
   );
+}
+
+/** A box or an arrow of a drawing. */
+interface IDrawingPart {
+  /** What it is, apart from its texts. */
+  kind: string;
+  texts: string[];
+  /** The boxes it is attached to: the ends of an arrow, or the group around a box. */
+  boxes: { role: string; index: number }[];
+}
+
+/** Stops the search for matching parts in very regular drawings. */
+const MAX_MATCH_ATTEMPTS = 200;
+
+/** The entries that are left after pairing equal entries of both lists. */
+function unpaired(entries: string[], others: string[]): string[] {
+  const rest = [...others];
+  return entries.filter((entry) => {
+    const index = rest.indexOf(entry);
+    if (index >= 0) rest.splice(index, 1);
+    return index < 0;
+  });
+}
+
+/** The boxes, followed by the arrows. */
+function listParts({ boxes, links, ordered }: IMermaidDrawing): IDrawingPart[] {
+  const attach = (role: string, index: number | undefined) =>
+    index === undefined ? [] : [{ role, index }];
+  return [
+    ...boxes.map(({ text, details, group }, index) => ({
+      // Without arrows, the order of the boxes is all that relates them.
+      kind: links.length ? 'box' : `box ${index}`,
+      texts: [text, ...details].filter(Boolean),
+      boxes: attach('group', group),
+    })),
+    ...links.map(({ text, style, from, to }, index) => ({
+      kind: `arrow ${style} ${ordered ? index : ''}`,
+      texts: [text].filter(Boolean),
+      boxes: [...attach('from', from), ...attach('to', to)],
+    })),
+  ];
+}
+
+/** Name every part after its own look and everything it is connected to. */
+function nameParts(parts: IDrawingPart[]): string[] {
+  const hash = (value: string[]) =>
+    createHash('sha1').update(JSON.stringify(value)).digest('hex');
+  const relations = parts.map(({ boxes }) => [...boxes]);
+  parts.forEach(({ boxes }, part) =>
+    boxes.forEach(({ role, index }) =>
+      relations[index].push({ role: `${role} of`, index: part }),
+    ),
+  );
+  // Each round reaches the parts that are one step further away.
+  return parts.reduce(
+    (names) =>
+      names.map((name, part) =>
+        hash([
+          name,
+          ...relations[part]
+            .map(({ role, index }) => `${role} ${names[index]}`)
+            .sort(),
+        ]),
+      ),
+    parts.map(({ kind, texts }) => hash([kind, ...[...texts].sort()])),
+  );
+}
+
+/** Whether the parts can be paired so that equal arrows connect equal boxes. */
+function isSameDrawing(first: IDrawingPart[], second: IDrawingPart[]): boolean {
+  let attempts = 0;
+  const mark = (parts: IDrawingPart[], marked: number, label: number) =>
+    parts.map((part, index) =>
+      index === marked ? { ...part, kind: `${part.kind} ${label}` } : part,
+    );
+  const match = (parts: IDrawingPart[], others: IDrawingPart[]): boolean => {
+    attempts += 1;
+    const names = nameParts(parts);
+    const otherNames = nameParts(others);
+    if (
+      attempts > MAX_MATCH_ATTEMPTS ||
+      names.length !== otherNames.length ||
+      unpaired(names, otherNames).length
+    )
+      return false;
+    const repeated = names.findIndex((name, i) => names.indexOf(name) < i);
+    if (repeated < 0) return true;
+    // Parts with equal names can still be connected differently, for example in one ring of
+    // four or in two pairs. Mark one of them and look for its counterpart.
+    return otherNames.some(
+      (name, index) =>
+        name === names[repeated] &&
+        match(mark(parts, repeated, repeated), mark(others, index, repeated)),
+    );
+  };
+  return match(first, second);
+}
+
+/** Every way to leave out one occurrence of a text. */
+function leaveOut(
+  parts: IDrawingPart[],
+  text: string | undefined,
+): IDrawingPart[][] {
+  if (text === undefined) return [parts];
+  return parts.flatMap((part, index) => {
+    const position = part.texts.indexOf(text);
+    if (position < 0) return [];
+    const texts = part.texts.filter((_, i) => i !== position);
+    return [
+      parts.map((other, i) => (i === index ? { ...part, texts } : other)),
+    ];
+  });
+}
+
+/**
+ * Learners see one option at a time, so nearly equal drawings pass for duplicates. Two drawings
+ * are lookalikes if the same arrows connect the same boxes and at most one text differs.
+ * The order of connected boxes, their shapes and the layout direction do not count.
+ */
+export function areLookalikeDrawings(
+  first: IMermaidDrawing,
+  second: IMermaidDrawing,
+): boolean {
+  const parts = listParts(first);
+  const otherParts = listParts(second);
+  const texts = parts.flatMap((part) => part.texts);
+  const otherTexts = otherParts.flatMap((part) => part.texts);
+  const removed = unpaired(texts, otherTexts);
+  const added = unpaired(otherTexts, texts);
+  if (removed.length > 1 || added.length > 1) return false;
+  return leaveOut(parts, removed[0]).some((rest) =>
+    leaveOut(otherParts, added[0]).some((otherRest) =>
+      isSameDrawing(rest, otherRest),
+    ),
+  );
+}
+
+export interface IComparableOption {
+  /** Normalized Mermaid source. */
+  source: string;
+  drawing?: IMermaidDrawing;
+  association?: string;
+}
+
+/** Why a learner would take one option for another, if at all. */
+export function findDuplicateReason(
+  option: IComparableOption,
+  other: IComparableOption,
+  otherName: string,
+): string | undefined {
+  if (option.source === other.source)
+    return `duplicates ${otherName} after normalization`;
+  if (
+    option.drawing &&
+    other.drawing &&
+    areLookalikeDrawings(option.drawing, other.drawing)
+  )
+    return `looks almost the same as ${otherName}. Change at least two visible labels, or which boxes the arrows connect. Node IDs, box order, shapes, line thickness and layout direction do not count`;
+  if (option.association && option.association === other.association)
+    return `shows the same factual pairings as ${otherName}; the stem leaves arrow direction unspecified`;
+  return undefined;
 }
 
 export function findDecorativeOptionOutlier(

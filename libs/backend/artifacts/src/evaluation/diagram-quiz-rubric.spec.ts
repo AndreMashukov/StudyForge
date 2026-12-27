@@ -276,6 +276,38 @@ describe('diagram quiz rubric regression cases', () => {
     });
   });
 
+  it('reports cut labels as a visual problem, not as a second answer', () => {
+    const answers = diagramQuizGateRubricAnswers(
+      [
+        {
+          question: 'What follows a timeout?',
+          diagrams: ['A --> B', 'C --> D', 'E --> F', 'G --> H'],
+          correctAnswer: 0,
+        },
+      ],
+      [
+        {
+          gateId: 'cutLabels',
+          severity: 'blocker',
+          message: 'Labels are cut on screen.',
+          repairTarget: {
+            questionIndex: 0,
+            diagramIndex: 1,
+            comparedDiagramIndex: 0,
+          },
+        },
+      ],
+    );
+    expect(answers).toEqual({
+      visual_clues: expect.objectContaining({
+        choice: 'fail',
+        findings: [
+          expect.objectContaining({ explanation: 'Labels are cut on screen.' }),
+        ],
+      }),
+    });
+  });
+
   it('requests all seven decisions and the exact stable item ID', async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
       Response.json({

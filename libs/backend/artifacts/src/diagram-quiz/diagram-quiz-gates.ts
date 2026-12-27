@@ -9,14 +9,19 @@ import {
   sanitizeSingleQuotedBracketLabels,
   validateMermaidDiagram,
 } from '../mermaid';
-import { MAX_VISIBLE_LABEL_CHARS } from '../mermaid/apply-mermaid-label-tooltips';
+import { MAX_VISIBLE_LABEL_CHARS, listCutMermaidLabels } from '../mermaid/apply-mermaid-label-tooltips';
 import type {
   ArtifactAgentContext,
   ArtifactGate,
   ArtifactGateFailure,
 } from '../artifact-definition';
 import type { IDiagramQuizDraft } from './diagram-quiz-types';
-import { diagramQuizAssociationSignature, findDecorativeOptionOutlier } from './diagram-quiz-option-checks';
+import {
+  diagramQuizAssociationSignature,
+  findDecorativeOptionOutlier,
+  findDuplicateReason,
+  type IComparableOption,
+} from './diagram-quiz-option-checks';
 
 const MAX_NODES_HEURISTIC = 12;
 const MAX_OPTION_STRUCTURE_LINE_SPREAD = 2;
@@ -233,9 +238,7 @@ async function validateMermaidParse(draft: IDiagramQuizDraft): Promise<ArtifactG
       });
     }
 
-    const exactOptions = new Map<string, number[]>();
-    const visibleOptions = new Map<string, number[]>();
-    const associations = new Map<string, number[]>();
+    const options = new Map<number, IComparableOption>();
     for (let diagramIndex = 0; diagramIndex < question.diagrams.length; diagramIndex += 1) {
       const diagram = question.diagrams[diagramIndex];
       const result = await validateMermaidDiagram(diagram);
@@ -250,45 +253,58 @@ async function validateMermaidParse(draft: IDiagramQuizDraft): Promise<ArtifactG
         continue;
       }
       question.diagrams[diagramIndex] = result.sanitized;
-      const signature = result.sanitized.split('\n')
-        .map((line) => line.trim())
-        .filter((line) => line && !STYLE_DIRECTIVE.test(line))
-        .join('\n');
-      exactOptions.set(signature, [...(exactOptions.get(signature) ?? []), diagramIndex]);
-      const { drawing } = result;
-      if (drawing) visibleOptions.set(drawing, [...(visibleOptions.get(drawing) ?? []), diagramIndex]);
-      const association = diagramQuizAssociationSignature(
-        question.question, result.sanitized, (line) => STYLE_DIRECTIVE.test(line),
-      );
-      if (association) associations.set(association, [...(associations.get(association) ?? []), diagramIndex]);
+      options.set(diagramIndex, {
+        source: result.sanitized.split('\n')
+          .map((line) => line.trim())
+          .filter((line) => line && !STYLE_DIRECTIVE.test(line))
+          .join('\n'),
+        drawing: result.drawing,
+        association: diagramQuizAssociationSignature(
+          question.question, result.sanitized, (line) => STYLE_DIRECTIVE.test(line),
+        ),
+      });
     }
 
-    const reported = new Set<number>();
-    const groups = [
-      { options: exactOptions, reason: 'duplicates another option after normalization' },
-      {
-        options: visibleOptions,
-        reason: `looks identical to another option on screen, where node IDs are not shown and labels longer than ${MAX_VISIBLE_LABEL_CHARS} characters are cut. Change the visible labels or arrows, and put the words that differ first in long labels`,
-      },
-      { options: associations, reason: 'shows the same factual pairings as another option; the stem leaves arrow direction unspecified' },
-    ];
-    for (const { options, reason } of groups) {
-      for (const matches of options.values()) {
-        if (matches.length < 2) continue;
-        const original = matches.includes(question.correctAnswer) ? question.correctAnswer : matches[0];
-        for (const diagramIndex of matches) {
-          if (diagramIndex === original || reported.has(diagramIndex)) continue;
-          reported.add(diagramIndex);
-          failures.push({
-            gateId: 'duplicateOptions',
-            severity: 'blocker',
-            message: `Question ${questionIndex + 1}, diagram ${diagramIndex + 1}: ${reason}`,
-            path: `questions[${questionIndex}].diagrams[${diagramIndex}]`,
-            repairTarget: { questionIndex, diagramIndex, comparedDiagramIndex: original },
-          });
-        }
+    const addOptionFailure = (
+      gateId: 'duplicateOptions' | 'cutLabels',
+      diagramIndex: number,
+      comparedDiagramIndex: number,
+      reason: string,
+    ) =>
+      failures.push({
+        gateId,
+        severity: 'blocker',
+        message: `Question ${questionIndex + 1}, diagram ${diagramIndex + 1}: ${reason}`,
+        path: `questions[${questionIndex}].diagrams[${diagramIndex}]`,
+        repairTarget: { questionIndex, diagramIndex, comparedDiagramIndex },
+      });
+
+    // Start with the correct option, so that the wrong option of a pair is reported.
+    const compared: [number, IComparableOption][] = [];
+    for (const [diagramIndex, option] of [...options].sort(
+      ([first], [second]) =>
+        Number(second === question.correctAnswer) - Number(first === question.correctAnswer),
+    )) {
+      for (const [comparedDiagramIndex, other] of compared) {
+        const reason = findDuplicateReason(option, other, `diagram ${comparedDiagramIndex + 1}`);
+        if (!reason) continue;
+        addOptionFailure('duplicateOptions', diagramIndex, comparedDiagramIndex, reason);
+        break;
       }
+      compared.push([diagramIndex, option]);
     }
+
+    const cutLabels = question.diagrams.map((diagram) => [...new Set(listCutMermaidLabels(diagram))]);
+    cutLabels.forEach((labels, diagramIndex) => {
+      const distinctive = labels.filter((label) => cutLabels.some((others) => !others.includes(label)));
+      if (!distinctive.length) return;
+      addOptionFailure(
+        'cutLabels',
+        diagramIndex,
+        cutLabels.findIndex((others) => distinctive.some((label) => !others.includes(label))),
+        `labels that tell the options apart are cut on screen. Shorten them to at most ${MAX_VISIBLE_LABEL_CHARS} characters, including spaces: ${distinctive.map((label) => JSON.stringify(label)).join(', ')}`,
+      );
+    });
 
     const outlier = findDecorativeOptionOutlier(question.diagrams);
     if (outlier >= 0) {

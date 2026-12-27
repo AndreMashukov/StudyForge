@@ -217,6 +217,16 @@ export function restoreMermaidFullLabels(source: string, trustedSource = source)
   });
 }
 
+/** The full text of every label that is cut on screen, whether or not it is already shortened. */
+export function listCutMermaidLabels(source: string): string[] {
+  const cutLabels: string[] = [];
+  mapNodeLabels(restoreMermaidFullLabels(source), (_nodeId, label) => {
+    if (shortenLabel(label) !== label) cutLabels.push(label);
+    return label;
+  });
+  return cutLabels;
+}
+
 /**
  * Shortens long node/class labels and records full-label tooltips for SVG post-processing.
  * Harvests LLM hash-click tips (including invalid single-quoted forms), then rewrites

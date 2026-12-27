@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyMermaidLabelTooltips, restoreMermaidFullLabels, stripMermaidClickDirectives } from './apply-mermaid-label-tooltips';
+import { applyMermaidLabelTooltips, listCutMermaidLabels, restoreMermaidFullLabels, stripMermaidClickDirectives } from './apply-mermaid-label-tooltips';
 
 describe('applyMermaidLabelTooltips', () => {
   it('harvests double-quoted hash click tips and rewrites parse-safe click lines', () => {
@@ -59,6 +59,17 @@ describe('applyMermaidLabelTooltips', () => {
     expect(result.nodeTooltips.rootNode).toBe('Explicit hover tip wins');
     expect(result.source).toMatch(/rootNode\["[^"]{1,28}"\]/);
     expect(result.source).toContain('click rootNode "#" "Explicit hover tip wins"');
+  });
+
+  it('lists the full text of cut labels before and after they are shortened', () => {
+    const cut = 'Incomplete - mark every gap in the briefing';
+    const source = `flowchart TD
+  A["${cut}"] --> B[Exactly twenty-eight chars..]
+  B --> C[Short]`;
+    expect(listCutMermaidLabels(source)).toEqual([cut]);
+    expect(listCutMermaidLabels(applyMermaidLabelTooltips(source).source)).toEqual([cut]);
+    // Messages are never cut.
+    expect(listCutMermaidLabels(`sequenceDiagram\nA->>B: ${cut}`)).toEqual([]);
   });
 
   it('is idempotent when run twice on rewritten source', () => {

@@ -2,7 +2,7 @@ import { createRequire } from 'node:module';
 import { JSDOM } from 'jsdom';
 import createDOMPurify from 'dompurify';
 import { applyMermaidLabelTooltips } from './apply-mermaid-label-tooltips';
-import { describeMermaidDrawing } from './describe-mermaid-drawing';
+import { describeMermaidDrawing, type IMermaidDrawing } from './describe-mermaid-drawing';
 import { sanitizeMermaidCode } from './sanitize-mermaid-code';
 import { neutralizeMermaidQuizStyles } from './neutralize-mermaid-quiz-styles';
 import {
@@ -67,8 +67,8 @@ export interface IMermaidValidationResult {
   sanitized: string;
   error?: string;
   diagramType?: string | null;
-  /** What a reader sees. Valid diagrams that look the same share this value. */
-  drawing?: string;
+  /** What a reader can read in a valid diagram. */
+  drawing?: IMermaidDrawing;
 }
 
 export async function validateMermaidDiagram(source: string): Promise<IMermaidValidationResult> {

@@ -30,6 +30,8 @@ import {
 } from './diagram-quiz-escalation';
 
 const MAX_DIAGRAM_FIXES = 12;
+/** Failures that depend on all four options, so the whole question is repaired. */
+const QUESTION_REPAIR_GATES = new Set(['visualComplexity', 'duplicateOptions', 'cutLabels']);
 
 function ensureArtifactDetails(
   diagnostics: IArtifactAgentDiagnostics,
@@ -53,8 +55,7 @@ function findQuestionRepairFailure(
   failures: ArtifactGateFailure[]
 ): ArtifactGateFailure | undefined {
   return failures.find(
-    (failure) => failure.severity === 'blocker' &&
-      (failure.gateId === 'visualComplexity' || failure.gateId === 'duplicateOptions')
+    ({ severity, gateId }) => severity === 'blocker' && QUESTION_REPAIR_GATES.has(gateId)
   );
 }
 
@@ -98,7 +99,11 @@ export const diagramQuizRepairStrategy: ArtifactRepairStrategy<IDiagramQuizDraft
             questionText: question.question,
             correctAnswer: question.correctAnswer,
             diagrams: assertFourDiagrams(question.diagrams.map((diagram) => restoreMermaidFullLabels(diagram))),
-            validationError: questionFailure.message,
+            validationError: failures
+              .filter(({ severity, repairTarget }) =>
+                severity === 'blocker' && repairTarget?.questionIndex === questionIndex)
+              .map(({ message }) => message)
+              .join('\n'),
             syntaxRules: DiagramQuizPromptBuilder.getDiagramSyntaxRulesExcerpt(),
             routeCapability,
           }

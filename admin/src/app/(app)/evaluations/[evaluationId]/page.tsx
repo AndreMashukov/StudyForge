@@ -177,6 +177,8 @@ const EARLIER_RUBRICS: Record<string, string> = {
     'This run predates the rubric with validated source and diagram excerpts.',
   'diagram-quiz-v3':
     'This run used an earlier rubric that could miss options that look the same and reject correct lesson quotes.',
+  'diagram-quiz-v4':
+    'This run used an earlier rubric that accepted options with only one visible difference or a cut-off label.',
 };
 
 const UNCLEAR_REASONS: Record<ArtifactEvaluationUnclearReason, string> = {

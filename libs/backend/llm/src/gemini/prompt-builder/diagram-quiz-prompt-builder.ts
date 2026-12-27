@@ -1,5 +1,6 @@
 import { selectDiagramQuizSourcePassages } from '../../llm/diagram-quiz-source-passages';
 import { ScrapedContent } from '@shared-types';
+import { MAX_VISIBLE_LABEL_CHARS } from '@shared-types/mermaid-label-tooltips';
 import {
   buildQuizHintFieldInstruction,
   buildQuizHintJsonRule,
@@ -102,7 +103,9 @@ ${this.getDiagramSyntaxRules()}`;
 - Do not make the correct answer the only diagram with more nodes, subgraphs, labels, or arrows. All four options should use the same scaffold and be within about 1-2 structural lines of each other.
 - For \`sequenceDiagram\`, do **not** emit \`style\` / \`classDef\` / \`class\` lines — Mermaid rejects them there. Keep sequence options balanced with participants and messages only.
 - For \`classDiagram\`, assign named styles using \`cssClass "Reader,Writer" neutral\` after a \`classDef neutral fill:#2b6cb0,color:#fff\` definition. Never use the flowchart assignment \`class Reader,Writer neutral\` in a class diagram. Keep ordinary declarations such as \`class Reader\` and relationships intact.
-- Use concise, neutral node labels. Avoid success and failure symbols. Include the full label text when a label needs detail. The renderer derives hover text from node labels. Do not emit \`click\` directives, links, answer labels, or comments that identify distractors.`;
+- Keep every node label within 2 to 4 words and ${MAX_VISIBLE_LABEL_CHARS} characters, including spaces and emojis. Longer labels are cut on screen. Drop filler words, or move detail to another node or an arrow label in all four options.
+- Learners see one option at a time, so options that are almost the same look like duplicates. Any two of the four options must differ in at least two visible labels, or in which nodes their arrows connect. One changed word is not enough. Node IDs, node order, shapes, colors, line thickness and layout direction do not count as differences.
+- Keep labels neutral, without success or failure symbols. Do not emit \`click\` directives, links, answer labels, or comments that identify distractors.`;
   }
 
   private static formatContentSection(content: ScrapedContent): string {
@@ -152,7 +155,7 @@ ${buildQuizMathInstruction({ scope: 'question-and-hint' })}`;
         "flowchart TD\\n  A-->B\\n  B-->C",
         "flowchart TD\\n  A-->C\\n  C-->B",
         "flowchart TD\\n  B-->A\\n  A-->C",
-        "flowchart TD\\n  A-->B\\n  B-->D"
+        "flowchart TD\\n  A-->D\\n  D-->E"
       ],
       "correctAnswer": 0,
       "knowledge": {
@@ -167,8 +170,8 @@ ${buildQuizMathInstruction({ scope: 'question-and-hint' })}`;
       "diagrams": [
         "flowchart BT\\n  subgraph topFrame[\\"Top Frame\\"]\\n    A(op: -)\\n  end\\n  subgraph bottomFrame[\\"Bottom Frame\\"]\\n    B(op: +)\\n  end\\n  bottomFrame --> topFrame",
         "flowchart BT\\n  subgraph topFrame[\\"Top Frame\\"]\\n    A(op: +)\\n  end\\n  subgraph bottomFrame[\\"Bottom Frame\\"]\\n    B(op: -)\\n  end\\n  bottomFrame --> topFrame",
-        "flowchart BT\\n  subgraph topFrame[\\"Top Frame\\"]\\n    A(op: +)\\n  end\\n  subgraph bottomFrame[\\"Bottom Frame\\"]\\n    B(op: +)\\n  end\\n  bottomFrame --> topFrame",
-        "flowchart BT\\n  subgraph topFrame[\\"Top Frame\\"]\\n    A(op: -)\\n  end\\n  subgraph bottomFrame[\\"Bottom Frame\\"]\\n    B(op: -)\\n  end\\n  topFrame --> bottomFrame"
+        "flowchart BT\\n  subgraph topFrame[\\"Top Frame\\"]\\n    A(op: +)\\n  end\\n  subgraph bottomFrame[\\"Bottom Frame\\"]\\n    B(op: -)\\n  end\\n  topFrame --> bottomFrame",
+        "flowchart BT\\n  subgraph topFrame[\\"Top Frame\\"]\\n    A(op: -)\\n  end\\n  subgraph bottomFrame[\\"Bottom Frame\\"]\\n    B(op: +)\\n  end\\n  topFrame --> bottomFrame"
       ],
       "correctAnswer": 0,
       "knowledge": {
@@ -256,8 +259,8 @@ ${optionLines}
 
 **TASK:** For each question below, output exactly 4 Mermaid diagram strings in array \`diagrams\` (indices 0–3).
 The diagram at \`correctAnswer\` must be factually correct per the source; the other three must be plausible but wrong.
-Ground each correct relationship, direction, and label in the source passages for that question. Use the option plans as guidance. Do NOT repeat the question text inside the diagram unless needed as a short label.
-All four diagrams for a question must be balanced: same diagram type, same visual scaffold, similar node/edge count, and similar label density. Do not make the correct answer longer or more detailed than the distractors; wrong options should be created by changing direction, labels, targets, or relationships inside the same-sized scaffold. Keep every option within about 1-2 structural lines of the others. Keep decorative icons and emphasis consistent across options, or omit them. Make every distractor a believable mistake about the same scenario and concept. Reversing arrows is a factual difference only where the question or source establishes their direction.
+Ground each correct relationship, direction, and label in the source passages for that question. Follow the option plans and draw every change they name. Do NOT repeat the question text inside the diagram unless needed as a short label.
+All four diagrams for a question must be balanced: same diagram type, same visual scaffold, similar node/edge count, and similar label density. Do not make the correct answer longer or more detailed than the distractors; wrong options should be created by changing at least two labels, or the direction or targets of arrows, inside the same-sized scaffold. Keep every option within about 1-2 structural lines of the others. Keep decorative icons and emphasis consistent across options, or omit them. Make every distractor a believable mistake about the same scenario and concept. Reversing arrows is a factual difference only where the question or source establishes their direction.
 
 ${questionBlocks}
 
@@ -282,6 +285,13 @@ For each question provide:
 **OPTION PLAN BALANCE (MANDATORY):**
 - All four \`optionPlans\` must describe the **same scaffold size** (same nodes/participants/subgraphs).
 - Wrong options must differ by label, arrow direction, routing target, or relationship — not by omitting major branches or adding unique extra detail.
+- Start each wrong option plan with its kind of mistake, and name every change as [wrong label] for [right label]:
+  - "Two wrong labels: ..." replaces at least two labels.
+  - "Wrong arrows: ..." keeps the labels, but reverses, reorders or reconnects arrows or messages.
+  - "Wrong label and arrows: ..." does both.
+- Never plan a wrong option with only one changed label. Learners see one option at a time and would take it for a duplicate. If the tested fact is a single value, also change what follows from it, such as the next state or the result.
+- Use different mistakes in the three wrong options, so that they also differ from each other in two labels or in the arrows.
+- Labels have 2 to 4 words and at most ${MAX_VISIBLE_LABEL_CHARS} characters. Longer labels are cut on screen.
 - Ground the keyed option in source facts. If an answer would need outside knowledge, ask about a relationship the source establishes.
 - Use plausible near-misses within the tested concept. State how to read arrows if direction determines the answer. For association questions, change a factual pairing instead of reversing arrows.
 - Never plan a distractor as "missing node/branch" or "extra branch" unless every option keeps the same node count and only the connection/label is wrong.`;
@@ -322,10 +332,10 @@ ${buildQuizMathInstruction({ scope: 'question-and-hint' })}`;
       "question": "Which diagram best shows X?",
       "correctAnswer": 0,
       "optionPlans": [
-        "Same A-B-C scaffold with correct A to B to C routing",
-        "Same A-B-C scaffold with reversed A/B arrow direction",
-        "Same A-B-C scaffold with B incorrectly routing to D label",
-        "Same A-B-C scaffold with swapped B and C labels"
+        "Correct: [Start] to [First Result] to [Final State]",
+        "Two wrong labels: [Other Result] for [First Result], [Other State] for [Final State]",
+        "Wrong arrows: [Start] to [Final State] to [First Result]",
+        "Wrong label and arrows: [Late Result] for [First Result], placed before [Start]"
       ],
       "knowledge": {
         "subjectName": "Concise subject tested by this question",
@@ -356,10 +366,10 @@ Return exactly ${questionCount} items in \`questions\`.`;
     {
       "index": 0,
       "diagrams": [
-        "flowchart TD\\n  A[Start] --> B[Result One]\\n  B --> C[End]",
-        "flowchart TD\\n  A[Start] --> B[Result Two]\\n  B --> C[End]",
-        "flowchart TD\\n  A[Start] --> B[Result One]\\n  C[End] --> B",
-        "flowchart TD\\n  A[Start] --> B[Result One]\\n  B --> C[Alt End]"
+        "flowchart TD\\n  A[Start] --> B[First Result]\\n  B --> C[Final State]",
+        "flowchart TD\\n  A[Start] --> B[Other Result]\\n  B --> C[Other State]",
+        "flowchart TD\\n  A[Start] --> C[Final State]\\n  C --> B[First Result]",
+        "flowchart TD\\n  B[Late Result] --> A[Start]\\n  A --> C[Final State]"
       ]
     }
   ]

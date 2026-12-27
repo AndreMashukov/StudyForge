@@ -320,14 +320,14 @@ export function sanitizeSequenceDiagramUnsupportedStyles(source: string): string
     .join('\n');
 }
 
-/** Convert flowchart-style assignments into Mermaid class diagram CSS assignments. */
+/** Class diagrams only accept `cssClass "A,B" name`. Models also write flowchart assignments and other quotes. */
 function sanitizeClassDiagramStyleAssignments(source: string): string {
   if (!/^\s*classDiagram\b/i.test(source)) {
     return source;
   }
 
   return source.replace(
-    /^([\t ]*)class[\t ]+([\w-]+(?:[\t ]*,[\t ]*[\w-]+)*)[\t ]+([\w-]+)[\t ]*;?[\t ]*$/gm,
+    /^([\t ]*)(?:class|cssClass)[\t ]+["']?([\w-]+(?:[\t ]*,[\t ]*[\w-]+)*)["']?[\t ]+([\w-]+)[\t ]*;?[\t ]*$/gm,
     (_match, indent: string, classIds: string, styleName: string) =>
       `${indent}cssClass "${classIds.replace(/\s/g, '')}" ${styleName}`
   );

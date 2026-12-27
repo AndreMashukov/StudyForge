@@ -38,6 +38,11 @@ export const DIAGRAM_QUIZ_RUBRIC_CRITERIA = {
 
 type RubricCriterion = keyof typeof DIAGRAM_QUIZ_RUBRIC_CRITERIA;
 const CRITERIA = Object.keys(DIAGRAM_QUIZ_RUBRIC_CRITERIA) as RubricCriterion[];
+const GATE_CRITERIA = new Map<string, RubricCriterion>([
+  ['duplicateOptions', 'unique_answer'],
+  ['visualComplexity', 'visual_clues'],
+  ['cutLabels', 'visual_clues'],
+]);
 const excerptSchema = z.string().trim().min(1).max(600);
 const assessmentSchema = z.object({
   support: artifactEvaluationSourceSupportSchema,
@@ -396,12 +401,7 @@ export function diagramQuizGateRubricAnswers(
       target.comparedDiagramIndex === undefined
     )
       continue;
-    const criterion =
-      failure.gateId === 'duplicateOptions'
-        ? 'unique_answer'
-        : failure.gateId === 'visualComplexity'
-          ? 'visual_clues'
-          : undefined;
+    const criterion = GATE_CRITERIA.get(failure.gateId);
     const question = questions[target.questionIndex];
     if (!criterion || !question) continue;
     const indexes = [target.diagramIndex, target.comparedDiagramIndex];

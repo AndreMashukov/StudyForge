@@ -4,48 +4,54 @@ type MermaidDb = Awaited<
   ReturnType<typeof mermaid.mermaidAPI.getDiagramFromText>
 >['db'];
 
+/** What a reader can read in a diagram. Node IDs, tooltips, shapes, colors and line thickness are left out. */
+export interface IMermaidDrawing {
+  /** Boxes, groups and participants. `group` is the index of the box around this one. */
+  boxes: { text: string; details: string[]; group?: number }[];
+  /** Arrows, relationships and messages. `from` and `to` are box indexes. */
+  links: { text: string; style: string; from?: number; to?: number }[];
+  /** Whether the links are drawn in the listed order, as in a sequence diagram. */
+  ordered: boolean;
+}
+
 /** Flowcharts, class, state and ER diagrams. */
 interface IGraphDb {
-  getData(): { nodes: { id: string; alias?: string }[]; edges: object[] };
+  getData(): {
+    nodes: {
+      id: string;
+      label?: string;
+      /** ER diagrams draw the alias in place of the entity name. */
+      alias?: string;
+      parentId?: string;
+      annotations?: string[];
+      members?: object[];
+      methods?: object[];
+      attributes?: object[];
+    }[];
+    edges: {
+      start?: string;
+      end?: string;
+      label?: string;
+      arrowTypeStart?: string;
+      arrowTypeEnd?: string;
+      /** Flowcharts also put the thickness of a line here. */
+      pattern?: string;
+      startLabelRight?: string;
+      endLabelLeft?: string;
+    }[];
+  };
 }
 
 interface ISequenceDb {
-  getActors(): Map<string, object>;
-  getCreatedActors(): Map<string, number>;
-  getDestroyedActors(): Map<string, number>;
-  getMessages(): object[];
+  getActors(): Map<string, { description: string }>;
+  getMessages(): {
+    from?: string;
+    to?: string;
+    message?: string | object;
+    type?: number;
+    placement?: number;
+  }[];
 }
-
-/** Properties that readers do not see, or that only set colors and fonts. */
-const HIDDEN = new Set([
-  'id',
-  'domId',
-  'isUserDefinedId',
-  'labelType',
-  'link',
-  'linkTarget',
-  'haveCallback',
-  'tooltip',
-  'style',
-  'styles',
-  'classes',
-  'labelStyle',
-  'cssClasses',
-  'cssStyles',
-  'cssCompiledStyles',
-]);
-
-/** Properties that point to nodes or participants by ID. */
-const REFERENCES = new Set([
-  'parentId',
-  'start',
-  'end',
-  'from',
-  'to',
-  'prevActor',
-  'nextActor',
-  'actorKeys',
-]);
 
 function isGraphDb(db: object): db is IGraphDb {
   return 'getData' in db;
@@ -55,47 +61,56 @@ function isSequenceDb(db: object): db is ISequenceDb {
   return 'getActors' in db;
 }
 
-function drawnParts(db: object): ReturnType<IGraphDb['getData']> | undefined {
+/** Read the visible content of a parsed diagram. */
+export function describeMermaidDrawing(
+  db: MermaidDb,
+): IMermaidDrawing | undefined {
   if (isGraphDb(db)) {
     const { nodes, edges } = db.getData();
+    const visibleEdges = edges.filter(({ pattern }) => pattern !== 'invisible');
+    const positions = new Map(nodes.map(({ id }, index) => [id, index]));
     return {
-      // An ER alias is drawn in place of the entity name.
-      nodes: nodes.map((node) =>
-        node.alias ? { ...node, label: node.alias } : node,
-      ),
-      edges,
+      boxes: nodes.map((node) => ({
+        text: node.alias || node.label || '',
+        details: [
+          node.annotations,
+          node.members,
+          node.methods,
+          node.attributes,
+        ].flatMap((list) => (list ?? []).map((item) => JSON.stringify(item))),
+        group: positions.get(node.parentId ?? ''),
+      })),
+      links: visibleEdges.map((edge) => ({
+        text: edge.label ?? '',
+        style: JSON.stringify([
+          edge.arrowTypeStart,
+          edge.arrowTypeEnd,
+          edge.pattern === 'thick' ? 'normal' : edge.pattern,
+          edge.startLabelRight,
+          edge.endLabelLeft,
+        ]),
+        from: positions.get(edge.start ?? ''),
+        to: positions.get(edge.end ?? ''),
+      })),
+      ordered: false,
     };
   }
   if (isSequenceDb(db)) {
+    const actors = [...db.getActors()];
+    const positions = new Map(actors.map(([id], index) => [id, index]));
     return {
-      nodes: [...db.getActors()].map(([id, actor]) => ({
-        ...actor,
-        id,
-        name: undefined, // The ID again. The description is drawn.
-        created: db.getCreatedActors().get(id),
-        destroyed: db.getDestroyedActors().get(id),
+      boxes: actors.map(([, { description }]) => ({
+        text: description,
+        details: [],
       })),
-      edges: db.getMessages(),
+      links: db.getMessages().map(({ from, to, message, type, placement }) => ({
+        text: typeof message === 'string' ? message : '',
+        style: JSON.stringify([type, placement]),
+        from: positions.get(from ?? ''),
+        to: positions.get(to ?? ''),
+      })),
+      ordered: true,
     };
   }
   return undefined;
-}
-
-/**
- * Describe what a reader sees in a parsed diagram. Diagrams that look the same get the same
- * description, whatever their node IDs, tooltips and colors. An ID that is shown as the label
- * still counts.
- */
-export function describeMermaidDrawing(db: MermaidDb): string | undefined {
-  const parts = drawnParts(db);
-  if (!parts) return undefined;
-  const positions = new Map(parts.nodes.map(({ id }, index) => [id, index]));
-  return JSON.stringify(
-    [db.getDiagramTitle?.(), db.getDirection?.(), parts.nodes, parts.edges],
-    (key, value) => {
-      if (HIDDEN.has(key)) return undefined;
-      if (!REFERENCES.has(key)) return value;
-      return [value].flat().map((id) => positions.get(id) ?? id);
-    },
-  );
 }

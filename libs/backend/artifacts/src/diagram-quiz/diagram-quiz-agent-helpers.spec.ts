@@ -43,8 +43,14 @@ const draft: IDiagramQuizDraft = {
     {
       question: 'Which option shows the context token count?',
       correctAnswer: 0,
-      diagrams: [990, 330, 480, 26400].map(
-        (count) => `flowchart TD\nA[Graph memory] --> B[${count} tokens]`,
+      diagrams: [
+        [990, 'question'],
+        [330, 'session'],
+        [480, 'document'],
+        [26400, 'lesson'],
+      ].map(
+        ([count, unit]) =>
+          `flowchart TD\nA[Graph memory] --> B[${count} tokens]\nB --> C[Per ${unit}]`,
       ),
     },
   ],
@@ -96,17 +102,15 @@ describe('diagram quiz critic', () => {
 
 describe('diagram quiz duplicate options', () => {
   it.each([
-    ['Style --> Layout', 'Style --> Paint'],
-    ['Stylesheet[CSS file] --> CSSOM', 'Stylesheet[CSS file] --> DOM'],
-    ['Click --> Capture', 'Click --> Bubble'],
+    ['Style --> Layout', 'Style --> Paint --> Layout'],
+    ['Stylesheet[CSS file] --> CSSOM', 'Stylesheet[CSS file] --> DOM --> CSSOM'],
+    ['Click --> Capture', 'Click --> Bubble --> Capture'],
     ['A[Plan A] --> B[Plan B]', 'C[Plan C] --> D[Plan D]'],
-    ['A[Start] -- B --> B[End]', 'A[Start] -- C --> C[End]'],
-    ['A[Start] --> B[End]', 'A[Start] --> B((End))'],
     ['A[Start] --> B[End]', 'B[End] --> A[Start]'],
     ['A[Start] --> B[End]', 'A[Start] -.-> B[End]'],
   ])('preserves ordinary diagram statements such as %s', async (first, second) => {
     const candidate = structuredClone(draft);
-    candidate.questions[0].diagrams = [first, second, 'X --> Y', 'X --> Z'].map(
+    candidate.questions[0].diagrams = [first, second, 'X --> Y', 'Y --> Z'].map(
       (line) => `flowchart TD\n${line}`,
     );
     await expect(diagramQuizMermaidGate.run(candidate, context)).resolves.toEqual([]);
@@ -117,7 +121,7 @@ describe('diagram quiz duplicate options', () => {
     const question = candidate.questions[0];
     question.question = 'Which diagram best represents the memory strategies compared in the source, including retrieval units and weaknesses?';
     question.diagrams = [
-      'flowchart TD\nV[Vector Retrieval] --> U[Similar chunks]\nV --> W[Heavy maintenance]',
+      'flowchart TD\nV[Vector Retrieval] --> U[Recent turns]\nV --> W[Slow queries]',
       'flowchart TD\nU[Similar chunks] --> V[Vector Retrieval]\nW[Loses relations] --> V',
       'flowchart TD\nV[Vector Retrieval] --> U[Similar chunks]\nV --> W[Loses relations]',
       'flowchart TD\nV[Vector Retrieval] --> U[Whole conversation]\nV --> W[Heavy maintenance]',
@@ -140,7 +144,7 @@ describe('diagram quiz duplicate options', () => {
     question.question = 'Which diagram best shows TCP flow control with a zero-window situation?';
     question.diagrams = [
       'flowchart LR\nS[📤 Sender] -->|window probe 🔍| R[📥 Receiver]\nR -->|window opens ✅| S',
-      'flowchart LR\nS[📤 Sender] -->|FIN| R[📥 Receiver]\nR -->|window opens ✅| S',
+      'flowchart LR\nS[📤 Sender] -->|FIN| R[📥 Receiver]\nR -->|window closes ✅| S',
       'flowchart LR\nR[📥 Receiver] -->|window probe 🔍| S[📤 Sender]\nS -->|window opens ✅| R',
       'flowchart LR\nR[📥 Receiver] -->|window probe 🔍| S[📤 Sender]\nR -->|window opens ✅| S',
     ];
@@ -162,8 +166,8 @@ describe('diagram quiz duplicate options', () => {
     candidate.questions[0].diagrams = [
       'flowchart LR\nA[🚪 CLOSED] --> B[📥 SYN-RECEIVED] --> C[✅ ESTABLISHED]',
       'flowchart LR\nC[✅ ESTABLISHED] --> B[📤 SYN-SENT] --> A[🚪 CLOSED]',
-      'flowchart LR\nA[🚪 CLOSED] --> B[📤 SYN-SENT] --> C[✅ ESTABLISHED]',
-      'flowchart LR\nA[🚪 CLOSED] --> B[👂 LISTEN] --> C[✅ ESTABLISHED]',
+      'flowchart LR\nA[🚪 CLOSED] --> B[📤 SYN-SENT] --> C[✅ TIME-WAIT]',
+      'flowchart LR\nA[🚪 CLOSED] --> B[👂 LISTEN] --> C[✅ LAST-ACK]',
     ];
     await expect(diagramQuizMermaidGate.run(candidate, context)).resolves.toEqual([]);
   });
@@ -213,45 +217,82 @@ describe('diagram quiz duplicate options', () => {
       'sequenceDiagram\nparticipant C as Client\nparticipant S as Server\nC->>S: SYN',
       'sequenceDiagram\nparticipant S as Client\nparticipant C as Server\nS->>C: SYN',
     ],
-  ])('reports %s as identical', async (_case, first, second) => {
+    [
+      'flowcharts with one other label',
+      'flowchart TD\nA[Timeout] --> B[One segment]',
+      'flowchart TD\nA[Timeout] --> B[Half window]',
+    ],
+  ])('reports %s', async (_case, first, second) => {
     const candidate = structuredClone(draft);
-    candidate.questions[0].diagrams = [first, second, 'flowchart TD\nX --> Y', 'flowchart TD\nX --> Z'];
+    candidate.questions[0].diagrams = [first, second, 'flowchart TD\nX --> Y', 'flowchart TD\nY --> Z'];
     await expect(diagramQuizMermaidGate.run(candidate, context)).resolves.toEqual([
       expect.objectContaining({
         gateId: 'duplicateOptions',
-        message: expect.stringContaining('looks identical to another option on screen'),
+        message: expect.stringContaining('Question 1, diagram 2: looks almost the same as diagram 1.'),
         repairTarget: { questionIndex: 0, diagramIndex: 1, comparedDiagramIndex: 0 },
       }),
     ]);
   });
 
-  it('reports options that differ only in hidden label text and tells the repair model why', async () => {
+  it('also compares the wrong options with each other', async () => {
     const candidate = structuredClone(draft);
     const question = candidate.questions[0];
-    const options = [
-      'Audit claim 95 percent as of 2026-04-10',
-      'Audit claim 95 percent as of 2026-04-05',
-      'Audit claim 78 percent as of 2026-04-10',
-      'Audit claim 80 percent as of 2026-04-10',
-    ].map((label) => `flowchart TD\nAudit["${label}"] --> Contested[Contested section]`);
-    question.diagrams = [...options];
+    question.diagrams[3] = question.diagrams[1].replace('Per session', 'Per lesson');
+    await expect(diagramQuizMermaidGate.run(candidate, context)).resolves.toEqual([
+      expect.objectContaining({
+        message: expect.stringContaining('diagram 4: looks almost the same as diagram 2.'),
+        repairTarget: { questionIndex: 0, diagramIndex: 3, comparedDiagramIndex: 1 },
+      }),
+    ]);
+  });
+
+  it('rejects cut labels that not every option has, and accepts them when they are shared', async () => {
+    const candidate = structuredClone(draft);
+    const question = candidate.questions[0];
+    const shared = 'Logistics reports on time in 95 percent of cases';
+    const wrong = 'Incomplete - annotate the conflict with both values';
+    question.diagrams = ['Contested', wrong, 'Well-Established', 'Coverage gap'].map(
+      (section, index) =>
+        `flowchart TD\nA["${shared}"] --> B["${section}"]\nB --> C[Reader ${index + 1}]`,
+    );
 
     const failures = await diagramQuizMermaidGate.run(candidate, context);
-    expect(failures).toEqual([expect.objectContaining({
-      gateId: 'duplicateOptions',
-      severity: 'blocker',
-      message: expect.stringContaining('labels longer than 28 characters are cut'),
-      repairTarget: { questionIndex: 0, diagramIndex: 1, comparedDiagramIndex: 0 },
-    })]);
+    expect(failures).toEqual([
+      expect.objectContaining({
+        gateId: 'cutLabels',
+        severity: 'blocker',
+        message: expect.stringMatching(
+          /^Question 1, diagram 2: labels that tell the options apart are cut on screen\. Shorten them to at most 28 characters, including spaces: "Incomplete - annotate the conflict with both values"$/,
+        ),
+        repairTarget: { questionIndex: 0, diagramIndex: 1, comparedDiagramIndex: 0 },
+      }),
+    ]);
     // The evaluation checks the saved form, where labels are already cut.
+    expect(question.diagrams[1]).toContain('B["Incomplete - annotate the c…"]');
     await expect(diagramQuizMermaidGate.run(candidate, context)).resolves.toEqual(failures);
+  });
 
+  it('sends every problem of a question to the repair model at once', async () => {
+    const candidate = structuredClone(draft);
+    candidate.questions.push(structuredClone(draft.questions[0]));
+    const options = [
+      'flowchart TD\nA[Timeout] --> B[One segment]',
+      'flowchart TD\nA[Timeout] --> B[Half window]',
+      'flowchart TD\nA[Timeout --> B',
+      'flowchart TD\nA[Timeout] --> B["Congestion avoidance adds a segment"]',
+    ];
+    candidate.questions[0].diagrams = [...options];
+    candidate.questions[1].diagrams[1] = candidate.questions[1].diagrams[0];
+
+    const failures = await diagramQuizMermaidGate.run(candidate, context);
     rebalance.mockResolvedValue(options);
     await diagramQuizRepairStrategy.repair(candidate, failures, context, diagnostics());
-    expect(rebalance).toHaveBeenLastCalledWith('user', expect.objectContaining({
-      diagrams: options,
-      validationError: failures[0].message,
-    }));
+    expect(rebalance).toHaveBeenLastCalledWith('user', expect.objectContaining({ diagrams: options }));
+    const { validationError } = rebalance.mock.lastCall?.[1] ?? {};
+    expect(validationError).toContain('diagram 2: looks almost the same as diagram 1.');
+    expect(validationError).toContain('diagram 3: Parse error');
+    expect(validationError).toContain('"Congestion avoidance adds a segment"');
+    expect(validationError).not.toContain('Question 2');
   });
 });
 
@@ -265,6 +306,7 @@ describe('diagram quiz model edits', () => {
   it.each([
     ['mermaidParse', repair],
     ['duplicateOptions', rebalance],
+    ['cutLabels', rebalance],
   ])('restores full trusted labels during %s repair', async (gateId, model) => {
     const candidate = structuredClone(draft);
     const question = candidate.questions[0];
