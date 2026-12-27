@@ -17,6 +17,10 @@ export default defineConfig({
         replacement: path.resolve(__dirname, 'libs/shared-types/src/index.ts'),
       },
       {
+        find: /^@admin\/(.+)$/,
+        replacement: path.resolve(__dirname, 'admin/src/$1'),
+      },
+      {
         find: '@study-forge/backend-core',
         replacement: path.resolve(__dirname, 'libs/backend/core/src'),
       },

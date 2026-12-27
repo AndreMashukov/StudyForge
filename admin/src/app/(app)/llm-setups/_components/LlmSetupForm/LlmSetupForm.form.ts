@@ -14,6 +14,7 @@ import {
   llmModalityRouteSchema,
 } from '@shared-types';
 import { z } from 'zod';
+import { isModelInCatalogForModality } from '@admin/domain/provider-model-catalog/ui';
 
 const generationRouteFormEntrySchema = z.object({
   connectionId: z.string().trim().min(1, 'Provider connection is required'),
@@ -145,6 +146,64 @@ export function filterConnectionsForModality(
   return connections.filter((connection) =>
     connection.supportedModalities.includes(modality),
   );
+}
+
+/** Why a route may not work. The server checks saved setups the same way in `buildProviderWarnings`. */
+function getRouteProblem(
+  { connectionId, model }: ILlmModalityRoute,
+  modality: LlmModality,
+  connections: IProviderConnectionCatalogEntry[],
+): string | undefined {
+  if (!connectionId.trim() || !model.trim()) {
+    return 'Needs configuration';
+  }
+
+  const connection = connections.find((entry) => entry.id === connectionId);
+  if (!connection) {
+    return 'Provider connection not found';
+  }
+
+  if (!connection.supportedModalities.includes(modality)) {
+    return `Provider does not support ${modality}`;
+  }
+
+  if (!connection.apiKeyConfigured) {
+    return 'Provider credentials missing';
+  }
+
+  if (connection.availableModels.length === 0) {
+    return 'Provider models not synced';
+  }
+
+  return isModelInCatalogForModality(
+    connection.availableModels,
+    model,
+    modality,
+  )
+    ? undefined
+    : 'Model not in provider catalog';
+}
+
+/** The first problem of a generation kind. Diagram quizzes include their separate critic. */
+export function getGenerationKindProblem(
+  kind: IAdminConfigurableGenerationKind,
+  {
+    generationRoutes,
+    diagramQuizCriticRoute: critic,
+  }: Pick<ILlmSetupFormValues, 'generationRoutes' | 'diagramQuizCriticRoute'>,
+  connections: IProviderConnectionCatalogEntry[],
+): string | undefined {
+  const problem = getRouteProblem(
+    generationRoutes[kind],
+    GENERATION_KIND_METADATA[kind].requiredModality,
+    connections,
+  );
+  if (problem || kind !== 'diagramQuiz' || !critic.enabled) {
+    return problem;
+  }
+
+  const criticProblem = getRouteProblem(critic, 'text', connections);
+  return criticProblem && `Critic: ${criticProblem}`;
 }
 
 export function getGenerationKindGroups(): Array<{

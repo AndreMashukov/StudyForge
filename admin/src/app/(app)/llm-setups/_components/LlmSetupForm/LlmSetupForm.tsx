@@ -35,6 +35,7 @@ import {
   type ILlmSetupFormValues,
   filterConnectionsForModality,
   getGenerationKindGroups,
+  getGenerationKindProblem,
   getSupportedWorkflowOptions,
   getWorkflowHelpText,
   formatWorkflowOptionLabel,
@@ -96,13 +97,6 @@ function FieldErrorMessage({ message }: { message?: string }) {
   return <p className="text-xs text-destructive">{message}</p>;
 }
 
-function routeNeedsConfiguration(route: {
-  connectionId: string;
-  model: string;
-}): boolean {
-  return !route.connectionId?.trim() || !route.model?.trim();
-}
-
 function routeHasErrors(
   errors: FieldErrors<ILlmSetupFormValues>,
   kind: IAdminConfigurableGenerationKind,
@@ -118,6 +112,7 @@ function GenerationKindRow({
   connections,
   control,
   setValue,
+  reviewNote,
   expanded,
   onToggle,
 }: {
@@ -125,6 +120,8 @@ function GenerationKindRow({
   connections: IProviderConnectionCatalogEntry[];
   control: Control<ILlmSetupFormValues>;
   setValue: UseFormSetValue<ILlmSetupFormValues>;
+  /** What needs attention. Shown even while the row is collapsed. */
+  reviewNote?: string;
   expanded: boolean;
   onToggle: () => void;
 }) {
@@ -149,8 +146,6 @@ function GenerationKindRow({
   const selectedConnection = connections.find(
     (connection) => connection.id === route.connectionId,
   );
-  const needsConfiguration = routeNeedsConfiguration(route);
-  const hasErrors = routeHasErrors(errors, kind);
   const workflowLabel = route.workflow
     ? formatWorkflowOptionLabel(kind, route.workflow).split(' — ')[0]
     : 'No workflow selected';
@@ -183,10 +178,8 @@ function GenerationKindRow({
             </span>
           </span>
           <span className="min-w-0 text-xs font-normal">
-            {needsConfiguration || hasErrors ? (
-              <span className="block text-destructive">
-                {hasErrors ? 'Review required fields' : 'Needs configuration'}
-              </span>
+            {reviewNote ? (
+              <span className="block text-destructive">{reviewNote}</span>
             ) : null}
             <span
               title={route.model}
@@ -454,6 +447,15 @@ export function LlmSetupForm({
     name: ['generationRoutes', 'diagramQuizCriticRoute'],
   });
 
+  const getReviewNote = (kind: IAdminConfigurableGenerationKind) =>
+    routeHasErrors(errors, kind)
+      ? 'Review required fields'
+      : getGenerationKindProblem(
+          kind,
+          { generationRoutes: routes, diagramQuizCriticRoute: critic },
+          providerConnections,
+        );
+
   const handleInvalidSubmit = (
     validationErrors: FieldErrors<ILlmSetupFormValues>,
   ) => {
@@ -609,14 +611,7 @@ export function LlmSetupForm({
                 className="flex flex-wrap gap-2"
               >
                 {generationGroups.map((group) => {
-                  const reviewCount = group.kinds.filter(
-                    (kind) =>
-                      routeHasErrors(errors, kind) ||
-                      routeNeedsConfiguration(routes[kind]) ||
-                      (kind === 'diagramQuiz' &&
-                        critic.enabled &&
-                        routeNeedsConfiguration(critic)),
-                  ).length;
+                  const reviewCount = group.kinds.filter(getReviewNote).length;
                   return (
                     <Button
                       key={group.id}
@@ -664,6 +659,7 @@ export function LlmSetupForm({
                       connections={providerConnections}
                       control={form.control}
                       setValue={form.setValue}
+                      reviewNote={getReviewNote(kind)}
                       expanded={expandedKind === kind}
                       onToggle={() =>
                         setExpandedKind((current) =>

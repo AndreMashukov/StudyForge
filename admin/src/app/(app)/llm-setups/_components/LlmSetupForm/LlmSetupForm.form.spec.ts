@@ -3,10 +3,12 @@ import {
   ALL_GENERATION_KINDS,
   GENERATION_KIND_METADATA,
   type IGenerationRoutes,
+  type IProviderConnectionCatalogEntry,
 } from '@shared-types';
 import {
   formatWorkflowOptionLabel,
   generationRoutesToFormValues,
+  getGenerationKindProblem,
   llmSetupFormSchema,
   getSupportedWorkflowOptions,
   getWorkflowHelpText,
@@ -33,19 +35,89 @@ describe('workspace agent workflow labels', () => {
   });
 });
 
-describe('diagram quiz critic route', () => {
-  const routes = Object.fromEntries(
-    ALL_GENERATION_KINDS.map((kind) => [
-      kind,
-      {
-        connectionId: 'base-provider',
-        model: 'base-model',
-        modality: GENERATION_KIND_METADATA[kind].requiredModality,
-        workflow: GENERATION_KIND_METADATA[kind].defaultWorkflow,
-      },
-    ]),
-  ) as IGenerationRoutes;
+const routes = Object.fromEntries(
+  ALL_GENERATION_KINDS.map((kind) => [
+    kind,
+    {
+      connectionId: 'base-provider',
+      model: 'base-model',
+      modality: GENERATION_KIND_METADATA[kind].requiredModality,
+      workflow: GENERATION_KIND_METADATA[kind].defaultWorkflow,
+    },
+  ]),
+) as IGenerationRoutes;
 
+describe('generation kind problems', () => {
+  const provider: IProviderConnectionCatalogEntry = {
+    id: 'base-provider',
+    providerKind: 'together',
+    label: 'Base provider',
+    apiKeyConfigured: true,
+    supportedModalities: ['text'],
+    availableModels: [
+      { id: 'base-model', label: 'Base', supportedModalities: ['text'] },
+      { id: 'image-model', label: 'Image', supportedModalities: ['image'] },
+    ],
+  };
+  const form = (model = 'base-model') =>
+    generationRoutesToFormValues('Setup', undefined, {
+      ...routes,
+      quiz: { ...routes.quiz, model },
+    });
+
+  it('accepts a route whose provider offers the model', () => {
+    expect(
+      getGenerationKindProblem('quiz', form(), [provider]),
+    ).toBeUndefined();
+  });
+
+  it.each([
+    ['Needs configuration', ' ', provider],
+    [
+      'Provider connection not found',
+      'base-model',
+      { ...provider, id: 'other' },
+    ],
+    [
+      'Provider does not support text',
+      'base-model',
+      { ...provider, supportedModalities: ['image' as const] },
+    ],
+    [
+      'Provider credentials missing',
+      'base-model',
+      { ...provider, apiKeyConfigured: false },
+    ],
+    [
+      'Provider models not synced',
+      'base-model',
+      { ...provider, availableModels: [] },
+    ],
+    ['Model not in provider catalog', 'removed-model', provider],
+    ['Model not in provider catalog', 'image-model', provider],
+  ])('reports "%s" for model "%s"', (problem, model, connection) => {
+    expect(getGenerationKindProblem('quiz', form(model), [connection])).toBe(
+      problem,
+    );
+  });
+
+  it('includes the critic of diagram quizzes only while it is enabled', () => {
+    const critic = { connectionId: 'removed-provider', model: 'critic-model' };
+    const values = generationRoutesToFormValues('Setup', '', routes, critic);
+    expect(getGenerationKindProblem('diagramQuiz', values, [provider])).toBe(
+      'Critic: Provider connection not found',
+    );
+    expect(
+      getGenerationKindProblem('quiz', values, [provider]),
+    ).toBeUndefined();
+    values.diagramQuizCriticRoute.enabled = false;
+    expect(
+      getGenerationKindProblem('diagramQuiz', values, [provider]),
+    ).toBeUndefined();
+  });
+});
+
+describe('diagram quiz critic route', () => {
   it('defaults to inheritance when an existing setup has no override', () => {
     const values = generationRoutesToFormValues('Legacy', undefined, routes);
     expect(
