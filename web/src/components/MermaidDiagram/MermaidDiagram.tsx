@@ -1185,7 +1185,8 @@ export const MermaidDiagram: React.FC<IMermaidDiagram> = ({
         <div
           className={cn(
             'absolute right-3 top-3 z-10 flex flex-col gap-1.5',
-            isFullscreen && 'right-4 top-4 gap-2'
+            isFullscreen &&
+              'right-4 top-4 gap-2 [@media(max-height:500px)]:top-2 [@media(max-height:500px)]:gap-1'
           )}
         >
           {enablePanZoom && (
@@ -1276,7 +1277,9 @@ export const MermaidDiagram: React.FC<IMermaidDiagram> = ({
           ref={viewportRef}
           className={cn(
             'flex min-h-0 flex-1 touch-none overflow-hidden p-4 pt-14',
-            isFullscreen && 'h-full w-full p-6 pt-20'
+            // On short screens, keep free space beside the zoom controls instead of above the diagram.
+            isFullscreen &&
+              'h-full w-full p-6 pt-20 [@media(max-height:500px)]:p-2 [@media(max-height:500px)]:pr-16'
           )}
         >
           <div

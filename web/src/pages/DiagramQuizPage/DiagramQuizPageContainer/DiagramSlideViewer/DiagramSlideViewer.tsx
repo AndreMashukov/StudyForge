@@ -52,14 +52,15 @@ export const DiagramSlideViewer: React.FC<IDiagramSlideViewer> = ({
           isFullscreen && 'flex h-screen w-screen flex-col overflow-hidden bg-background'
         )}
       >
+        {/* Phones in landscape are about 320 to 430px high, so the diagram needs most of it. */}
         {isFullscreen ? (
-          <div className="shrink-0 border-b border-border px-4 py-3">
+          <div className="shrink-0 border-b border-border px-4 py-3 [@media(max-height:500px)]:py-1.5">
             <details open className="group">
               <summary className="flex cursor-pointer list-none items-center gap-1 text-xs font-medium text-muted-foreground [&::-webkit-details-marker]:hidden">
                 <ChevronRight className="h-4 w-4 transition-transform group-open:rotate-90" />
                 Question
               </summary>
-              <div className="mt-1 max-h-[35vh] overflow-auto whitespace-pre-wrap text-sm leading-snug">
+              <div className="mt-1 max-h-[35vh] overflow-auto whitespace-pre-wrap text-sm leading-snug [@media(max-height:500px)]:max-h-[20vh]">
                 <MathText text={questionText} />
               </div>
             </details>
@@ -98,7 +99,7 @@ export const DiagramSlideViewer: React.FC<IDiagramSlideViewer> = ({
           </div>
         </Card>
         {isFullscreen && (
-          <div className="shrink-0 space-y-2 border-t border-border px-4 py-3">
+          <div className="shrink-0 space-y-2 border-t border-border px-4 py-3 [@media(max-height:500px)]:py-1">
             <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
               <div className="col-start-2 flex items-center gap-3">
                 <Button
