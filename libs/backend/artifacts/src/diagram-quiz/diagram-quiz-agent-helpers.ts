@@ -1,6 +1,7 @@
 import { logger } from 'firebase-functions/v2';
 import type { IArtifactAgentDiagnostics, IArtifactCriticResult } from '@shared-types';
 import { verifyDiagramQuizCriticResponse } from '@study-forge/backend-llm/llm/diagram-quiz-verification';
+import { isLlmEmptyResponseError } from '@study-forge/backend-llm/llm/llm-empty-response-error';
 import { DiagramQuizPromptBuilder } from '@study-forge/backend-llm/llm/prompt-builder';
 import { LlmGenerationService } from '@study-forge/backend-llm/llm';
 import type {
@@ -203,6 +204,11 @@ export const diagramQuizRepairStrategy: ArtifactRepairStrategy<IDiagramQuizDraft
   },
 };
 
+/** Repeats the review in the critic loop without editing a draft on missing or invalid feedback. */
+function repeatReview(): IArtifactCriticResult {
+  return { overallVerdict: 'fail', items: [] };
+}
+
 export const diagramQuizCriticStrategy = {
   async criticize(
     draft: IDiagramQuizDraft,
@@ -235,16 +241,28 @@ export const diagramQuizCriticStrategy = {
       routeCapability === 'escalation' ? 'escalation' : 'diagramQuizAgent';
 
     const startedAt = Date.now();
-    const raw = await LlmGenerationService.runDiagramQuizCritic(context.userId, {
-      sourceContent: context.sourceContent,
-      draft,
-      routeCapability: criticCapability,
-    });
-    recordModelUsage(diagnostics, {
-      role: 'critic',
-      capability: criticCapability,
-      durationMs: Date.now() - startedAt,
-    });
+    let raw: string;
+    try {
+      raw = await LlmGenerationService.runDiagramQuizCritic(context.userId, {
+        sourceContent: context.sourceContent,
+        draft,
+        routeCapability: criticCapability,
+      });
+    } catch (error) {
+      // Any other failure, such as missing credits, still ends the run.
+      if (!isLlmEmptyResponseError(error)) throw error;
+      logger.warn('Diagram quiz critic returned no answer', {
+        jobId: context.jobId,
+        error: error.message,
+      });
+      return repeatReview();
+    } finally {
+      recordModelUsage(diagnostics, {
+        role: 'critic',
+        capability: criticCapability,
+        durationMs: Date.now() - startedAt,
+      });
+    }
 
     try {
       return verifyDiagramQuizCriticResponse(
@@ -252,8 +270,7 @@ export const diagramQuizCriticStrategy = {
       );
     } catch {
       logger.warn('Diagram quiz critic returned invalid verification', { jobId: context.jobId });
-      // Retry verification in the critic loop without editing a draft on invalid feedback.
-      return { overallVerdict: 'fail', items: [] };
+      return repeatReview();
     }
   },
 };

@@ -8,6 +8,7 @@ import {
   buildMiniMaxImageBody,
 } from '@shared-types/llm-provider-requests';
 import { normalizeOpenAiCompatibleUsage } from '@study-forge/backend-core/services/provider-cost';
+import { LlmEmptyResponseError } from './llm-empty-response-error';
 import type { LlmProviderClient } from './llm-provider-client';
 import { fitMiniMaxImagePrompt } from './llm-image-prompt-utils';
 import { stripRedactedThinking } from './llm-response-text-utils';
@@ -55,7 +56,7 @@ const DEFAULT_REQUEST_TIMEOUT_MS = 120_000;
  * a reasoning-enabled call whose thinking used the whole `max_tokens` budget
  * (`finish_reason: "length"`, only `reasoning_content` returned).
  */
-export class MiniMaxEmptyResponseError extends Error {
+export class MiniMaxEmptyResponseError extends LlmEmptyResponseError {
   constructor(
     readonly api: 'text' | 'vision',
     readonly details: IMiniMaxEmptyResponseDetails,

@@ -39,6 +39,10 @@ import {
   estimateContextTokens,
 } from './prompt-builder/withContextFiles';
 import { validateContentForArtifactGeneration } from '../llm/content-validation';
+import {
+  isLlmEmptyResponseError,
+  LlmEmptyResponseError,
+} from '../llm/llm-empty-response-error';
 import { resolveGeminiThinkingBudget } from '@shared-types/gemini-thinking-budget';
 import { trackedGeminiGenerateContent } from '../llm/tracked-gemini-generate';
 
@@ -425,7 +429,7 @@ export class GeminiService {
       const text = response.text;
 
       if (!text) {
-        throw new Error('Empty response from Gemini API');
+        throw new LlmEmptyResponseError('Empty response from Gemini API');
       }
 
       functions.logger.info('Content generated successfully', {
@@ -434,6 +438,7 @@ export class GeminiService {
       return text;
     } catch (error) {
       functions.logger.error('Error generating content with Gemini AI:', error);
+      if (isLlmEmptyResponseError(error)) throw error;
       throw new Error(`Failed to generate content: ${error}`);
     }
   }

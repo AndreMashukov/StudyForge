@@ -3,6 +3,7 @@ import {
   buildOpenRouterImageBody,
 } from '@shared-types/llm-provider-requests';
 import { normalizeOpenAiCompatibleUsage } from '@study-forge/backend-core/services/provider-cost';
+import { LlmEmptyResponseError } from './llm-empty-response-error';
 import type { LlmProviderClient } from './llm-provider-client';
 import type {
   LlmImageRequest,
@@ -72,7 +73,9 @@ export class OpenRouterProviderClient implements LlmProviderClient {
 
     const data = (await response.json()) as OpenRouterChatResponse;
     const text = data.choices?.[0]?.message?.content;
-    if (!text) throw new Error('Empty response from OpenRouter API');
+    if (!text) {
+      throw new LlmEmptyResponseError('Empty response from OpenRouter API');
+    }
 
     return {
       text,

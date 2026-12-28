@@ -8,6 +8,7 @@ import {
 } from '@shared-types/llm-provider-requests';
 import { topPInsideTogetherErrorRange } from '@shared-types/together-top-p';
 import { buildImageMegapixelUsage } from '@study-forge/backend-core/services/provider-cost';
+import { LlmEmptyResponseError } from './llm-empty-response-error';
 import type { LlmProviderClient } from './llm-provider-client';
 import {
   consumeTogetherChatCompletionStream,
@@ -69,7 +70,7 @@ function throwEmptyTogetherChatResponse(
   });
 
   if (diagnostics.finishReason === 'length' && diagnostics.hasReasoning) {
-    throw new Error(
+    throw new LlmEmptyResponseError(
       `Malformed or empty response from Together ${label}: output truncated after reasoning ` +
         `(finish_reason=length, reasoningLength=${diagnostics.reasoningLength}` +
         `${maxOutputTokens !== undefined ? `, maxOutputTokens=${maxOutputTokens}` : ''}). ` +
@@ -77,7 +78,9 @@ function throwEmptyTogetherChatResponse(
     );
   }
 
-  throw new Error(`Malformed or empty response from Together ${label}`);
+  throw new LlmEmptyResponseError(
+    `Malformed or empty response from Together ${label}`,
+  );
 }
 
 async function fetchWithTimeout<T>(

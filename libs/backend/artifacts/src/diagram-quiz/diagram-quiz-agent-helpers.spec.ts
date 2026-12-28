@@ -1,5 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createEmptyDiagnostics, type ArtifactAgentContext } from '../artifact-definition';
+import { LlmEmptyResponseError } from '@study-forge/backend-llm/llm/llm-empty-response-error';
+import { diagramQuizGraph } from '../artifact-agent-langgraph/diagram-quiz-graph';
+import { createInitialDiagramQuizState } from '../artifact-agent-langgraph/diagram-quiz-state';
+import {
+  createEmptyDiagnostics,
+  recordModelUsage,
+  type ArtifactAgentContext,
+} from '../artifact-definition';
 import { applyMermaidLabelTooltips } from '../mermaid/apply-mermaid-label-tooltips';
 import type { IDiagramQuizDraft } from './diagram-quiz-types';
 
@@ -97,6 +104,70 @@ describe('diagram quiz critic', () => {
     await expect(
       diagramQuizCriticStrategy.criticize(structuredClone(draft), context, diagnostics()),
     ).resolves.toMatchObject({ overallVerdict });
+  });
+
+  it('asks for another review when the model gave no answer', async () => {
+    critique.mockRejectedValueOnce(new LlmEmptyResponseError('output truncated'));
+    const details = diagnostics();
+    await expect(
+      diagramQuizCriticStrategy.criticize(structuredClone(draft), context, details),
+    ).resolves.toEqual({ overallVerdict: 'fail', items: [] });
+    expect(details.modelUsage).toEqual([expect.objectContaining({ role: 'critic' })]);
+  });
+
+  it('still ends the run on other model errors', async () => {
+    critique.mockRejectedValueOnce(new Error('Together API error 402: Credit limit exceeded'));
+    await expect(
+      diagramQuizCriticStrategy.criticize(structuredClone(draft), context, diagnostics()),
+    ).rejects.toThrow('402');
+  });
+
+  it('finishes the quiz after reviews without an answer, using the stronger model from the third', async () => {
+    critique.mockReset();
+    critique
+      .mockRejectedValueOnce(new LlmEmptyResponseError('output truncated'))
+      .mockRejectedValueOnce(new LlmEmptyResponseError('output truncated'))
+      .mockResolvedValueOnce(response('contradicted'));
+    const persistCompleted = vi.fn();
+    await diagramQuizGraph.invoke(createInitialDiagramQuizState({
+      definition: {
+        artifactKind: 'diagramQuiz',
+        displayName: 'Diagram quiz',
+        collection: 'diagramQuizzes',
+        primaryCapability: 'diagramQuiz',
+        agentDefinitionVersion: 'test',
+        loadContext: async () => context,
+        generate: async (_context, details) => {
+          recordModelUsage(details, { role: 'generator', capability: 'diagramQuiz', model: 'test' });
+          return structuredClone(draft);
+        },
+        gates: [diagramQuizMermaidGate],
+        critic: diagramQuizCriticStrategy,
+        refiner: diagramQuizRefinerStrategy,
+        persistCompleted,
+        markFailed: vi.fn(),
+        limits: { maxRepairIterations: 4, maxCriticIterations: 4, timeoutSeconds: 480 },
+      },
+      jobInput: {
+        userId: 'user',
+        directoryId: 'directory',
+        recordId: 'quiz',
+        jobId: 'job',
+        artifactKind: 'diagramQuiz',
+        payload: {
+          artifactKind: 'diagramQuiz',
+          documentIds: ['doc'],
+          directoryId: 'directory',
+          recordId: 'quiz',
+        },
+      },
+      diagnostics: diagnostics(),
+    }));
+    expect(critique.mock.calls.map(([, { routeCapability }]) => routeCapability)).toEqual([
+      'diagramQuizAgent', 'diagramQuizAgent', 'escalation',
+    ]);
+    expect(refine).not.toHaveBeenCalled();
+    expect(persistCompleted).toHaveBeenCalledOnce();
   });
 });
 
