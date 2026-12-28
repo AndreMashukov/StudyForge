@@ -7,6 +7,7 @@ import {
 } from '@shared-types';
 import {
   countUsableQuestions,
+  describeInconclusiveCheck,
   formatCostPerUsableQuestion,
   sumUsableQuestions,
 } from './usable-questions';
@@ -330,5 +331,49 @@ describe('usable questions', () => {
       ]),
     ).toBe('—');
     expect(sumUsableQuestions([]).requested).toBe(0);
+  });
+});
+
+describe('inconclusive check', () => {
+  const describeGrounding = (fields: Partial<IArtifactEvaluationResult>) =>
+    describeInconclusiveCheck('source_grounding', evaluation(fields).result);
+
+  it('counts the stored outcomes', () => {
+    const outcomes = ['pass', 'unclear', 'pass', 'pass', 'pass'] as const;
+    expect(
+      describeGrounding({
+        quality: { ...QUALITY, source_grounding: answer('unclear') },
+        questionChecks: outcomes.map((outcome, questionIndex) => ({
+          questionIndex,
+          checks: { ...CHECKS, source_grounding: outcome },
+        })),
+      }),
+    ).toBe('4 of 5 passed, 1 inconclusive');
+  });
+
+  it('counts the questions named by an earlier evaluation', () => {
+    expect(
+      describeGrounding({
+        quality: {
+          ...QUALITY,
+          source_grounding: answer('unclear', {
+            unclearReasons: [0, 3].map((questionIndex) => ({
+              questionIndex,
+              reason: 'evidence_missing',
+            })),
+          }),
+        },
+      }),
+    ).toBe('3 of 5 passed, 2 inconclusive');
+  });
+
+  it('gives no count when it is not known which questions are affected', () => {
+    expect(
+      describeGrounding({
+        quality: { ...QUALITY, source_grounding: answer('unclear') },
+      }),
+    ).toBe('Inconclusive');
+    // A check of the generation process is not made on each question.
+    expect(describeInconclusiveCheck('termination')).toBe('Inconclusive');
   });
 });

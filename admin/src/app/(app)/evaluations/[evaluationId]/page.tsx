@@ -66,7 +66,10 @@ import {
   formatTokens,
   formatUsd,
 } from '../_components/generation-metrics';
-import { countUsableQuestions } from '../_components/usable-questions';
+import {
+  countUsableQuestions,
+  describeInconclusiveCheck,
+} from '../_components/usable-questions';
 
 export const dynamic = 'force-dynamic';
 
@@ -191,6 +194,8 @@ const EARLIER_RUBRICS: Record<string, string> = {
     'This run used an earlier rubric that could miss options that look the same and reject correct lesson quotes.',
   'diagram-quiz-v4':
     'This run used an earlier rubric that accepted options with only one visible difference or a cut-off label.',
+  'diagram-quiz-v5':
+    'This run used an earlier rubric that rejected most shortened quotes and never asked the reviewer again.',
 };
 
 const UNCLEAR_REASONS: Record<ArtifactEvaluationUnclearReason, string> = {
@@ -245,11 +250,13 @@ function UnclearReasons({ entries, evaluationId }: IUnclearReasonsProps) {
 
 interface IRubricProps {
   values: Record<string, IArtifactEvaluationAnswer>;
+  /** Given for checks that are made on each question. */
+  result?: IArtifactEvaluationResult;
   traceUrl?: string;
   evaluationId: string;
 }
 
-function Rubric({ values, traceUrl, evaluationId }: IRubricProps) {
+function Rubric({ values, result, traceUrl, evaluationId }: IRubricProps) {
   const entries = Object.entries(values);
   if (!entries.length)
     return (
@@ -266,9 +273,15 @@ function Rubric({ values, traceUrl, evaluationId }: IRubricProps) {
               {RUBRIC_LABELS[key] ?? key.replace(/_\d+$/, '').replaceAll('_', ' ')}
             </p>
             <div className="flex items-center gap-2">
-              <StatusBadge tone={verdictTone(answer.choice)} className="capitalize">
-                {answer.choice === 'unclear' ? 'Inconclusive' : answer.choice.replaceAll('_', ' ')}
-              </StatusBadge>
+              {answer.choice === 'unclear' ? (
+                <StatusBadge tone="warning">
+                  {describeInconclusiveCheck(key, result)}
+                </StatusBadge>
+              ) : (
+                <StatusBadge tone={verdictTone(answer.choice)} className="capitalize">
+                  {answer.choice.replaceAll('_', ' ')}
+                </StatusBadge>
+              )}
               {answer.confidence !== null && (
                 <span className="text-xs tabular-nums text-muted-foreground">
                   {confidence(answer)} confidence
@@ -613,7 +626,7 @@ export default async function ArtifactEvaluationDetailPage({
                 </CardDescription>
               </CardHeader>
               <CardContent className="px-5 pb-5">
-                <Rubric values={result?.quality ?? {}} traceUrl={traceUrl} evaluationId={evaluationId} />
+                <Rubric values={result?.quality ?? {}} result={result} traceUrl={traceUrl} evaluationId={evaluationId} />
               </CardContent>
             </Card>
             <div className="min-w-0 space-y-4">

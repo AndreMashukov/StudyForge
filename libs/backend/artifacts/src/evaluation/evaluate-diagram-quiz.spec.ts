@@ -182,6 +182,9 @@ describe('post-generation artifact evaluation', () => {
     expect(first).not.toContain('Hidden hint');
     expect(mocks.reserve).toHaveBeenLastCalledWith(2);
     expect(mocks.rubric.mock.lastCall?.[1]).toBe('provider/rubric-test:free');
+    // A second look is paid for only when the reviewer needs one.
+    await mocks.rubric.mock.lastCall?.[4]();
+    expect(mocks.reserve).toHaveBeenLastCalledWith(1);
     expect(mocks.request.mock.lastCall?.[1]).toBe(evaluation.model);
     expect(JSON.stringify(mocks.rubric.mock.lastCall?.[2])).toContain(
       'Hidden hint',

@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
+import { logger } from 'firebase-functions/v2';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   buildDiagramQuizRubricItem,
   diagramQuizGateRubricAnswers,
@@ -309,6 +310,7 @@ describe('diagram quiz rubric regression cases', () => {
   });
 
   it('requests all seven decisions and the exact stable item ID', async () => {
+    const reserve = vi.fn();
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
       Response.json({
         model: 'test-reviewer',
@@ -349,6 +351,7 @@ describe('diagram quiz rubric regression cases', () => {
         'openai/gpt-oss-120b',
         [handshake],
         '',
+        reserve,
       );
       const request = JSON.parse(String(fetchMock.mock.lastCall?.[1]?.body));
       expect(request.response_format.type).toBe('json_object');
@@ -368,6 +371,10 @@ describe('diagram quiz rubric regression cases', () => {
         support: 'explicit',
       });
       expect(result.quality.source_grounding.choice).toBe('pass');
+      // Missing instructions are the only open check, and asking again cannot add them.
+      expect(result.quality.instruction_adherence.choice).toBe('unclear');
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(reserve).not.toHaveBeenCalled();
     } finally {
       vi.unstubAllGlobals();
     }
@@ -396,6 +403,7 @@ describe('diagram quiz rubric regression cases', () => {
         'provider/selected-model:free',
         [handshake, probe],
         '',
+        vi.fn().mockRejectedValue(new Error('Daily limit reached')),
       );
       expect(result.incomplete).toBe(true);
       expect(result.model).toBe('provider/selected-model:free');
@@ -481,6 +489,153 @@ describe('diagram quiz rubric regression cases', () => {
     });
   });
 
+  it('ignores stray backslashes in a quote from an option', () => {
+    const item = buildDiagramQuizRubricItem(
+      'gap',
+      0,
+      {
+        question: 'Which diagram records a gap?',
+        diagrams: [
+          'Check -- No --> Gap["Record the gap"]\nGap --> Report',
+          'Check -- No --> Drop["Drop the claim"]',
+          'Check --> Report',
+          'Report --> Check',
+        ],
+        correctAnswer: 0,
+      },
+      memorySource,
+    );
+    const review = (excerpt: string) =>
+      verifyDiagramQuizRubric(
+        {
+          items: [
+            {
+              questionId: 'gap',
+              checks: {
+                distractor_quality: {
+                  verdict: 'fail',
+                  explanation: 'The option is a throwaway.',
+                  optionExcerpts: [{ option: 'A', excerpt }],
+                  sourceExcerpt: memorySource,
+                },
+              },
+            },
+          ],
+        },
+        [item],
+        '',
+      ).quality.distractor_quality.choice;
+    expect(review('Gap[\\"Record the gap\\"]')).toBe('fail');
+    expect(review('Gap[\\"Record the gap\\"]\\nGap --> Report')).toBe('fail');
+    expect(review('Gap[\\"Record a gap\\"]')).toBe('unclear');
+  });
+
+  describe('evidence for a failure', () => {
+    const INSTRUCTION = 'Use identical icon treatment across choices.';
+    const complete = {
+      verdict: 'fail',
+      explanation: 'The option belongs to another phase.',
+      optionExcerpts: [{ option: 'B', excerpt: 'S -->|FIN| R' }],
+      sourceExcerpt: tcpSource[1],
+      instructionExcerpt: INSTRUCTION,
+    };
+    const assess = (criterion: string, changes = {}) =>
+      verifyDiagramQuizRubric(
+        {
+          items: [
+            {
+              questionId: 'tcp-3',
+              checks: { [criterion]: { ...complete, ...changes } },
+            },
+          ],
+        },
+        [probe],
+        INSTRUCTION,
+      ).quality[criterion];
+
+    it('can leave the fields it does not use empty', () => {
+      const { choice, findings } = assess('distractor_quality', {
+        instructionExcerpt: '',
+        questionExcerpt: ' ',
+      });
+      expect(choice).toBe('fail');
+      expect(findings).toEqual([
+        {
+          questionIndex: 2,
+          explanation: complete.explanation,
+          optionExcerpts: complete.optionExcerpts,
+          sourceExcerpt: tcpSource[1],
+        },
+      ]);
+    });
+
+    it('can quote several lines of one option', () => {
+      const lines = {
+        optionExcerpts: [
+          { option: 'B', excerpt: 'S -->|FIN|' },
+          { option: 'B', excerpt: '|FIN| R' },
+        ],
+      };
+      const { choice, findings } = assess('distractor_quality', lines);
+      expect(choice).toBe('fail');
+      expect(findings?.[0].optionExcerpts).toEqual([
+        { option: 'B', excerpt: 'S -->|FIN|\n|FIN| R' },
+      ]);
+      // These need two different options.
+      for (const criterion of ['unique_answer', 'visual_clues'])
+        expect(assess(criterion, lines).unclearReasons).toEqual([
+          { questionIndex: 2, reason: 'evidence_missing' },
+        ]);
+    });
+
+    it.each([
+      ['distractor_quality', 'instructionExcerpt'],
+      ['distractor_quality', 'questionExcerpt'],
+      ['instruction_adherence', 'sourceExcerpt'],
+    ])('lets %s fail despite a wrong %s', (criterion, field) => {
+      const { choice, findings } = assess(criterion, {
+        [field]: 'A sentence from the criteria.',
+      });
+      expect(choice).toBe('fail');
+      expect(findings?.[0]).not.toHaveProperty(field);
+    });
+
+    it.each([
+      ['distractor_quality', 'sourceExcerpt'],
+      ['source_grounding', 'sourceExcerpt'],
+      ['unique_answer', 'sourceExcerpt'],
+      ['instruction_adherence', 'instructionExcerpt'],
+      ['hint_quality', 'questionExcerpt'],
+      ['pedagogical_quality', 'questionExcerpt'],
+    ])('leaves %s open without the right %s', (criterion, field) => {
+      const quote = 'A sentence from the criteria.';
+      const item = { ...probe, hint: 'Think of the receiver.' };
+      const outcome = (changes: object) =>
+        verifyDiagramQuizRubric(
+          {
+            items: [
+              {
+                questionId: 'tcp-3',
+                grounding: {
+                  support: 'unsupported',
+                  sourceExcerpt: tcpSource[1],
+                },
+                checks: { [criterion]: { ...complete, ...changes } },
+              },
+            ],
+          },
+          [item],
+          INSTRUCTION,
+        ).quality[criterion].unclearReasons;
+      expect(outcome({ [field]: quote })).toEqual([
+        { questionIndex: 2, reason: 'quote_not_found', quote },
+      ]);
+      expect(outcome({ [field]: '' })).toEqual([
+        { questionIndex: 2, reason: 'evidence_missing' },
+      ]);
+    });
+  });
+
   it('keeps the outcome of every question when there are too many findings', () => {
     const items = Array.from({ length: 14 }, (_, index) => ({
       ...probe,
@@ -536,6 +691,8 @@ describe('lesson quotes', () => {
     'The count was Well-Established with 11.0 shipments (as of 2026-04-05) . After the timeout, it becomes Incomplete because logistics was its exclusive source.',
     'The supplier contract defines “on time” as `within two days` of the promised date.',
     'The logistics audit from June does not treat the supplier estimate as evidence of delivery.',
+    'The writer saves claims to the ledger rather than the final report. The supervisor accepts the report unless a claim has no source.',
+    'The first reader checked 40 claims and the second checked 12 claims from the news. The last reader checked 9 claims from the audit.',
     filler(180),
     'The appendix lists every reader.',
   ].join(' ');
@@ -580,6 +737,29 @@ describe('lesson quotes', () => {
       'uses other quote marks and no backticks',
       'The supplier contract defines "on time" as within two days of the promised date.',
     ],
+    [
+      'has stray backslashes',
+      'The supplier contract defines \\"on time\\" as within two days of the promised date.',
+    ],
+    [
+      'leaves out the end of a sentence',
+      'defines "on time" as within two days... The logistics audit from June does not treat the supplier estimate as evidence',
+      "defines 'on time' as within two days of the promised date. The logistics audit from June does not treat the supplier estimate as evidence",
+    ],
+    [
+      'leaves out "rather than" at the end of a sentence',
+      'The writer saves claims to the ledger ... The supervisor accepts the report',
+      'The writer saves claims to the ledger rather than the final report. The supervisor accepts the report',
+    ],
+    [
+      'leaves out words inside a sentence',
+      'The logistics audit ... does not treat the supplier estimate as evidence of delivery.',
+      'The logistics audit from June does not treat the supplier estimate as evidence of delivery.',
+    ],
+    [
+      'joins distant parts of the lesson',
+      'The logistics audit from June does not treat the supplier estimate as evidence of delivery. ... The appendix lists every reader.',
+    ],
   ])('accepts a quote that %s', (_case, quote, original = quote) => {
     expect(item.sourcePassages.some((passage) => passage.includes(quote))).toBe(
       false,
@@ -612,12 +792,24 @@ describe('lesson quotes', () => {
       'The logistics audit from June does ... treat the supplier estimate as evidence of delivery.',
     ],
     [
-      'leaves out other words inside a sentence',
-      'After the timeout, it becomes Incomplete ... its exclusive source.',
+      'leaves out "unless" at the end of a sentence',
+      'The supervisor accepts the report ... The appendix lists every reader.',
     ],
     [
-      'joins distant parts of the lesson',
-      'The logistics audit from June does not treat the supplier estimate as evidence of delivery. ... The appendix lists every reader.',
+      'leaves out "rather than" inside a sentence',
+      'The writer saves claims to ... the final report.',
+    ],
+    [
+      'joins two claims from one sentence',
+      'The first reader checked ... 12 claims from the news.',
+    ],
+    [
+      'joins claims from two sentences',
+      'The first reader checked ... 9 claims from the audit.',
+    ],
+    [
+      'has a part that is not in the lesson',
+      'After the timeout, it becomes Incomplete ... The writer deletes the ledger.',
     ],
   ])('rejects a quote that %s and records it', (_case, quote) => {
     const { quality, sourceAssessments } = review(quote);
@@ -629,5 +821,208 @@ describe('lesson quotes', () => {
       choice: 'unclear',
       unclearReasons: [{ questionIndex: 3, reason: 'quote_not_found', quote }],
     });
+  });
+});
+
+describe('second look at unsettled checks', () => {
+  const PASSED = {
+    distractor_quality: 'pass',
+    source_grounding: 'pass',
+    unique_answer: 'pass',
+    visual_clues: 'pass',
+    instruction_adherence: 'pass',
+    hint_quality: 'pass',
+    pedagogical_quality: 'pass',
+  };
+  const INSTRUCTIONS = 'Use identical icon treatment across choices.';
+  const weakOption = (excerpt: string) => ({
+    verdict: 'fail',
+    explanation: 'The option belongs to another phase.',
+    optionExcerpts: [{ option: 'B', excerpt }],
+    sourceExcerpt: tcpSource[1],
+  });
+  const review = (questionId: string, quote: string, checks = {}) => ({
+    questionId,
+    grounding: { support: 'explicit', sourceExcerpt: quote },
+    checks: { ...PASSED, ...checks },
+  });
+  const reply = (items: unknown[], finish_reason = 'stop') =>
+    Response.json({
+      model: 'test-reviewer',
+      usage: { prompt_tokens: 900, completion_tokens: 100, cost: 0.001 },
+      choices: [
+        { finish_reason, message: { content: JSON.stringify({ items }) } },
+      ],
+    });
+  /** The first question is settled. The second has two quotes that match nothing. */
+  const first = [
+    review('tcp-1', tcpSource[0]),
+    review('tcp-3', 'The sender never probes the receiver.', {
+      distractor_quality: weakOption('S -->|RST| R'),
+    }),
+  ];
+  const reserve = vi.fn<() => Promise<void>>();
+  const request = (...replies: Response[]) => {
+    const fetchMock = vi.fn<typeof fetch>();
+    for (const next of replies) fetchMock.mockResolvedValueOnce(next);
+    vi.stubGlobal('fetch', fetchMock);
+    reserve.mockReset().mockResolvedValue();
+    return {
+      fetchMock,
+      run: () =>
+        requestDiagramQuizRubric(
+          'key',
+          'provider/model:free',
+          [handshake, probe],
+          INSTRUCTIONS,
+          reserve,
+        ),
+    };
+  };
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('asks once more about the open checks only and uses the new answers', async () => {
+    const { fetchMock, run } = request(
+      reply(first),
+      reply([
+        review('tcp-3', tcpSource[1], {
+          distractor_quality: weakOption('S -->|FIN| R'),
+          // Settled the first time, so this answer does not count.
+          pedagogical_quality: {
+            verdict: 'fail',
+            explanation: 'The stem is vague.',
+            questionExcerpt: 'flow control at a zero window',
+          },
+        }),
+      ]),
+    );
+    const result = await run();
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(reserve).toHaveBeenCalledTimes(1);
+    const body = JSON.parse(String(fetchMock.mock.lastCall?.[1]?.body));
+    const state = JSON.parse(body.messages[1].content);
+    const open = ['distractor_quality', 'source_grounding'];
+    expect(Object.keys(state.criteria)).toEqual(open);
+    expect(state.items).toHaveLength(1);
+    expect(state.items[0]).toMatchObject({
+      questionId: 'tcp-3',
+      sourcePassages: probe.sourcePassages,
+      unsettled: {
+        distractor_quality: {
+          rejectedQuote: 'S -->|RST| R',
+          firstAnswer: weakOption('S -->|RST| R'),
+        },
+        source_grounding: {
+          rejectedQuote: 'The sender never probes the receiver.',
+          firstAnswer: { grounding: first[1].grounding, verdict: 'pass' },
+        },
+      },
+    });
+    expect(Object.keys(state.items[0].unsettled)).toEqual(open);
+
+    expect(result.questionChecks).toEqual([
+      { questionIndex: 0, checks: PASSED },
+      { questionIndex: 2, checks: { ...PASSED, distractor_quality: 'fail' } },
+    ]);
+    expect(result.quality.distractor_quality).toMatchObject({
+      choice: 'fail',
+      findings: [
+        {
+          questionIndex: 2,
+          optionExcerpts: [{ option: 'B', excerpt: 'S -->|FIN| R' }],
+        },
+      ],
+    });
+    expect(result.quality.distractor_quality.unclearReasons).toBeUndefined();
+    expect(result.sourceAssessments).toEqual([
+      { questionIndex: 0, support: 'explicit', sourceExcerpt: tcpSource[0] },
+      { questionIndex: 2, support: 'explicit', sourceExcerpt: tcpSource[1] },
+    ]);
+    expect(result).toMatchObject({ inputTokens: 1800, outputTokens: 200 });
+    expect(result.costUsd).toBeCloseTo(0.002, 10);
+  });
+
+  it.each<[string, () => ReturnType<typeof request>, number]>([
+    [
+      'the daily limit is reached',
+      () => {
+        const mocks = request(reply(first));
+        reserve.mockRejectedValue(new Error('Daily limit reached'));
+        return mocks;
+      },
+      1,
+    ],
+    [
+      'the second request fails',
+      () => request(reply(first), new Response(null, { status: 429 })),
+      2,
+    ],
+    [
+      'the second reply is not usable',
+      () => request(reply(first), Response.json({ choices: [] })),
+      2,
+    ],
+    [
+      'the second reply settles nothing',
+      () =>
+        request(
+          reply(first),
+          reply([
+            review('tcp-3', 'Another invented quote.', {
+              distractor_quality: 'unclear',
+            }),
+          ]),
+        ),
+      2,
+    ],
+  ])('keeps the first answers when %s', async (_case, prepare, requests) => {
+    const { fetchMock, run } = prepare();
+    const { quality, questionChecks, sourceAssessments } = await run();
+    expect(fetchMock).toHaveBeenCalledTimes(requests);
+    expect(quality.distractor_quality).toMatchObject({
+      choice: 'unclear',
+      unclearReasons: [
+        { questionIndex: 2, reason: 'quote_not_found', quote: 'S -->|RST| R' },
+      ],
+    });
+    expect(questionChecks[1].checks).toEqual({
+      ...PASSED,
+      distractor_quality: 'unclear',
+      source_grounding: 'unclear',
+    });
+    expect(sourceAssessments[1]).toEqual({
+      questionIndex: 2,
+      support: 'unclear',
+    });
+  });
+
+  it('does not log a reply that cannot be read', async () => {
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+    const content = 'Quoted lesson text';
+    await request(
+      reply(first),
+      Response.json({ choices: [{ message: { content } }] }),
+    ).run();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(warn.mock.lastCall)).toContain('Invalid reply');
+    expect(JSON.stringify(warn.mock.lastCall)).not.toContain('Quoted');
+    warn.mockRestore();
+  });
+
+  it('completes a reply that was cut off', async () => {
+    const { fetchMock, run } = request(
+      reply(first.slice(0, 1), 'length'),
+      reply([review('tcp-3', tcpSource[1])]),
+    );
+    const result = await run();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(result.incomplete).toBeUndefined();
+    expect(result.questionChecks.map(({ checks }) => checks)).toEqual([
+      PASSED,
+      PASSED,
+    ]);
   });
 });

@@ -53,20 +53,44 @@ function inferCheckOutcome(
     : 'unclear';
 }
 
+function getCheckOutcome(
+  { questionChecks, quality }: IArtifactEvaluationResult,
+  name: string,
+  index: number,
+): ArtifactEvaluationCheckOutcome {
+  if (!questionChecks) return inferCheckOutcome(quality[name], index);
+  const recorded = questionChecks.find(
+    ({ questionIndex }) => questionIndex === index,
+  );
+  return recorded?.checks[name] ?? 'unclear';
+}
+
+/** Says how many questions an inconclusive check passed, if that is known. */
+export function describeInconclusiveCheck(
+  name: string,
+  result?: IArtifactEvaluationResult,
+): string {
+  if (!result?.questionChecks && !result?.quality[name]?.unclearReasons?.length)
+    return 'Inconclusive';
+  const { questionCount } = result;
+  const outcomes = Array.from({ length: questionCount }, (_, index) =>
+    getCheckOutcome(result, name, index),
+  );
+  const count = (outcome: ArtifactEvaluationCheckOutcome) =>
+    outcomes.filter((entry) => entry === outcome).length;
+  return `${count('pass')} of ${questionCount} passed, ${count('unclear')} inconclusive`;
+}
+
 function assessQuestion(
   result: IArtifactEvaluationResult,
   index: number,
 ): QuestionOutcome {
-  const { questionChecks, quality } = result;
-  const isThisQuestion = (entry: { questionIndex: number }) =>
-    entry.questionIndex === index;
-  const recorded = questionChecks?.find(isThisQuestion)?.checks;
   const outcomes = RUBRIC_CHECKS.map((name) =>
-    questionChecks
-      ? (recorded?.[name] ?? 'unclear')
-      : inferCheckOutcome(quality[name], index),
+    getCheckOutcome(result, name, index),
   );
-  const judged = result.questions.find(isThisQuestion);
+  const judged = result.questions.find(
+    ({ questionIndex }) => questionIndex === index,
+  );
   const keyUnsettled = !judged || judged.answer.choice === 'unclear';
   const isBlocked = result.gateFailures.some(
     ({ severity, path }) =>

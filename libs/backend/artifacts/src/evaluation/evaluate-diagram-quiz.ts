@@ -680,6 +680,7 @@ export async function evaluateDiagramQuiz({
             rubricModel,
             items,
             context?.enhancedPrompt ?? '',
+            () => reserveEvaluationRequests(1),
           );
           addEvaluatorUsage(rubric);
           result.rubricModel = rubric.model;

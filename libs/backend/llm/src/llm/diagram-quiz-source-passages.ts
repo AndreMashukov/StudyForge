@@ -5,11 +5,21 @@ const PASSAGE_OVERLAP = 160;
 const MAX_PASSAGES = 3;
 const FALLBACK_LENGTH = 8_000;
 const MIN_SOURCE_QUOTE_LENGTH = 12;
-const MAX_SHORTENED_QUOTE_SPAN = 600;
+const MAX_FULL_PASSAGE_LENGTH = 600;
 const ELLIPSIS = /\s*[[(]?\.{3,}[\])]?\s*/;
 /** The start of a sentence, or of a Mermaid message such as "A->>B: text". */
 const STATEMENT_START =
-  /(?<=[.!?]['")\]]*\s|[。！？]['")\]」』]*\s?)(?=[^\s\p{Ll}])|\b\w+\s*-{1,2}>{1,2}\s*[+-]?\w+\s*:/uy;
+  /(?<=[.!?]['")\]]*\s|[。！？]['")\]」』]*\s?)(?=[^\s\p{Ll}])|\b\w+\s*-{1,2}>{1,2}\s*[+-]?\w+\s*:/gu;
+const WORDS = /[\p{L}\p{N}]/u;
+/** Words that can change what a statement says when a quote leaves them out. */
+const MEANING_WORDS =
+  /\b(?:no|not|nor|never|none|nothing|neither|cannot|without|hardly|rarely|unable|fail(?:s|ed)?|unless|except|only|if|when|until|but|however|although|though|despite|whereas)\b|n't\b/i;
+/** Inside one statement, these may start another claim: "Ann checked 40 and Ben checked 12". */
+const JOINING_WORDS =
+  /[;:|]|\s[-*]\s|\b(?:than|instead|and|or|so|then|while|because|since|after|before|which|who|whose|that|where)\b/i;
+/** Words that show a quote is in English, the only language the two lists above cover. */
+const ENGLISH_WORDS =
+  /\b(?:the|and|with|from|that|this|its|their|they|which|into|about|you|your)\b/i;
 const COMMON_WORDS = new Set([
   'about',
   'after',
@@ -95,10 +105,14 @@ export function selectDiagramQuizSourcePassages(
     .map((passage) => passage.text);
 }
 
-/** Ignore differences that keep the wording: whitespace, backticks and quote-mark style. */
+/**
+ * Ignore differences that keep the wording: whitespace, backticks, quote-mark style, and the
+ * backslashes that models add when they escape a quote mark or line break twice.
+ */
 export function normalizeQuote(text: string): string {
   return text
-    .replace(/`/g, '')
+    .replace(/\\[nrt]/g, ' ')
+    .replace(/[\\`]/g, '')
     .replace(/["'“”‘’]/g, "'")
     .replace(/\s+/g, ' ')
     .trim();
@@ -111,15 +125,29 @@ export function normalizeSourceQuote(text: string): string {
     .replace(/ (?=[.,;:!?)\]])/g, '');
 }
 
-function startsStatement(text: string, index: number): boolean {
-  STATEMENT_START.lastIndex = index;
-  return STATEMENT_START.test(text);
+/**
+ * Whether the text left out between two parts of a quote could change what the lesson says.
+ * Statements left out as a whole do not count.
+ */
+function changesMeaning(
+  source: string,
+  statementStarts: readonly number[],
+  from: number,
+  to: number,
+  isEnglish: boolean,
+): boolean {
+  const starts = statementStarts.filter((start) => start >= from && start <= to);
+  // Without its start, a statement would seem to be about the subject of the previous part.
+  if (starts.length && WORDS.test(source.slice(starts[starts.length - 1], to))) return true;
+  const cut = source.slice(from, starts.length ? starts[0] : to);
+  if (!WORDS.test(cut)) return false;
+  return !isEnglish || MEANING_WORDS.test(cut) || (!starts.length && JOINING_WORDS.test(cut));
 }
 
 /**
- * Find a reviewer's quote in the lesson. A quote joined with "..." may only leave out whole
- * statements, because dropping words such as "not" or "unless" would change what one says.
- * It resolves to the full passage, so that what it left out stays visible.
+ * Find a reviewer's quote in the lesson. A quote shortened with "..." needs every part in the
+ * lesson, in order, and may not leave out words that could change the meaning.
+ * It resolves to the full passage if that is short, so that what it left out stays visible.
  */
 export function resolveSourceQuote(
   excerpt: string | null | undefined,
@@ -135,21 +163,21 @@ export function resolveSourceQuote(
 
   let start = normalizedSource.indexOf(first);
   if (!rest.length) return start < 0 ? undefined : excerpt;
+  const statementStarts = Array.from(
+    normalizedSource.matchAll(STATEMENT_START),
+    ({ index }) => index,
+  );
+  const isEnglish = ENGLISH_WORDS.test(quote);
   for (; start >= 0; start = normalizedSource.indexOf(first, start + 1)) {
-    const passage = normalizedSource.slice(start, start + MAX_SHORTENED_QUOTE_SPAN);
-    let end = first.length;
-    const keepsStatementsWhole = rest.every((part) => {
-      const next = passage.indexOf(part, end);
-      if (next < 0) return false;
-      // Punctuation that closes the previous part does not count as left out.
-      const omitted = passage.slice(end, next).replace(/^['")\]」』.!?。！？]*\s*/, '');
-      end = next + part.length;
-      return (
-        !omitted ||
-        (startsStatement(passage, next - omitted.length) && startsStatement(passage, next))
-      );
+    let end = start + first.length;
+    const keepsMeaning = rest.every((part) => {
+      const from = end;
+      const to = normalizedSource.indexOf(part, from);
+      end = to + part.length;
+      return to >= 0 && !changesMeaning(normalizedSource, statementStarts, from, to, isEnglish);
     });
-    if (keepsStatementsWhole) return passage.slice(0, end);
+    if (!keepsMeaning) continue;
+    return end - start <= MAX_FULL_PASSAGE_LENGTH ? normalizedSource.slice(start, end) : excerpt;
   }
   return undefined;
 }

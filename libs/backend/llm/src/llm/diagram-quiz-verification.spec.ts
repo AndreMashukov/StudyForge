@@ -86,6 +86,16 @@ describe('diagram quiz verification', () => {
     })).toThrow('outside the flagged diagram');
   });
 
+  it('ignores stray backslashes in a distractor excerpt', () => {
+    const result = verifyDiagramQuizCriticResponse(JSON.stringify({ items: [{
+      ...response,
+      distractorIssues: [{ option: 'B', excerpt: 'Gap[\\"330 tokens\\"]', reason: 'Irrelevant operation.' }],
+    }] }), source, [{
+      ...question, diagrams: ['990 tokens', 'Cost --> Gap["330 tokens"]', '480 tokens', '26400 tokens'],
+    }]);
+    expect(result.items[0].issues).toEqual([expect.stringContaining('Irrelevant operation')]);
+  });
+
   it('requires a source-backed explanation for an inference and rejects unsupported answers', () => {
     expect(verify({ ...response, sourceSupport: 'inferred', inference: 'The benchmark table gives the per-question cost.' }).overallVerdict)
       .toBe('pass');
@@ -129,6 +139,7 @@ describe('diagram quiz verification', () => {
       'A longer context window does not guarantee better answers.',
       'The agent waits for the reply… then it retries the request.',
       '图检索会返回实体之间的关系。老师说：“它并不适合每一个问题。”向量检索只返回相似的段落。',
+      'Der Agent speichert den Verlauf nicht automatisch im Archiv.',
       filler(180),
     ].join(' ');
     const verdict = (sourceQuote: string) =>
@@ -156,6 +167,10 @@ describe('diagram quiz verification', () => {
         'leaves out whole sentences',
         'Graph memory uses approximately 990 context tokens per question. ... Sending the whole history uses 26400 tokens per question.',
       ],
+      [
+        'leaves out the end of a sentence',
+        'A running summary uses about 480 tokens ... Sending the whole history uses 26400 tokens per question.',
+      ],
     ])('accepts a quote that %s', (_case, quote) => {
       const passages = selectDiagramQuizSourcePassages(
         lesson,
@@ -179,8 +194,12 @@ describe('diagram quiz verification', () => {
         '图检索会返回实体之间的关系。老师说：“它……适合每一个问题。”向量检索只返回相似的段落。',
       ],
       [
-        'leaves out the end of a sentence',
-        'A running summary uses about 480 tokens ... Sending the whole history uses 26400 tokens per question.',
+        'leaves out a "not" in German',
+        'Der Agent speichert den Verlauf ... automatisch im Archiv.',
+      ],
+      [
+        'leaves out a "but"',
+        'Vector search uses about 330 tokens per question ... Sending the whole history uses 26400 tokens per question.',
       ],
     ])('rejects a quote that %s', (_case, quote) => {
       expect(verdict(quote)).toBe('revise');

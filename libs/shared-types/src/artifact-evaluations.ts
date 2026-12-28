@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const ARTIFACT_EVALUATION_RUBRIC = 'diagram-quiz-v5';
+export const ARTIFACT_EVALUATION_RUBRIC = 'diagram-quiz-v6';
 export const DEFAULT_ARTIFACT_RUBRIC_MODEL =
   'nvidia/nemotron-3.5-super-vl:free';
 

@@ -352,7 +352,10 @@ export class EvaluationBudgetExceeded extends Error {
   }
 }
 
-/** Reserve the entire evaluation before calling a provider, so a budget deferral cannot repeat a partial evaluation. */
+/**
+ * Reserve the planned requests before calling a provider, so a budget deferral cannot repeat a partial evaluation.
+ * A second look at open checks is reserved on its own. Without budget for it, the first answers stand.
+ */
 export async function reserveEvaluationRequests(
   required: number,
 ): Promise<void> {
