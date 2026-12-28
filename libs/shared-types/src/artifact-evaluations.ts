@@ -82,6 +82,15 @@ export const artifactEvaluationSourceAssessmentSchema = z.object({
 });
 export type IArtifactEvaluationSourceAssessment = z.infer<typeof artifactEvaluationSourceAssessmentSchema>;
 
+export const artifactEvaluationCheckOutcomeSchema = z.enum(['pass', 'fail', 'unclear']);
+export type ArtifactEvaluationCheckOutcome = z.infer<typeof artifactEvaluationCheckOutcomeSchema>;
+
+export const artifactEvaluationQuestionChecksSchema = z.object({
+  questionIndex: z.number().int().nonnegative(),
+  checks: z.record(z.string(), artifactEvaluationCheckOutcomeSchema),
+});
+export type IArtifactEvaluationQuestionChecks = z.infer<typeof artifactEvaluationQuestionChecksSchema>;
+
 /** Why a rubric check could not be settled for a question. */
 export const artifactEvaluationUnclearReasonSchema = z.enum([
   'quote_not_found',
@@ -135,6 +144,22 @@ export const artifactEvaluationGateSchema = z.object({
   severity: z.enum(['warning', 'blocker']),
   path: z.string().optional(),
 });
+/** Model usage of the whole generation job, including failed calls and retries. */
+export const artifactEvaluationGenerationUsageSchema = z.object({
+  inputTokens: z.number().int().nonnegative(),
+  /** Part of inputTokens. */
+  cachedInputTokens: z.number().int().nonnegative(),
+  outputTokens: z.number().int().nonnegative(),
+  /** Part of outputTokens. */
+  reasoningTokens: z.number().int().nonnegative(),
+  costUsd: z.number().nonnegative(),
+  calls: z.number().int().nonnegative(),
+  /** Calls without a known cost, such as timeouts. Above zero, costUsd is a minimum. */
+  unpricedCalls: z.number().int().nonnegative(),
+});
+export type IArtifactEvaluationGenerationUsage = z.infer<
+  typeof artifactEvaluationGenerationUsageSchema
+>;
 export const artifactEvaluationResultSchema = z.object({
   verdict: artifactEvaluationVerdictSchema,
   traceId: z.string().optional(),
@@ -146,7 +171,9 @@ export const artifactEvaluationResultSchema = z.object({
   quizHash: z.string().optional(),
   generationModel: z.string().optional(),
   agentModel: z.string().optional(),
+  /** From the trace. Without one, from the quiz record, which includes time in the queue. */
   generationDurationMs: z.number().nonnegative().optional(),
+  generationUsage: artifactEvaluationGenerationUsageSchema.optional(),
   trajectorySteps: z
     .array(
       z.object({
@@ -167,11 +194,17 @@ export const artifactEvaluationResultSchema = z.object({
   sanitizerChanged: z.boolean(),
   gatesChecked: z.boolean(),
   questions: z.array(artifactEvaluationQuestionSchema),
+  /** The overall answer to each check. Its findings are for display, and capped. */
   quality: z.record(z.string(), artifactEvaluationAnswerSchema),
+  /** The outcome of each check for each question, never capped. Count from these. */
+  questionChecks: z.array(artifactEvaluationQuestionChecksSchema).optional(),
   sourceAssessments: z.array(artifactEvaluationSourceAssessmentSchema).optional(),
   rubricModel: z.string().optional(),
   trajectory: z.record(z.string(), artifactEvaluationAnswerSchema),
+  /** The evaluator's own calls. The quiz's usage is in generationUsage. */
   inputTokens: z.number().int().nonnegative(),
+  evaluatorOutputTokens: z.number().int().nonnegative().optional(),
+  evaluatorCostUsd: z.number().nonnegative().optional(),
   issues: z.array(z.string()),
 });
 export type IArtifactEvaluationResult = z.infer<

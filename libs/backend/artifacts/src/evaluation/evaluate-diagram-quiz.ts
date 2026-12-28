@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { Client } from 'langsmith';
 import { z } from 'zod';
+import { Timestamp } from 'firebase-admin/firestore';
 import { logger } from 'firebase-functions/v2';
 import {
   artifactEvaluationQuizSchema,
@@ -30,8 +31,10 @@ import {
   type IEvaluationMessage,
   type IEvaluationQuestion,
   type IEvaluationReference,
+  type IEvaluatorUsage,
 } from './evaluation-judge';
 import { reserveEvaluationRequests } from './evaluation-store';
+import { readGenerationCalls } from './generation-usage';
 import {
   buildDiagramQuizRubricItem,
   DIAGRAM_QUIZ_RUBRIC_CRITERIA,
@@ -49,6 +52,10 @@ const metadataSchema = z.object({
   userId: z.string(),
   recordId: z.string(),
   jobId: z.string().optional(),
+});
+const recordTimesSchema = z.object({
+  createdAt: z.instanceof(Timestamp),
+  completedAt: z.instanceof(Timestamp),
 });
 const LETTERS = ['A', 'B', 'C', 'D'];
 const QUIZ_EVALUATION_BATCH_SIZE = 8;
@@ -106,6 +113,8 @@ type EvaluationSpan = z.infer<typeof spanSchema>;
 type EvaluationRoot = z.infer<typeof rootSchema>;
 interface IEvaluationTrace {
   root: EvaluationRoot;
+  /** When the first attempt began. A retried job has one root run per attempt. */
+  startedAt: number;
   spans: EvaluationSpan[];
   projectId: string;
 }
@@ -181,7 +190,12 @@ async function getTrace(
     const parsed = spanSchema.safeParse(raw);
     return parsed.success && parsed.data.id !== root.id ? [parsed.data] : [];
   });
-  return { root, spans: [...spans, root], projectId: project.id };
+  return {
+    root,
+    startedAt: runTime(matches[matches.length - 1].start_time),
+    spans: [...spans, root],
+    projectId: project.id,
+  };
 }
 
 function getTraceContext(trace: IEvaluationTrace | null) {
@@ -389,6 +403,13 @@ export async function evaluateDiagramQuiz({
     inputTokens: 0,
     issues: [],
   };
+  const addEvaluatorUsage = (usage: IEvaluatorUsage) => {
+    result.inputTokens += usage.inputTokens;
+    result.evaluatorOutputTokens =
+      (result.evaluatorOutputTokens ?? 0) + usage.outputTokens;
+    if (usage.costUsd !== undefined)
+      result.evaluatorCostUsd = (result.evaluatorCostUsd ?? 0) + usage.costUsd;
+  };
   const client = langsmithKey ? new Client({ apiKey: langsmithKey }) : null;
   let trace: IEvaluationTrace | null = null;
   if (client) {
@@ -465,11 +486,10 @@ export async function evaluateDiagramQuiz({
           ...(typeof outcome === 'string' ? { outcome } : {}),
         };
       });
-    if (trace.root.end_time && trace.root.start_time)
-      result.generationDurationMs = Math.max(
-        0,
-        runTime(trace.root.end_time) - runTime(trace.root.start_time),
-      );
+    result.generationDurationMs = Math.max(
+      0,
+      runTime(trace.root.end_time) - trace.startedAt,
+    );
     try {
       if (client) {
         const url = await client.runs.getURL(trace.root.id, {
@@ -494,13 +514,26 @@ export async function evaluateDiagramQuiz({
     result.sourceHash = hash(context);
   }
   let savedMatchesTraceDraft = false;
-  const snapshot =
+  const [snapshot, generation] = await Promise.all([
     evaluation.generationStatus === 'completed'
-      ? await FirestorePaths.diagramQuiz(
-          evaluation.userId,
-          evaluation.recordId,
-        ).get()
-      : null;
+      ? FirestorePaths.diagramQuiz(evaluation.userId, evaluation.recordId).get()
+      : null,
+    readGenerationCalls(evaluation),
+  ]);
+  if (generation) {
+    result.generationUsage = generation.usage;
+    // A failed generation has no saved quiz to name its model.
+    if (generation.generationModel)
+      result.generationModel = generation.generationModel;
+  }
+  if (!trace) {
+    const times = recordTimesSchema.safeParse(snapshot?.data()).data;
+    if (times)
+      result.generationDurationMs = Math.max(
+        0,
+        times.completedAt.toMillis() - times.createdAt.toMillis(),
+      );
+  }
   const parsed = artifactEvaluationQuizSchema.safeParse(snapshot?.data());
   await reserveEvaluationRequests(
     (trace ? 1 : 0) +
@@ -604,6 +637,7 @@ export async function evaluateDiagramQuiz({
       const seed = result.quizHash;
       const rubricResults: IArtifactEvaluationResult['quality'][] = [];
       result.sourceAssessments = [];
+      result.questionChecks = [];
       for (let start = 0; start < draft.questions.length; start += QUIZ_EVALUATION_BATCH_SIZE) {
         const end = start + QUIZ_EVALUATION_BATCH_SIZE;
         const batch = buildBlindQuestionBatch(draft, seed, start, end, source);
@@ -612,7 +646,7 @@ export async function evaluateDiagramQuiz({
             const decision = await requestEvaluationDecisions(
               apiKey, model, batch.messages, batch.refs, batch.questions,
             );
-            result.inputTokens += decision.inputTokens;
+            addEvaluatorUsage(decision);
             for (const key of batch.keys) {
               const answer = decision.answers[key.questionId];
               if (answer.evidence.some((reference) =>
@@ -647,9 +681,10 @@ export async function evaluateDiagramQuiz({
             items,
             context?.enhancedPrompt ?? '',
           );
-          result.inputTokens += rubric.inputTokens;
+          addEvaluatorUsage(rubric);
           result.rubricModel = rubric.model;
           result.sourceAssessments.push(...rubric.sourceAssessments);
+          result.questionChecks.push(...rubric.questionChecks);
           if (rubric.incomplete) result.issues.push('Rubric reviewer returned an incomplete response');
           rubricResults.push(rubric.quality);
         } catch (error) {
@@ -657,6 +692,7 @@ export async function evaluateDiagramQuiz({
           // Record every question as unanswered, so that the Questions tab can show why.
           const unanswered = verifyDiagramQuizRubric({ items: [] }, items, context?.enhancedPrompt ?? '');
           result.sourceAssessments.push(...unanswered.sourceAssessments);
+          result.questionChecks.push(...unanswered.questionChecks);
           rubricResults.push(unanswered.quality);
           result.issues.push('Artifact quality evaluation incomplete');
         }
@@ -666,8 +702,13 @@ export async function evaluateDiagramQuiz({
         const batches = rubricResults.map((batch) =>
           batch[criterion] ?? { choice: 'unclear', confidence: null, evidence: [] },
         );
-        if (gateRubric[criterion]) batches.unshift(gateRubric[criterion]);
+        // The merge caps findings. Gate findings go last, as gateFailures keeps them all.
+        if (gateRubric[criterion]) batches.push(gateRubric[criterion]);
         result.quality[criterion] = mergeQuizRubricAnswers(batches);
+        // A gate can fail a check that the reviewer passed.
+        for (const { questionIndex, checks } of result.questionChecks)
+          if (gateRubric[criterion]?.findings?.some((finding) => finding.questionIndex === questionIndex))
+            checks[criterion] = 'fail';
       }
     }
   }
@@ -686,7 +727,7 @@ export async function evaluateDiagramQuiz({
           !result.trajectory.termination.evidence.some(({ runId }) => runId)) {
         result.trajectory.termination = { choice: 'unclear', confidence: null, evidence: [] };
       }
-      result.inputTokens += decision.inputTokens;
+      addEvaluatorUsage(decision);
     } catch (error) {
       if (evaluation.attempts < 3) throw error;
       result.issues.push('Trajectory evaluation incomplete');

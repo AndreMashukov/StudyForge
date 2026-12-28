@@ -2,14 +2,17 @@ import { ARTIFACT_EVALUATION_RUBRIC } from '@shared-types';
 import Link from 'next/link';
 import {
   ArrowLeft,
+  BadgeCheck,
   CheckCircle2,
   ChevronRight,
-  ClipboardCheck,
+  CircleDollarSign,
   ExternalLink,
   GitBranch,
+  Hash,
   ListChecks,
   RefreshCw,
   Target,
+  Timer,
   TriangleAlert,
 } from 'lucide-react';
 import { notFound } from 'next/navigation';
@@ -55,6 +58,15 @@ import {
 } from '../actions';
 import { EvaluationStatus } from '../_components/EvaluationStatus';
 import { DiagramPreview } from '../_components/DiagramPreview';
+import {
+  describeCalls,
+  describeTokens,
+  formatCost,
+  formatDuration,
+  formatTokens,
+  formatUsd,
+} from '../_components/generation-metrics';
+import { countUsableQuestions } from '../_components/usable-questions';
 
 export const dynamic = 'force-dynamic';
 
@@ -387,6 +399,8 @@ export default async function ArtifactEvaluationDetailPage({
   if (!data) notFound();
   const { evaluation, quiz, quizChanged, quizMissing } = data;
   const result = evaluation.result;
+  const usage = result?.generationUsage;
+  const usable = countUsableQuestions(evaluation);
   const traceUrl = safeTraceUrl(result?.traceUrl);
   const tabs = ['overview', 'questions', 'pipeline', 'history'];
   const tab =
@@ -519,10 +533,19 @@ export default async function ArtifactEvaluationDetailPage({
               icon={<GitBranch />}
             />
             <MetricCard
-              label="Questions"
-              value={result?.questionCount ?? '—'}
-              detail={`${answers.length} judged`}
-              icon={<ClipboardCheck />}
+              label="Usable questions"
+              value={usable ? `${usable.usable}/${usable.requested}` : '—'}
+              detail={
+                usable
+                  ? `${usable.inconclusive} inconclusive · ${usable.failed} failed`
+                  : evaluation.rubricVersion === ARTIFACT_EVALUATION_RUBRIC
+                    ? 'No questions checked'
+                    : 'Measured with the current rubric only'
+              }
+              icon={<BadgeCheck />}
+              progress={
+                usable && { value: usable.usable, max: usable.requested }
+              }
             />
             <MetricCard
               label="Key agreement"
@@ -540,6 +563,32 @@ export default async function ArtifactEvaluationDetailPage({
                   : 'Gates not checked'
               }
               icon={<ListChecks />}
+            />
+          </div>
+          <div className="grid gap-3 lg:grid-cols-3">
+            <MetricCard
+              label="Generation time"
+              value={formatDuration(result?.generationDurationMs)}
+              detail={
+                result?.generationDurationMs === undefined
+                  ? 'Not recorded'
+                  : result.traceStatus === 'available'
+                    ? 'From the generation trace'
+                    : 'From the quiz record, including time in the queue'
+              }
+              icon={<Timer />}
+            />
+            <MetricCard
+              label="Generation tokens"
+              value={formatTokens(usage) ?? '—'}
+              detail={describeTokens(usage)}
+              icon={<Hash />}
+            />
+            <MetricCard
+              label="Generation cost"
+              value={formatCost(usage)}
+              detail={describeCalls(usage)}
+              icon={<CircleDollarSign />}
             />
           </div>
           <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
@@ -704,16 +753,15 @@ export default async function ArtifactEvaluationDetailPage({
                 <Field label="Source status" value={result?.sourceStatus} />
                 <Field label="Source fingerprint" value={result?.sourceHash} />
                 <Field
-                  label="Input tokens"
-                  value={result?.inputTokens.toLocaleString()}
+                  label="Evaluator tokens"
+                  value={
+                    result &&
+                    `${result.inputTokens.toLocaleString()} in${result.evaluatorOutputTokens === undefined ? '' : ` · ${result.evaluatorOutputTokens.toLocaleString()} out`}`
+                  }
                 />
                 <Field
-                  label="Generation duration"
-                  value={
-                    result?.generationDurationMs !== undefined
-                      ? `${Math.round(result.generationDurationMs / 1000)}s`
-                      : undefined
-                  }
+                  label="Evaluator cost"
+                  value={formatUsd(result?.evaluatorCostUsd)}
                 />
                 {criticSteps.length > 0 && (
                   <>

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { Timestamp } from 'firebase-admin/firestore';
 import { ARTIFACT_EVALUATION_RUBRIC, type IArtifactEvaluation } from '@shared-types';
 
 const mocks = vi.hoisted(() => ({
@@ -7,6 +8,8 @@ const mocks = vi.hoisted(() => ({
   reserve: vi.fn(),
   request: vi.fn(),
   rubric: vi.fn(),
+  usage: vi.fn(),
+  queryRuns: vi.fn(),
   runGates: vi.fn(),
   schemaGate: vi.fn(),
 }));
@@ -18,6 +21,14 @@ vi.mock('../firestore', () => ({
 }));
 vi.mock('./evaluation-store', () => ({
   reserveEvaluationRequests: mocks.reserve,
+}));
+vi.mock('./generation-usage', () => ({ readGenerationCalls: mocks.usage }));
+vi.mock('langsmith', () => ({
+  Client: class {
+    readProject = async () => ({ id: 'project' });
+    runs = { query: mocks.queryRuns, getURL: async () => ({}) };
+    traces = { listRuns: async () => ({ items: [] }) };
+  },
 }));
 vi.mock('./evaluation-judge', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./evaluation-judge')>()),
@@ -58,9 +69,12 @@ describe('post-generation artifact evaluation', () => {
   function mockDetailedRubric() {
     mocks.rubric.mockResolvedValue({
       quality: { hint_quality: { choice: 'pass', confidence: null, evidence: [] } },
+      questionChecks: [],
       sourceAssessments: [],
       model: 'rubric-model',
       inputTokens: 20,
+      outputTokens: 7,
+      costUsd: 0.002,
     });
   }
   it('audits a detached copy and preserves deterministic results when the judge is unavailable', async () => {
@@ -104,6 +118,9 @@ describe('post-generation artifact evaluation', () => {
     expect(result.sourceAssessments).toEqual([
       { questionIndex: 0, support: 'unclear' },
     ]);
+    expect(result.questionChecks).toMatchObject([
+      { questionIndex: 0, checks: { source_grounding: 'unclear' } },
+    ]);
     expect(result.verdict).toBe('review');
     expect(saved.questions[0].diagrams[0]).toBe('flowchart TD\n A-->B');
     expect(mocks.get).toHaveBeenCalledTimes(1);
@@ -146,6 +163,8 @@ describe('post-generation artifact evaluation', () => {
           ]),
         ),
         inputTokens: 20,
+        outputTokens: 5,
+        costUsd: 0.001,
       }),
     );
     const result = await evaluateDiagramQuiz({
@@ -156,6 +175,8 @@ describe('post-generation artifact evaluation', () => {
     expect(result.questions).toHaveLength(1);
     expect(result.quality.hint_quality.choice).toBe('pass');
     expect(result.inputTokens).toBe(40);
+    expect(result.evaluatorOutputTokens).toBe(12);
+    expect(result.evaluatorCostUsd).toBeCloseTo(0.003, 10);
     const first = JSON.stringify(mocks.request.mock.calls[0][2]);
     expect(first).not.toContain('correctAnswer');
     expect(first).not.toContain('Hidden hint');
@@ -200,6 +221,7 @@ describe('post-generation artifact evaluation', () => {
           ]),
         ),
         inputTokens: 10,
+        outputTokens: 5,
       }),
     );
     const result = await evaluateDiagramQuiz({
@@ -211,5 +233,154 @@ describe('post-generation artifact evaluation', () => {
     expect(result.issues).toContain(
       'Judge cited a different question for item 1',
     );
+  });
+
+  it('records every outcome when the gates and the reviewer find more than the cap', async () => {
+    const question = {
+      question: 'Choose a diagram',
+      diagrams: ['A', 'B', 'C', 'D'],
+      correctAnswer: 0,
+    };
+    // More than one batch.
+    mocks.get.mockResolvedValue({
+      exists: true,
+      data: () => ({ title: 'Quiz', questions: Array(10).fill(question) }),
+    });
+    mocks.schemaGate.mockResolvedValue([]);
+    mocks.runGates.mockResolvedValue({
+      passed: false,
+      failures: [0, 1, 2, 3].flatMap((questionIndex) =>
+        [0, 1, 2, 3].map((diagramIndex) => ({
+          gateId: 'cutLabels',
+          severity: 'blocker',
+          message: 'Cut label',
+          path: `questions[${questionIndex}].diagrams[${diagramIndex}]`,
+          repairTarget: {
+            questionIndex,
+            diagramIndex,
+            comparedDiagramIndex: (diagramIndex + 1) % 4,
+          },
+        })),
+      ),
+    });
+    // The reviewer fails the last question of each batch.
+    mocks.rubric.mockImplementation(
+      async (_key, _model, items: { questionIndex: number }[]) => ({
+        quality: {
+          visual_clues: {
+            choice: 'fail',
+            confidence: null,
+            evidence: [],
+            findings: items.slice(-1).map(({ questionIndex }) => ({
+              questionIndex,
+              explanation: 'Icon',
+              optionExcerpts: [],
+            })),
+          },
+        },
+        questionChecks: items.map(({ questionIndex }, index) => ({
+          questionIndex,
+          checks: {
+            unique_answer: 'pass',
+            visual_clues: index === items.length - 1 ? 'fail' : 'pass',
+          },
+        })),
+        sourceAssessments: [],
+        model: 'rubric-model',
+        inputTokens: 0,
+        outputTokens: 0,
+      }),
+    );
+    const result = await evaluateDiagramQuiz({
+      evaluation,
+      apiKey: 'test-key',
+      langsmithKey: '',
+    });
+    const findings = result.quality.visual_clues.findings ?? [];
+    expect(findings).toHaveLength(12);
+    expect(findings.map(({ questionIndex }) => questionIndex)).toEqual(
+      expect.arrayContaining([7, 9]),
+    );
+    expect(result.gateFailures).toHaveLength(16);
+    // The gates fail the first four questions, although the reviewer passed them.
+    const failed = [0, 1, 2, 3, 7, 9];
+    expect(result.questionChecks).toEqual(
+      Array.from({ length: 10 }, (_, questionIndex) => ({
+        questionIndex,
+        checks: {
+          unique_answer: 'pass',
+          visual_clues: failed.includes(questionIndex) ? 'fail' : 'pass',
+        },
+      })),
+    );
+  });
+
+  const generationUsage = {
+    inputTokens: 26_980,
+    cachedInputTokens: 0,
+    outputTokens: 52_566,
+    reasoningTokens: 47_991,
+    costUsd: 0.03,
+    calls: 7,
+    unpricedCalls: 0,
+  };
+
+  const generation = {
+    usage: generationUsage,
+    generationModel: 'Together: vendor/first-call',
+  };
+
+  it('records what the generation used, timed from the quiz record when there is no trace', async () => {
+    mocks.usage.mockResolvedValue(generation);
+    mocks.get.mockResolvedValue({
+      exists: true,
+      data: () => ({
+        title: 'Quiz',
+        questions: [],
+        generationModel: 'Together: vendor/saved',
+        createdAt: Timestamp.fromMillis(1_000),
+        completedAt: Timestamp.fromMillis(164_000),
+      }),
+    });
+    const result = await evaluateDiagramQuiz({
+      evaluation,
+      apiKey: 'test-key',
+      langsmithKey: '',
+    });
+    expect(mocks.usage).toHaveBeenLastCalledWith(evaluation);
+    expect(result.generationUsage).toEqual(generationUsage);
+    expect(result.generationModel).toBe('Together: vendor/saved');
+    expect(result.traceStatus).toBe('missing');
+    expect(result.generationDurationMs).toBe(163_000);
+  });
+
+  it('records a failed generation and its model, timed from its first attempt', async () => {
+    mocks.usage.mockResolvedValue(generation);
+    mocks.request.mockResolvedValue({
+      answers: {},
+      inputTokens: 10,
+      outputTokens: 5,
+    });
+    const attempt = (id: string, start_time: string, end_time: string) => ({
+      id,
+      name: 'diagram-quiz',
+      trace_id: id,
+      start_time,
+      end_time,
+      metadata: { userId: 'user', recordId: 'quiz' },
+    });
+    mocks.queryRuns.mockImplementation(async function* () {
+      yield attempt('first', '2026-12-01T00:00:00Z', '2026-12-01T00:01:00Z');
+      yield attempt('second', '2026-12-01T00:01:30Z', '2026-12-01T00:03:00Z');
+    });
+    const result = await evaluateDiagramQuiz({
+      evaluation: { ...evaluation, generationStatus: 'failed' },
+      apiKey: 'test-key',
+      langsmithKey: 'test-key',
+    });
+    expect(result.traceId).toBe('second');
+    expect(result.generationDurationMs).toBe(180_000);
+    expect(result.generationUsage).toEqual(generationUsage);
+    expect(result.generationModel).toBe('Together: vendor/first-call');
   });
 });

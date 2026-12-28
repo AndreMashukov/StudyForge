@@ -2,7 +2,9 @@ import type { IGenerationModelUsage } from '@shared-types';
 import { LlmGenerationRouteResolver, type GenerationRouteResolution } from './llm-generation-route-resolver';
 import type { LlmCapability, ResolvedRoute } from './types';
 
-export function formatGenerationModelLabel(route: ResolvedRoute): string {
+export function formatGenerationModelLabel(
+  route: Pick<ResolvedRoute, 'providerType' | 'model'>
+): string {
   const provider =
     route.providerType === 'openrouter'
       ? 'OpenRouter'

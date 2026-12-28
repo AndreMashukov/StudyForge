@@ -312,6 +312,7 @@ describe('diagram quiz rubric regression cases', () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
       Response.json({
         model: 'test-reviewer',
+        usage: { prompt_tokens: 900, completion_tokens: 120, cost: 0.0004 },
         choices: [
           {
             message: {
@@ -352,7 +353,12 @@ describe('diagram quiz rubric regression cases', () => {
       const request = JSON.parse(String(fetchMock.mock.lastCall?.[1]?.body));
       expect(request.response_format.type).toBe('json_object');
       expect(request.model).toBe('openai/gpt-oss-120b');
-      expect(result.model).toBe('test-reviewer');
+      expect(result).toMatchObject({
+        model: 'test-reviewer',
+        inputTokens: 900,
+        outputTokens: 120,
+        costUsd: 0.0004,
+      });
       const state = JSON.parse(request.messages[1].content);
       expect(state.items[0].questionId).toBe('tcp-1');
       expect(state.items[0]).not.toHaveProperty('normalizedSource');
@@ -404,7 +410,7 @@ describe('diagram quiz rubric regression cases', () => {
   });
 
   it('records why each question is inconclusive', () => {
-    const { quality } = verifyDiagramQuizRubric(
+    const { quality, questionChecks } = verifyDiagramQuizRubric(
       {
         items: [
           {
@@ -461,6 +467,54 @@ describe('diagram quiz rubric regression cases', () => {
     expect(
       quality.instruction_adherence.unclearReasons?.map(({ reason }) => reason),
     ).toEqual(['context_missing', 'context_missing', 'context_missing']);
+    expect(questionChecks[2]).toEqual({
+      questionIndex: 3,
+      checks: {
+        source_grounding: 'unclear',
+        unique_answer: 'pass',
+        visual_clues: 'pass',
+        distractor_quality: 'pass',
+        instruction_adherence: 'unclear',
+        hint_quality: 'pass',
+        pedagogical_quality: 'unclear',
+      },
+    });
+  });
+
+  it('keeps the outcome of every question when there are too many findings', () => {
+    const items = Array.from({ length: 14 }, (_, index) => ({
+      ...probe,
+      questionId: `item-${index}`,
+      questionIndex: index,
+    }));
+    const { quality, questionChecks } = verifyDiagramQuizRubric(
+      {
+        items: items.map(({ questionId, questionIndex }) => ({
+          questionId,
+          grounding: { support: 'explicit', sourceExcerpt: tcpSource[1] },
+          checks: {
+            visual_clues:
+              questionIndex === 0
+                ? 'pass'
+                : {
+                    verdict: 'fail',
+                    explanation: 'Only one option has an icon.',
+                    optionExcerpts: [
+                      { option: 'A', excerpt: 'window probe 🔍' },
+                      { option: 'B', excerpt: '|FIN|' },
+                    ],
+                  },
+          },
+        })),
+      },
+      items,
+      '',
+    );
+    expect(quality.visual_clues.findings).toHaveLength(12);
+    expect(questionChecks.map(({ checks }) => checks.visual_clues)).toEqual([
+      'pass',
+      ...Array(13).fill('fail'),
+    ]);
   });
 
   it('does not trust duplicated question IDs', () => {

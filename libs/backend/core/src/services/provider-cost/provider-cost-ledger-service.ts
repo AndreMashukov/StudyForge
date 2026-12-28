@@ -8,7 +8,11 @@ import {
   type ProviderCostCallStatus,
 } from '@shared-types';
 import { calculateProviderCostUsd } from '@study-forge/provider-pricing';
-import { FieldValue, getFirestore } from 'firebase-admin/firestore';
+import {
+  FieldValue,
+  getFirestore,
+  type DocumentData,
+} from 'firebase-admin/firestore';
 import * as functions from 'firebase-functions';
 import {
   getProviderCostContext,
@@ -361,6 +365,18 @@ export function modalityFromCall(params: {
   defaultModality?: LlmModality;
 }): LlmModality {
   return params.modality ?? params.defaultModality ?? 'text';
+}
+
+/** Ledger rows for one generation job, or for one record if it ran without a job. */
+export async function listProviderCalls(
+  userId: string,
+  field: 'jobId' | 'recordId',
+  id: string,
+): Promise<DocumentData[]> {
+  const snapshot = await llmUsageEventsCollection(userId)
+    .where(field, '==', id)
+    .get();
+  return snapshot.docs.map((doc) => doc.data());
 }
 
 export interface IAgentLoopUsageTotals {

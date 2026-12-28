@@ -408,6 +408,9 @@ export interface GetUserMatchQuizzesResponse {
   matchQuizzes: MatchQuiz[];
 }
 
+/** The fewest questions a diagram quiz is asked for. The Gemini prompt asks for 5 to 8. */
+export const DIAGRAM_QUIZ_QUESTION_COUNT = 5;
+
 // Diagram Quiz — multiple choice where each option is a Mermaid diagram
 export interface DiagramQuizQuestion {
   question: string;

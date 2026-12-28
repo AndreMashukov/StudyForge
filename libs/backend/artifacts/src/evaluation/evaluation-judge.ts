@@ -15,6 +15,12 @@ export interface IEvaluationQuestion {
   instructions: string;
   criteria: Record<string, string>;
 }
+/** What one evaluator call used, as reported by OpenRouter. */
+export interface IEvaluatorUsage {
+  inputTokens: number;
+  outputTokens: number;
+  costUsd?: number;
+}
 export function choice(
   instructions: string,
   criteria: Record<string, string>,
@@ -40,7 +46,11 @@ const responseSchema = z.object({
     }),
   ),
   usage: z
-    .object({ input_tokens: z.number().int().nonnegative().optional() })
+    .object({
+      input_tokens: z.number().int().nonnegative().optional(),
+      output_tokens: z.number().int().nonnegative().nullish(),
+      cost: z.number().nonnegative().nullish(),
+    })
     .optional(),
 });
 
@@ -73,10 +83,9 @@ export async function requestEvaluationDecisions(
   state: IEvaluationMessage[],
   refs: IEvaluationReference[],
   questions: Record<string, IEvaluationQuestion>,
-): Promise<{
-  answers: Record<string, IArtifactEvaluationAnswer>;
-  inputTokens: number;
-}> {
+): Promise<
+  IEvaluatorUsage & { answers: Record<string, IArtifactEvaluationAnswer> }
+> {
   if (!apiKey.trim()) throw new Error('Evaluation provider key is unavailable');
   const response = await fetch('https://openrouter.ai/api/v1/decisions', {
     method: 'POST',
@@ -118,5 +127,11 @@ export async function requestEvaluationDecisions(
       evidence,
     };
   }
-  return { answers, inputTokens: body.data.usage?.input_tokens ?? 0 };
+  const usage = body.data.usage;
+  return {
+    answers,
+    inputTokens: usage?.input_tokens ?? 0,
+    outputTokens: usage?.output_tokens ?? 0,
+    costUsd: usage?.cost ?? undefined,
+  };
 }

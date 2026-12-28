@@ -366,8 +366,6 @@ class FinalizeAgent extends BaseAgent {
       formatGenerationModelLabel({
         providerType: 'gemini',
         model: 'gemini',
-        connectionId: 'default',
-        fallbackUsed: false,
       });
 
     const scratchPads = await resolveScratchPadsForPromptCompletion({

@@ -9,6 +9,7 @@ import {
   quizEvaluationHash,
   resultVerdict,
 } from './evaluate-diagram-quiz';
+import { requestEvaluationDecisions } from './evaluation-judge';
 import type { IDiagramQuizDraft } from '../diagram-quiz/diagram-quiz-types';
 
 // These tests exercise pure inputs and outputs. No live Firebase or judge calls.
@@ -192,6 +193,30 @@ describe('blind quiz judge', () => {
       batch.questions[batch.keys[0].questionId].criteria.unclear,
     ).toBeDefined();
     expect(draft.questions[0].correctAnswer).toBe(2);
+  });
+
+  it('reports the tokens and cost of a call, keeping a free call at zero', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>().mockResolvedValue(
+        Response.json({
+          answers: {},
+          usage: { input_tokens: 800, output_tokens: 40, cost: 0 },
+        }),
+      ),
+    );
+    try {
+      expect(
+        await requestEvaluationDecisions('test-key', 'test-judge', [], [], {}),
+      ).toEqual({
+        answers: {},
+        inputTokens: 800,
+        outputTokens: 40,
+        costUsd: 0,
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('uses the same explicit item ID in evidence, instructions and answer keys', () => {

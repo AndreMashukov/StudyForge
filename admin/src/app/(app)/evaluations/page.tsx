@@ -4,9 +4,12 @@ import {
   ArrowDownToLine,
   ArrowLeft,
   ArrowRight,
+  BadgeCheck,
+  CircleDollarSign,
   ClipboardCheck,
   ListChecks,
   Target,
+  Timer,
   TriangleAlert,
   Filter,
   ChevronRight,
@@ -45,6 +48,18 @@ import {
 } from '@admin/data/artifact-evaluations';
 import { backfillEvaluationsAction } from './actions';
 import { EvaluationStatus } from './_components/EvaluationStatus';
+import {
+  formatAverageCost,
+  formatCost,
+  formatDuration,
+  formatMedianDuration,
+  formatTokens,
+} from './_components/generation-metrics';
+import {
+  countUsableQuestions,
+  formatCostPerUsableQuestion,
+  sumUsableQuestions,
+} from './_components/usable-questions';
 
 export const dynamic = 'force-dynamic';
 
@@ -123,6 +138,7 @@ export default async function EvaluationsPage({
     filtered.filter((row) => row.rubricVersion === ARTIFACT_EVALUATION_RUBRIC),
   );
   const summary = computeSummary(latest);
+  const usable = sumUsableQuestions(latest);
   const pageSize = 25;
   const eligiblePage = Number(filters.page) || 1;
   const page = Math.max(
@@ -198,6 +214,26 @@ export default async function EvaluationsPage({
         </div>
       )}
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <MetricCard
+          className="sm:col-span-2"
+          label="Usable questions"
+          value={percent(usable.usable, usable.requested)}
+          detail={`${usable.usable} of ${usable.requested} requested questions pass the gates, key agreement, source grounding, answer uniqueness, distractor quality and visual balance · ${usable.inconclusive} inconclusive`}
+          icon={<BadgeCheck />}
+          progress={{ value: usable.usable, max: usable.requested }}
+        />
+        <MetricCard
+          label="Cost per usable question"
+          value={formatCostPerUsableQuestion(latest)}
+          detail="Generation cost ÷ usable questions"
+          icon={<CircleDollarSign />}
+        />
+        <MetricCard
+          label="Median generation time"
+          value={formatMedianDuration(latest.map((row) => row.result))}
+          detail="Including retries and failed generations"
+          icon={<Timer />}
+        />
         <MetricCard
           label="Stored quiz coverage"
           value={`${coverage.evaluated}/${coverage.eligible}`}
@@ -303,9 +339,10 @@ export default async function EvaluationsPage({
             <tr>
               {[
                 'Quiz',
-                'Generated',
                 'Generator',
                 'Generation',
+                'Generation cost',
+                'Usable',
                 'Gates',
                 'Key agreement',
                 'Evaluation',
@@ -326,6 +363,8 @@ export default async function EvaluationsPage({
               const matches = answers.filter(
                 (question) => question.matches,
               ).length;
+              const tokens = formatTokens(row.result?.generationUsage);
+              const usableQuestions = countUsableQuestions(row);
               const href = `/evaluations/${row.id}`;
               return (
                 <TableRow key={row.id}>
@@ -336,14 +375,14 @@ export default async function EvaluationsPage({
                     >
                       {titles[`${row.userId}/${row.recordId}`] || row.recordId}
                     </Link>
+                    <p className="mt-1 text-xs tabular-nums text-muted-foreground">
+                      Generated {row.generationAt.slice(0, 10)}
+                    </p>
                     {row.review && (
                       <p className="mt-1 text-xs text-muted-foreground">
                         Reviewed · {row.review.verdict.replaceAll('_', ' ')}
                       </p>
                     )}
-                  </TableCell>
-                  <TableCell className="whitespace-nowrap text-muted-foreground">
-                    {row.generationAt.slice(0, 10)}
                   </TableCell>
                   <TableCell className="max-w-48 break-words text-xs text-muted-foreground">
                     {row.result?.generationModel ?? '—'}
@@ -360,6 +399,40 @@ export default async function EvaluationsPage({
                         ? 'Completed'
                         : 'Failed'}
                     </StatusBadge>
+                    {row.result?.generationDurationMs !== undefined && (
+                      <p className="mt-1 text-xs tabular-nums text-muted-foreground">
+                        {formatDuration(row.result.generationDurationMs)}
+                      </p>
+                    )}
+                  </TableCell>
+                  <TableCell className="whitespace-nowrap tabular-nums">
+                    {formatCost(row.result?.generationUsage)}
+                    {tokens && (
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {tokens} tokens
+                      </p>
+                    )}
+                  </TableCell>
+                  <TableCell className="min-w-28 tabular-nums">
+                    {usableQuestions ? (
+                      <div className="space-y-1.5">
+                        <span>
+                          {usableQuestions.usable}/{usableQuestions.requested}
+                        </span>
+                        <ProgressBar
+                          value={usableQuestions.usable}
+                          max={usableQuestions.requested}
+                          label="Usable questions"
+                        />
+                        {usableQuestions.inconclusive > 0 && (
+                          <p className="whitespace-nowrap text-xs text-muted-foreground">
+                            {usableQuestions.inconclusive} inconclusive
+                          </p>
+                        )}
+                      </div>
+                    ) : (
+                      '—'
+                    )}
                   </TableCell>
                   <TableCell>
                     {row.result?.gatesChecked ? (
@@ -411,7 +484,7 @@ export default async function EvaluationsPage({
             })}
             {!visible.length && (
               <tr>
-                <TableCell colSpan={8} className="py-12 text-center">
+                <TableCell colSpan={9} className="py-12 text-center">
                   <ClipboardCheck
                     className="mx-auto mb-2 size-6 text-muted-foreground"
                     aria-hidden="true"
@@ -456,28 +529,40 @@ export default async function EvaluationsPage({
         <Card>
           <CardHeader className="p-5 pb-3">
             <CardTitle className="text-lg">Quality by generator</CardTitle>
-            <CardDescription>Independent answer agreement</CardDescription>
+            <CardDescription>
+              Share of requested questions that are usable. A failed generation
+              counts as zero.
+            </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4 px-5 pb-5">
             {[...modelTable].map(([model, group]) => {
               const metrics = computeSummary(group);
+              const counts = sumUsableQuestions(group);
+              const results = group.map((row) => row.result);
               return (
                 <div key={model} className="space-y-2">
                   <div className="flex justify-between gap-3 text-sm">
                     <span className="min-w-0 break-words">{model}</span>
                     <span className="shrink-0 font-medium tabular-nums">
-                      {percent(metrics.matches, metrics.answers)}
+                      {percent(counts.usable, counts.requested)}
                     </span>
                   </div>
                   <ProgressBar
-                    value={metrics.matches}
-                    max={metrics.answers}
-                    label={`${model} agreement`}
+                    value={counts.usable}
+                    max={counts.requested}
+                    label={`${model} usable questions`}
                   />
                   <p className="text-xs text-muted-foreground">
-                    {metrics.matches}/{metrics.answers} answers · {group.length}{' '}
-                    requests · gate pass{' '}
-                    {percent(metrics.gatesPassed, metrics.gateChecked)}
+                    {counts.usable}/{counts.requested} usable ·{' '}
+                    {counts.inconclusive} inconclusive · {group.length}{' '}
+                    {group.length === 1 ? 'generation' : 'generations'} · key
+                    agreement {percent(metrics.matches, metrics.answers)} · gate
+                    pass {percent(metrics.gatesPassed, metrics.gateChecked)}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    {formatCostPerUsableQuestion(group)} per usable question ·
+                    average cost {formatAverageCost(results)} · median time{' '}
+                    {formatMedianDuration(results)}
                   </p>
                 </div>
               );

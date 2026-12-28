@@ -6,7 +6,6 @@ import { buildIndexBatches, mapWithConcurrency } from '@study-forge/backend-llm/
 
 export { mapWithConcurrency };
 
-export const DEFAULT_DIAGRAM_QUIZ_QUESTION_COUNT = 5;
 export const DIAGRAM_BATCH_SIZE = 2;
 export const DIAGRAM_BATCH_MAX_SIZE = 3;
 export const DIAGRAM_BATCH_CONCURRENCY = 2;

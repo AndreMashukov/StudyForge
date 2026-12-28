@@ -1,5 +1,5 @@
 import { logger } from 'firebase-functions/v2';
-import type { ScrapedContent } from '@shared-types';
+import { DIAGRAM_QUIZ_QUESTION_COUNT, type ScrapedContent } from '@shared-types';
 import { stripMermaidClickDirectives } from '../mermaid/apply-mermaid-label-tooltips';
 import { DiagramQuizPromptBuilder } from '@study-forge/backend-llm/llm/prompt-builder';
 import {
@@ -10,7 +10,6 @@ import {
 import { generateExternalProviderText, resolveTextRoute } from '@study-forge/backend-llm/llm/llm-text-runner';
 import type { TextRouteContext } from '@study-forge/backend-llm/llm/llm-text-runner';
 import {
-  DEFAULT_DIAGRAM_QUIZ_QUESTION_COUNT,
   DIAGRAM_BATCH_CONCURRENCY,
   DiagramQuizResponseError,
   assertFourStringTuple,
@@ -74,7 +73,7 @@ async function generateUnshuffledDiagramQuiz(
     );
   }
 
-  const questionCount = DEFAULT_DIAGRAM_QUIZ_QUESTION_COUNT;
+  const questionCount = DIAGRAM_QUIZ_QUESTION_COUNT;
 
   logger.info('Generating diagram quiz question plans', {
     providerType: ctx.resolution.route.providerType,

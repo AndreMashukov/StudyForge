@@ -1,9 +1,11 @@
 import {
   artifactEvaluationSourceSupportSchema,
+  type ArtifactEvaluationCheckOutcome,
   type ArtifactEvaluationUnclearReason,
   type DiagramQuizQuestion,
   type IArtifactEvaluationAnswer,
   type IArtifactEvaluationFinding,
+  type IArtifactEvaluationQuestionChecks,
   type IArtifactEvaluationSourceAssessment,
 } from '@shared-types';
 import { restoreMermaidFullLabels } from '@shared-types/mermaid-label-tooltips';
@@ -14,7 +16,11 @@ import {
 } from '@study-forge/backend-llm/llm/diagram-quiz-source-passages';
 import { z } from 'zod';
 import type { ArtifactGateFailure } from '../artifact-definition';
-import { evaluationMessage, redactEvaluationText } from './evaluation-judge';
+import {
+  evaluationMessage,
+  redactEvaluationText,
+  type IEvaluatorUsage,
+} from './evaluation-judge';
 
 const OPTIONS = ['A', 'B', 'C', 'D'] as const;
 const MAX_FINDINGS_PER_CRITERION = 12;
@@ -81,7 +87,11 @@ const completionSchema = z.object({
     )
     .min(1),
   usage: z
-    .object({ prompt_tokens: z.number().int().nonnegative().optional() })
+    .object({
+      prompt_tokens: z.number().int().nonnegative().optional(),
+      completion_tokens: z.number().int().nonnegative().nullish(),
+      cost: z.number().nonnegative().nullish(),
+    })
     .optional(),
 });
 
@@ -108,10 +118,15 @@ interface IGroundingReview {
   cause?: IUnclearCause;
 }
 
-export interface IDiagramQuizRubricResult {
+/** The answer to one check for one question. */
+interface ICheckAnswer extends IArtifactEvaluationAnswer {
+  choice: ArtifactEvaluationCheckOutcome;
+}
+
+export interface IDiagramQuizRubricResult extends IEvaluatorUsage {
   quality: Record<string, IArtifactEvaluationAnswer>;
+  questionChecks: IArtifactEvaluationQuestionChecks[];
   sourceAssessments: IArtifactEvaluationSourceAssessment[];
-  inputTokens: number;
   model: string;
   incomplete?: boolean;
 }
@@ -180,7 +195,7 @@ function matchesExcerpt(
 function unclearAnswer(
   { questionIndex }: IRubricItem,
   { reason, quote }: IUnclearCause,
-): IArtifactEvaluationAnswer {
+): ICheckAnswer {
   return {
     choice: 'unclear',
     confidence: null,
@@ -321,7 +336,7 @@ function assessCheck(
   value: unknown,
   instructions: string,
   grounding: IGroundingReview,
-): IArtifactEvaluationAnswer {
+): ICheckAnswer {
   const evidence = [
     { step: 'final_question', questionIndex: item.questionIndex },
   ];
@@ -440,7 +455,10 @@ export function verifyDiagramQuizRubric(
   raw: unknown,
   items: readonly IRubricItem[],
   effectiveInstructions: string,
-): Pick<IDiagramQuizRubricResult, 'quality' | 'sourceAssessments'> {
+): Pick<
+  IDiagramQuizRubricResult,
+  'quality' | 'questionChecks' | 'sourceAssessments'
+> {
   const parsed = rubricResponseSchema.parse(raw);
   const byId = new Map<string, z.infer<typeof itemSchema> | undefined>();
   for (const candidate of parsed.items) {
@@ -451,23 +469,34 @@ export function verifyDiagramQuizRubric(
   const instructions = redactEvaluationText(effectiveInstructions);
   const reviews = items.map((item) => {
     const row = byId.get(item.questionId);
-    return { item, row, grounding: validateGrounding(item, row?.grounding) };
+    const grounding = validateGrounding(item, row?.grounding);
+    const answers = Object.fromEntries(
+      CRITERIA.map((criterion) => [
+        criterion,
+        assessCheck(
+          criterion,
+          item,
+          row?.checks[criterion],
+          instructions,
+          grounding,
+        ),
+      ]),
+    );
+    return { questionIndex: item.questionIndex, grounding, answers };
   });
   return {
     sourceAssessments: reviews.map(({ grounding }) => grounding.assessment),
+    questionChecks: reviews.map(({ questionIndex, answers }) => ({
+      questionIndex,
+      checks: Object.fromEntries(
+        CRITERIA.map((criterion) => [criterion, answers[criterion].choice]),
+      ),
+    })),
     quality: Object.fromEntries(
       CRITERIA.map((criterion) => [
         criterion,
         mergeQuizRubricAnswers(
-          reviews.map(({ item, row, grounding }) =>
-            assessCheck(
-              criterion,
-              item,
-              row?.checks[criterion],
-              instructions,
-              grounding,
-            ),
-          ),
+          reviews.map(({ answers }) => answers[criterion]),
         ),
       ]),
     ),
@@ -562,6 +591,8 @@ export async function requestDiagramQuizRubric(
     ),
     ...(incomplete ? { incomplete: true } : {}),
     inputTokens: body.usage?.prompt_tokens ?? 0,
+    outputTokens: body.usage?.completion_tokens ?? 0,
+    costUsd: body.usage?.cost ?? undefined,
     model: body.model ?? model,
   };
 }

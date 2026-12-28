@@ -37,15 +37,33 @@ Open **AI → Evaluations** in the admin app. Settings contain an automatic eval
 
 The dashboard lists the latest 500 evaluation records, with date, model and outcome filters, per-model metrics, daily key-agreement trends, gate issues and pagination. Stored quiz coverage counts all eligible currently stored quizzes within the date and model selection, including quizzes with no evaluation request. Key agreement measures agreement between the blind solver and stored keys. A quiz-level pass means all evaluated questions agree, the deterministic gates have no blockers and the semantic findings have no outstanding concern. Human-review labels remain separate from automated scores.
 
+**Usable questions** is the main measure of generation quality. It is the share of requested questions that pass all six checks: no gate blocker, key agreement, source grounding, answer uniqueness, distractor quality and visual balance. Every question counts the same whatever its source document, so one rate covers any mix of documents. Longer documents tend to score lower, so compare models on similar documents, and check how many questions are behind each rate.
+
+- A question **fails** if any check fails. It is **inconclusive** if no check fails but at least one could not be settled, for example because the reviewer's quote was not found in the lesson. Only a question that passes everything is usable. If the inconclusive questions could be settled, the rate would fall between the usable share and the usable plus inconclusive share.
+- A generator is asked for at least 5 questions (exactly 5, or 5 to 8 with the Gemini prompt). Missing questions count as failed, so a failed generation scores 0 of 5. Any extra questions count too.
+- Instruction adherence, hints, pedagogy and human reviews are not part of the rate.
+- The rate is worked out from stored results with the current rubric only. Earlier rubrics show a dash.
+- Every evaluation stores the outcome of each check for each question in `result.questionChecks`, and the rate uses those outcomes. It does not use the findings in `result.quality`, which are for display and stop at 12 per check.
+- Evaluations saved before `questionChecks` existed only have the findings. If a check has 12 of them, others may have been dropped, so every question it does not name is inconclusive. Use **Evaluate again** to settle them.
+- **Cost per usable question** divides the generation cost by the usable questions, using only evaluations with a recorded cost. The cost of failed generations counts.
+
+Each evaluation also records what it took to generate the quiz. The list shows generation time, cost and total tokens. **Quality by generator** shows each model's cost per usable question, average cost and median time. The detail page adds the split between input, output and reasoning tokens and the number of model calls. The evaluator's own tokens and cost are listed separately under **Evaluation details**.
+
+- **Time** runs from the start of the first attempt to the end of the evaluated one in the LangSmith trace. If the trace has expired, it runs from the creation of the quiz record to its completion, which includes time in the queue.
+- **Tokens and cost** add up every provider call the generation job made, including retries and failed calls. A cost marked `≥` is a minimum, because some calls, such as timeouts, reported no usage.
+- Cost is calculated from the stored tokens and rates, not copied from the ledger's `costUsd`. The ledger adds reasoning tokens to output tokens, which already include them for every provider except Gemini. The Provider costs page uses the ledger's figure, so it can show a higher cost for the same calls.
+- A dash means the value was not recorded. Use **Evaluate again** to fill in evaluations saved before these fields existed. Quizzes generated before the ledger existed have no tokens or cost.
+
 Use **Evaluate existing quizzes** to queue a backfill of saved diagram quizzes with no evaluation record for the current rubric, including older artifacts with missing generation status. Earlier results remain visible in history, and dashboard aggregates use the current rubric. Re-evaluation creates a separate versioned record and retains prior results. The detail page shows key agreement, answer uniqueness, visual balance, and critic misses separately. Expand a finding to compare the cited option text, the source or instruction, and the explanation. An inconclusive check lists the affected questions with the reason and any rejected quote. Evaluations saved before reasons were recorded show that none was saved; evaluate again to get one. The Questions tab shows grounding and renders full diagrams on demand. The detail page shows the measured critic time and rounds. It highlights an artifact whose content fingerprint differs from the evaluated version. Human review can record both a quiz disposition and individual question judgments for calibration.
 
 ## Storage and credentials
 
-- `artifactEvaluations/{evaluationId}` contains request state, generation outcome, rubric/model, quiz/source fingerprints, evidence references, reviewed excerpts, judge answers, gate failures and human reviews.
+- `artifactEvaluations/{evaluationId}` contains request state, generation outcome, generation time, tokens and cost, rubric/model, evaluator usage, quiz/source fingerprints, evidence references, reviewed excerpts, judge answers, the outcome of each check for each question, gate failures and human reviews.
 - `artifactEvaluationUsage/{utcDate}` tracks reserved evaluator requests.
+- `users/{userId}/llmUsageEvents` is the provider cost ledger. The evaluator reads a generation's calls from it by job ID, or by record ID if there was no job. The first call names the generator of a failed generation, which has no saved quiz.
 - `adminSettings/artifactEvaluationSettings` stores the feature switch, blind-answer and rubric model IDs, daily request limit and retention selection.
 
-These paths deny client SDK reads and writes. All admin access uses authenticated server-side data functions. Generation metadata and the saved quiz are read-only for evaluation code. The evaluator uses a dedicated OpenRouter credential and does not charge learner credits or use a generation-model route.
+These paths deny client SDK reads and writes. All admin access uses authenticated server-side data functions. Generation metadata, the provider cost ledger and the saved quiz are read-only for evaluation code. The evaluator uses a dedicated OpenRouter credential and does not charge learner credits or use a generation-model route.
 
 Before deploying the new Functions, provision the separate Secret Manager secret `ARTIFACT_EVALUATION_OPENROUTER_API_KEY` with an OpenRouter key for the evaluator. `LANGSMITH_API_KEY` is already used by StudyForge and is bound to the evaluation worker for trace reads and feedback. For local emulation, put both in `functions/.secret.local`. Never enable the evaluation switch until the worker is configured.
 
