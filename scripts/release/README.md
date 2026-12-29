@@ -58,7 +58,7 @@ Set the `RELEASE_WORKSPACE_KNOWLEDGE_DOCUMENT_ID` Actions secret in the `product
 
 ## Functions codebases
 
-The default codebase builds from `functions/src/index.ts`. The support codebase builds the six Support CDC triggers from `functions/support/src/index.ts` and uses its own runtime package and lockfile. The release compares JavaScript for each exported function at the base and head, including the initialization code from its entry point. PR previews show the previous file-level graph count alongside the comparison.
+The default codebase builds from `functions/src/index.ts`. The support codebase builds the six Support CDC triggers from `functions/support/src/index.ts` and uses its own runtime package and lockfile. The release compares JavaScript for each exported function at the base and head, including the initialization code from its entry point. When the compiled output differs, the comparison ignores the order of uniquely named, hoisted top-level function declarations while preserving declaration bodies, other statement order, and the directive prologue. PR previews show the previous file-level graph count alongside the comparison.
 
 Changes to runtime dependencies or deployment configuration select the affected codebase. Changes to shared build inputs still select all codebases.
 

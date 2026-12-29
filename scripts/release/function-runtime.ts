@@ -1,9 +1,9 @@
-import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { build } from 'esbuild';
+import ts from 'typescript';
 import { readCodebases, type IFunctionCodebase } from './codebases';
 import { runOrThrow } from './exec';
 import { indexSetupSource, loadExternals, parseIndexModules } from './function-graph';
@@ -62,7 +62,44 @@ export function compareFunctionRevisions(
   );
 }
 
-async function fingerprintFunctions(
+/** Top-level named function declarations in a CommonJS bundle are hoisted. A
+ * module move can reorder them without changing the code that runs. Preserve
+ * the order and text of every other statement, including the directive prologue.
+ */
+function normalizeCompiledJavaScript(source: string): string {
+  const file = ts.createSourceFile('bundle.js', source, ts.ScriptTarget.ESNext, false, ts.ScriptKind.JS);
+  const raw = () => JSON.stringify(['raw', source]);
+  if (!('parseDiagnostics' in file) || !Array.isArray(file.parseDiagnostics) || file.parseDiagnostics.length > 0) {
+    return raw();
+  }
+
+  const declarations = new Map<string, string>();
+  const statements: string[] = [];
+  for (const statement of file.statements) {
+    if (!ts.isFunctionDeclaration(statement)) {
+      statements.push(statement.getText(file));
+      continue;
+    }
+    const name = statement.name?.text;
+    // Repeated names can change which declaration supplies the hoisted binding.
+    if (!name || !statement.body || declarations.has(name)) return raw();
+    declarations.set(name, statement.getText(file));
+  }
+
+  let directiveCount = 0;
+  for (const statement of file.statements) {
+    if (!ts.isExpressionStatement(statement) || !ts.isStringLiteral(statement.expression)) break;
+    directiveCount++;
+  }
+  return JSON.stringify([ts.getShebang(source), directiveCount, statements, [...declarations.values()].sort()]);
+}
+
+export function compiledJavaScriptChanged(before: string | undefined, after: string | undefined): boolean {
+  if (before === undefined || after === undefined) return true;
+  return before !== after && normalizeCompiledJavaScript(before) !== normalizeCompiledJavaScript(after);
+}
+
+async function compileFunctions(
   root: string,
   { codebase: { entry }, source, index }: ICodebaseSource,
   names: string[],
@@ -95,7 +132,7 @@ async function fingerprintFunctions(
     external,
     write: false,
     // Normalize emitted syntax and remove source path comments. Keep identifiers
-    // and exclude sourcemaps so moving a declaration needn't change the fingerprint.
+    // and exclude sourcemaps so the comparison can account for moved declarations.
     minifyWhitespace: true,
     minifySyntax: true,
     legalComments: 'none',
@@ -115,11 +152,11 @@ async function fingerprintFunctions(
       },
     }],
   });
-  const outputs = new Map(result.outputFiles.map((file) => [basename(file.path), file.contents]));
+  const outputs = new Map(result.outputFiles.map((file) => [basename(file.path), file.text]));
   return new Map(names.map((name) => {
-    const bytes = outputs.get(`${name}.js`);
-    if (!bytes) throw new Error(`Missing compiled JavaScript for ${name}`);
-    return [name, createHash('sha256').update(bytes).digest('hex')];
+    const source = outputs.get(`${name}.js`);
+    if (source === undefined) throw new Error(`Missing compiled JavaScript for ${name}`);
+    return [name, source];
   }));
 }
 
@@ -171,8 +208,8 @@ export async function compareFunctionRuntime(
           throw new Error('Unsupported entry point exports');
         }
         [compiledBefore, compiledAfter] = await Promise.all([
-          fingerprintFunctions(baseRoot, old, common, external),
-          fingerprintFunctions(headRoot, current, common, external),
+          compileFunctions(baseRoot, old, common, external),
+          compileFunctions(headRoot, current, common, external),
         ]);
       } catch (error) {
         const message = error instanceof Error ? error.message.split('\n')[0] : String(error);
@@ -187,7 +224,7 @@ export async function compareFunctionRuntime(
         changes.push('new function export in this release');
       } else if (previous !== codebase.name) {
         changes.unshift(`Firebase codebase changed from ${previous} to ${codebase.name}`);
-      } else if (compiledBefore && compiledAfter && compiledBefore.get(name) !== compiledAfter.get(name)) {
+      } else if (compiledBefore && compiledAfter && compiledJavaScriptChanged(compiledBefore.get(name), compiledAfter.get(name))) {
         changes.push('compiled function JavaScript changed');
       }
       return changes.length > 0 ? [{ name, reasons: changes }] : [];

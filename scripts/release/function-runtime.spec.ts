@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { functionSelector } from './codebases';
 import { runOrThrow } from './exec';
 import type { IDiscoveredExport } from './function-graph';
-import { compareFunctionRevisions, compareFunctionRuntime } from './function-runtime';
+import { compareFunctionRevisions, compareFunctionRuntime, compiledJavaScriptChanged } from './function-runtime';
 
 const defaultName = 'default';
 const supportName = 'support';
@@ -60,6 +60,48 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
+describe('compiledJavaScriptChanged', () => {
+  const first = 'function first(){return 1}';
+  const second = 'function second(){return first()+1}';
+  const initialize = 'exports.value=second();';
+
+  it('ignores reordering of distinct hoisted declarations across other statements', () => {
+    expect(compiledJavaScriptChanged(
+      `${first}${second}${initialize}`,
+      `${second}${initialize}${first}`,
+    )).toBe(false);
+  });
+
+  it('detects a changed declaration body even when declarations are reordered', () => {
+    expect(compiledJavaScriptChanged(
+      `${first}${second}${initialize}`,
+      `${second}${initialize}function first(){return 2}`,
+    )).toBe(true);
+  });
+
+  it('preserves the order of runtime initialization', () => {
+    expect(compiledJavaScriptChanged(
+      `${first}var x=first();var y=x+1;`,
+      `var y=x+1;${first}var x=first();`,
+    )).toBe(true);
+  });
+
+  it('preserves the binding supplied by repeated declarations', () => {
+    const replacement = 'function first(){return 2}';
+    expect(compiledJavaScriptChanged(
+      `${first}${replacement}${initialize}`,
+      `${replacement}${first}${initialize}`,
+    )).toBe(true);
+  });
+
+  it('detects changes to the directive prologue when declarations move', () => {
+    expect(compiledJavaScriptChanged(
+      `${first}"use strict";${initialize}`,
+      `"use strict";${first}${initialize}`,
+    )).toBe(true);
+  });
+});
+
 describe('compareFunctionRuntime', () => {
   it('selects the function using a changed value even when both exports share a module', async () => {
     const shared = 'functions/src/shared.ts';
@@ -75,6 +117,23 @@ describe('compareFunctionRuntime', () => {
       [shared]: 'export const setting = 1; export type Domain = string; export const unused = 4;',
     }), discovered(), [shared]);
     expect(result).toEqual([]);
+  });
+
+  it('skips deployments when a shared function declaration moves to another module', async () => {
+    const shared = 'functions/src/shared.ts';
+    const helpers = 'functions/src/helpers.ts';
+    const handlers = 'functions/src/handlers.ts';
+    const first = 'export function first() { return Math.random(); }';
+    const second = 'export function second() { return Date.now(); }';
+    const entry = "import { first, second } from './shared'; export const billing = () => first() + second(); export const support = () => 2;";
+    const base = fixture({ [shared]: `${first}\n${second}`, [handlers]: entry });
+    const head = fixture({
+      [shared]: `${first}\nexport { second } from './helpers';`,
+      [helpers]: second,
+      [handlers]: entry,
+    });
+
+    expect(await compareFunctionRuntime(base, head, discovered(), [shared, helpers])).toEqual([]);
   });
 
   it('includes shared startup side effects and changes to trigger options', async () => {
