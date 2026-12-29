@@ -1,4 +1,4 @@
-import type { IArtifactGoldenContent } from '@shared-types';
+import type { IArtifactGoldenContent } from '@shared-types/artifact-golden-cases';
 
 const LESSON_STYLE = `
   :root { color-scheme: light; }

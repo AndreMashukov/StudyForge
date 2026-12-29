@@ -5,13 +5,14 @@
   "projectType": "library",
   "tags": [
     "type:lib",
-    "scope:backend"
+    "scope:backend",
+    "feature:artifacts"
   ],
   "targets": {
     "test-evaluation": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "vitest run --config vitest.backend.config.ts libs/backend/artifacts/src/evaluation admin/src/data/artifact-evaluations.spec.ts admin/src/data/artifact-golden-cases.spec.ts 'admin/src/app/(app)/evaluations'"
+        "command": "vitest run --config vitest.backend.config.ts libs/backend/evaluations/src admin/src/data/artifact-evaluations.spec.ts admin/src/data/artifact-golden-cases.spec.ts 'admin/src/app/(app)/evaluations'"
       }
     }
   }

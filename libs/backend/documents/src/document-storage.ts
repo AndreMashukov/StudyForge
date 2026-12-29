@@ -10,13 +10,13 @@ import {
 } from '@shared-types';
 import { logger } from 'firebase-functions/v2';
 import { FirestorePaths } from '@study-forge/backend-core/lib/firestore-paths';
-import { UsageLimitError } from '@study-forge/backend-core/services/usage-limit-error';
+import { UsageLimitError } from '@study-forge/backend-billing/usage-limit-error';
 import {
   adjustUserStorageUsage,
   releaseUserStorageReservation,
   reserveUserStorageBytes,
   settleUserStorageReservation,
-} from '@study-forge/backend-core/services/usage-limits-service';
+} from '@study-forge/backend-billing/usage-limits-service';
 import {
   buildDocumentHtmlStoragePath,
   buildDocumentMarkdownStoragePath,

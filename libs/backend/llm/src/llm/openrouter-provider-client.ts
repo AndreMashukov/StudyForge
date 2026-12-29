@@ -2,7 +2,7 @@ import {
   buildOpenRouterChatBody,
   buildOpenRouterImageBody,
 } from '@shared-types/llm-provider-requests';
-import { normalizeOpenAiCompatibleUsage } from '@study-forge/backend-core/services/provider-cost';
+import { normalizeOpenAiCompatibleUsage } from '@study-forge/backend-billing/provider-cost/provider-usage-normalizer';
 import { LlmEmptyResponseError } from './llm-empty-response-error';
 import type { LlmProviderClient } from './llm-provider-client';
 import type {

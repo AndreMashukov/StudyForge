@@ -26,6 +26,7 @@
     "jsdom": "~22.1.0",
     "node-fetch": "^3.3.2",
     "@study-forge/backend-llm": "0.0.1",
-    "@study-forge/backend-generation": "0.0.1"
+    "@study-forge/backend-generation": "0.0.1",
+    "@study-forge/backend-billing": "0.0.1"
   }
 }

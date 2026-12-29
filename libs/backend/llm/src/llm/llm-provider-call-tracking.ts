@@ -1,4 +1,4 @@
-import { recordLlmProviderResult } from '@study-forge/backend-core/services/provider-cost';
+import { recordLlmProviderResult } from '@study-forge/backend-billing/provider-cost/provider-cost-recorder';
 import type { LlmModality, ProviderCostCallRole } from '@shared-types';
 import type { LlmImageResult, LlmTextResult, LlmVisionResult } from './types';
 

@@ -1,11 +1,11 @@
 import {
   ARTIFACT_EVALUATION_RUBRIC,
-  DIAGRAM_QUIZ_QUESTION_COUNT,
   type ArtifactEvaluationCheckOutcome,
   type IArtifactEvaluation,
   type IArtifactEvaluationAnswer,
   type IArtifactEvaluationResult,
-} from '@shared-types';
+} from '@shared-types/artifact-evaluations';
+import { DIAGRAM_QUIZ_QUESTION_COUNT } from '@shared-types';
 import { formatUsd, hasCost } from './generation-metrics';
 
 /** A usable question also needs an agreed key and no gate blocker. */

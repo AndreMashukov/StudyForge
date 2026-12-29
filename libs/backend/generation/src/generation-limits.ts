@@ -6,8 +6,8 @@ import {
 import {
   buildProviderCostContext,
   runWithProviderCostContext,
-} from '@study-forge/backend-core/services/provider-cost';
-import { getBillingConfig } from '@study-forge/backend-core/services/billing-state';
+} from '@study-forge/backend-billing/provider-cost/provider-cost-context';
+import { getBillingConfig } from '@study-forge/backend-billing/billing-state';
 import {
   commitUsageReservation,
   refundUsageReservation,
@@ -17,13 +17,13 @@ import {
   UsageLimitError,
   type IUsageReservation,
   type IUsageWaiver,
-} from '@study-forge/backend-core/services/usage-limits-service';
+} from '@study-forge/backend-billing/usage-limits-service';
 import {
   refundDailySlideDeckReservation,
   refundDailySlideDeckReservationSafe,
   reserveDailySlideDeckSlot,
   type IDailySlideDeckReservation,
-} from '@study-forge/backend-core/services/usage-quota-service';
+} from '@study-forge/backend-billing/usage-quota-service';
 import {
   enforceCallableGenerationRateLimit,
   enforceExternalDualGenerationRateLimit,

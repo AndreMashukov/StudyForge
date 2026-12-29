@@ -6,7 +6,7 @@ import {
   type SetupGenerationRouteResolution,
 } from './llm-setup-repository';
 import type { LlmCapability, ResolvedRoute } from './types';
-import { patchProviderCostContext } from '@study-forge/backend-core/services/provider-cost';
+import { patchProviderCostContext } from '@study-forge/backend-billing/provider-cost/provider-cost-context';
 
 export interface GenerationRouteResolution {
   route: ResolvedRoute;

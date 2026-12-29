@@ -13,6 +13,7 @@
     "@study-forge/backend-core": "0.0.1",
     "@study-forge/backend-artifacts": "0.0.1",
     "firebase-admin": "^13.6.0",
-    "@study-forge/backend-directories": "0.0.1"
+    "@study-forge/backend-directories": "0.0.1",
+    "@study-forge/backend-billing": "0.0.1"
   }
 }

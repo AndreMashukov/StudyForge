@@ -14,7 +14,7 @@ import {
   type IArtifactEvaluation,
   type IArtifactEvaluationSettings,
   type IArtifactEvaluationQuiz,
-} from '@shared-types';
+} from '@shared-types/artifact-evaluations';
 import { requireAdminSession } from '../auth/session';
 import { getAdminFirestore } from '../firebase/admin';
 import { toIsoString } from './firestore-iso';

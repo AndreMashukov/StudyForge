@@ -3,7 +3,11 @@
   "$schema": "../../../node_modules/nx/schemas/project-schema.json",
   "sourceRoot": "libs/backend/agent/src",
   "projectType": "library",
-  "tags": ["type:lib", "scope:backend"],
+  "tags": [
+    "type:lib",
+    "scope:backend",
+    "feature:agent"
+  ],
   "targets": {
     "test": {
       "executor": "nx:run-commands",

@@ -4,7 +4,7 @@ import {
   type IArtifactEvaluation,
   type IArtifactEvaluationAnswer,
   type IArtifactEvaluationResult,
-} from '@shared-types';
+} from '@shared-types/artifact-evaluations';
 import {
   countUsableQuestions,
   describeInconclusiveCheck,

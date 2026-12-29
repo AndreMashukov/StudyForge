@@ -64,3 +64,32 @@ describe('shared types in Firebase bundles', () => {
     expect(storageOnly.filter((_, index) => bundles[index].includes(marker))).toEqual([]);
   });
 });
+
+describe('feature boundaries in Firebase bundles', () => {
+  it('keeps sample library and billing setup out of skipping onboarding', async () => {
+    const [bootstrap, skip] = await Promise.all([
+      bundleEndpoint('bootstrapUserProfile'),
+      bundleEndpoint('skipOnboarding'),
+    ]);
+    expect(bootstrap).toContain('Could not create the sample library');
+    expect(bootstrap).toContain('billingConfig');
+    expect(skip).not.toContain('Could not create the sample library');
+    expect(skip).not.toContain('billingConfig');
+  });
+
+  it('keeps evaluation implementation out of generation, billing and account functions', async () => {
+    const marker = 'Diagram Quiz: Golden Dataset';
+    expect(await bundleEndpoint('syncArtifactGoldenCase')).toContain(marker);
+    const unrelated = ['generateDiagramQuiz', 'stripeBillingWebhook', 'skipOnboarding'];
+    const bundles = await Promise.all(unrelated.map(bundleEndpoint));
+    expect(unrelated.filter((_, index) => bundles[index].includes(marker))).toEqual([]);
+  });
+
+  it('keeps Stripe portal implementation out of usage summary functions', async () => {
+    const marker = 'studyforge_portal_v1';
+    expect(await bundleEndpoint('createBillingPortalSession')).toContain(marker);
+    const unrelated = ['getUsageSummary', 'refreshUsageSummary'];
+    const bundles = await Promise.all(unrelated.map(bundleEndpoint));
+    expect(unrelated.filter((_, index) => bundles[index].includes(marker))).toEqual([]);
+  });
+});

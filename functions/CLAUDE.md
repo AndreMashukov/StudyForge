@@ -22,6 +22,8 @@ Deploy only when explicitly requested: `yarn nx run functions:deploy`.
 
 ## Backend libs
 
+Firebase adapters live in feature folders under `functions/src/`; `index.ts` registers their existing Firebase export names. Feature implementations live in `libs/backend/` and shared contracts in `libs/shared-types/`.
+
 | Concern | Package |
 |---------|---------|
 | Auth, paths, rate limits | `@study-forge/backend-core` |
@@ -30,6 +32,8 @@ Deploy only when explicitly requested: `yarn nx run functions:deploy`.
 | Documents | `@study-forge/backend-documents` |
 | Directories / rules | `@study-forge/backend-directories` |
 | Artifacts | `@study-forge/backend-artifacts` |
+| Artifact evaluations and golden datasets | `@study-forge/backend-evaluations/*` |
+| Billing, usage quotas, provider cost | `@study-forge/backend-billing/*` |
 
 Never import `@study-forge/backend-*` from `web` or `admin`.
 

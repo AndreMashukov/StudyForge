@@ -1,0 +1,19 @@
+{
+  "name": "evaluations",
+  "$schema": "../../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "libs/backend/evaluations/src",
+  "projectType": "library",
+  "tags": [
+    "type:lib",
+    "scope:backend",
+    "feature:evaluations"
+  ],
+  "targets": {
+    "test": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "vitest run --config vitest.backend.config.ts libs/backend/evaluations/src admin/src/data/artifact-evaluations.spec.ts admin/src/data/artifact-golden-cases.spec.ts 'admin/src/app/(app)/evaluations'"
+      }
+    }
+  }
+}

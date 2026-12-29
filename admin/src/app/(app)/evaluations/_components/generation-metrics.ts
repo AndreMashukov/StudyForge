@@ -1,7 +1,7 @@
 import type {
   IArtifactEvaluationGenerationUsage,
   IArtifactEvaluationResult,
-} from '@shared-types';
+} from '@shared-types/artifact-evaluations';
 
 const UNKNOWN = '—';
 const NOT_RECORDED = 'Not recorded';

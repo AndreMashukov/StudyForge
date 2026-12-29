@@ -3,7 +3,7 @@ import { FieldValue, Timestamp, type DocumentReference } from 'firebase-admin/fi
 import { logger } from 'firebase-functions/v2';
 import { computeExpiresAt } from '@study-forge/backend-core/lib/firestore-ttl';
 import { FirestorePaths } from '@study-forge/backend-core/lib/firestore-paths';
-import { stageUsageReservationRefund } from '@study-forge/backend-core/services/usage-limits-service';
+import { stageUsageReservationRefund } from '@study-forge/backend-billing/usage-limits-service';
 import {
   getJobStaleReferenceTime,
   isStaleByAge,

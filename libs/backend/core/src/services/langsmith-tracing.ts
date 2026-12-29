@@ -1,6 +1,6 @@
 import { Client } from 'langsmith';
 import { traceable } from 'langsmith/traceable';
-import { getProviderCostContext } from './provider-cost/provider-cost-context';
+import { getProviderCostContext } from '@study-forge/backend-billing/provider-cost/provider-cost-context';
 
 const DEFAULT_LANGSMITH_PROJECT = 'study-forge';
 

@@ -1,10 +1,8 @@
 import { ApiError, type GoogleGenAI } from '@google/genai';
 import type { LlmModality, ProviderCostCallRole } from '@shared-types';
-import {
-  getProviderCostContext,
-  normalizeGeminiUsageMetadata,
-  recordLlmProviderResult,
-} from '@study-forge/backend-core/services/provider-cost';
+import { getProviderCostContext } from '@study-forge/backend-billing/provider-cost/provider-cost-context';
+import { normalizeGeminiUsageMetadata } from '@study-forge/backend-billing/provider-cost/provider-usage-normalizer';
+import { recordLlmProviderResult } from '@study-forge/backend-billing/provider-cost/provider-cost-recorder';
 import { withLangSmithTrace } from '@study-forge/backend-core/services/langsmith-tracing';
 
 type GeminiGenerateContentRequest = Parameters<

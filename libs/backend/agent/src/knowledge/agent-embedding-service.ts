@@ -6,8 +6,8 @@ import { ProviderConnectionRepository } from '@study-forge/backend-llm/llm/provi
 import {
   buildEmbeddingBatchUsage,
   normalizeOpenAiCompatibleUsage,
-  recordLlmProviderResult,
-} from '@study-forge/backend-core/services/provider-cost';
+} from '@study-forge/backend-billing/provider-cost/provider-usage-normalizer';
+import { recordLlmProviderResult } from '@study-forge/backend-billing/provider-cost/provider-cost-recorder';
 import type { IProviderUsageUnits } from '@shared-types';
 import type { ResolvedRoute } from '@study-forge/backend-llm/llm/types';
 

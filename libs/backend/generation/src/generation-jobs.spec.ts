@@ -16,7 +16,7 @@ vi.mock('@study-forge/backend-core/lib/firestore-paths', () => ({
   FirestorePaths: { generationJob: () => jobRef },
 }));
 
-vi.mock('@study-forge/backend-core/services/usage-limits-service', () => ({
+vi.mock('@study-forge/backend-billing/usage-limits-service', () => ({
   stageUsageReservationRefund: stageRefund,
 }));
 

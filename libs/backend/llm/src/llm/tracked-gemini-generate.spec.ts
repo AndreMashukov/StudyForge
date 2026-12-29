@@ -3,9 +3,13 @@ import { expect, it, vi } from 'vitest';
 
 const traced = vi.hoisted(() => ({ errors: [] as unknown[] }));
 
-vi.mock('@study-forge/backend-core/services/provider-cost', () => ({
+vi.mock('@study-forge/backend-billing/provider-cost/provider-cost-context', () => ({
   getProviderCostContext: () => undefined,
+}));
+vi.mock('@study-forge/backend-billing/provider-cost/provider-usage-normalizer', () => ({
   normalizeGeminiUsageMetadata: () => null,
+}));
+vi.mock('@study-forge/backend-billing/provider-cost/provider-cost-recorder', () => ({
   recordLlmProviderResult: async () => undefined,
 }));
 // Records what a trace would see: errors that leave the traced function.

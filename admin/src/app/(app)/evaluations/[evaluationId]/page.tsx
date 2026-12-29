@@ -1,4 +1,4 @@
-import { ARTIFACT_EVALUATION_RUBRIC } from '@shared-types';
+import { ARTIFACT_EVALUATION_RUBRIC } from '@shared-types/artifact-evaluations';
 import Link from 'next/link';
 import {
   ArrowLeft,
@@ -20,7 +20,7 @@ import type {
   IArtifactEvaluationAnswer,
   IArtifactEvaluationFinding,
   IArtifactEvaluationResult,
-} from '@shared-types';
+} from '@shared-types/artifact-evaluations';
 import { AdminPageHeader } from '@admin/components/layout/AdminPageHeader';
 import {
   Card,

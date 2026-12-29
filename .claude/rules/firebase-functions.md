@@ -27,6 +27,8 @@ paths:
 
 ## Backend library map
 
+Firebase adapters live in feature folders under `functions/src/`; `index.ts` registers their existing Firebase export names. Feature implementations live in `libs/backend/` and shared contracts in `libs/shared-types/`.
+
 | Concern | Library |
 |---------|---------|
 | Auth, paths, rate limits, telemetry | `@study-forge/backend-core` |
@@ -35,6 +37,8 @@ paths:
 | Documents / uploads / URLs | `@study-forge/backend-documents` |
 | Directories / rules | `@study-forge/backend-directories` |
 | Artifacts (quiz, flashcards, slides, …) | `@study-forge/backend-artifacts` |
+| Artifact evaluations and golden datasets | `@study-forge/backend-evaluations/*` |
+| Billing, usage quotas, provider cost | `@study-forge/backend-billing/*` |
 
 ## NEVER Do
 

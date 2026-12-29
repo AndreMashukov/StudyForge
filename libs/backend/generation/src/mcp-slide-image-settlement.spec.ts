@@ -46,7 +46,7 @@ vi.mock('@study-forge/backend-core/lib/firestore-paths', () => ({
     }),
   },
 }));
-vi.mock('@study-forge/backend-core/services/usage-limits-service', () => ({
+vi.mock('@study-forge/backend-billing/usage-limits-service', () => ({
   settleJobUsageReservation: mocks.settle,
 }));
 

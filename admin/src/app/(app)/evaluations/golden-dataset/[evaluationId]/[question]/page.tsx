@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ArrowLeft } from 'lucide-react';
-import { DIAGRAM_QUIZ_OPTIONS } from '@shared-types';
+import { DIAGRAM_QUIZ_OPTIONS } from '@shared-types/artifact-golden-cases';
 import { AdminPageHeader } from '@admin/components/layout/AdminPageHeader';
 import {
   Card,

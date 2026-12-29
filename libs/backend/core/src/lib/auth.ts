@@ -1,6 +1,13 @@
 import { getAuth } from 'firebase-admin/auth';
 import { HttpsError } from 'firebase-functions/v2/https';
-import { userHasEmailVerificationExemption } from '../services/user-onboarding-service';
+import { FirestorePaths } from './firestore-paths';
+
+async function userHasEmailVerificationExemption(
+  userId: string,
+): Promise<boolean> {
+  const snapshot = await FirestorePaths.user(userId).get();
+  return snapshot.data()?.emailVerificationExempt === true;
+}
 
 export interface ICallableAuthContext {
   auth?: {

@@ -5,7 +5,7 @@ import { z } from 'zod/v4';
 import { DocumentNotFoundError } from '@study-forge/backend-documents/document-crud';
 import { CursorPaginationError } from '@study-forge/backend-core/lib/cursor-pagination';
 import { RateLimitError } from '@study-forge/backend-core/services/api-rate-limit';
-import { UsageLimitError } from '@study-forge/backend-core/services/usage-limit-error';
+import { UsageLimitError } from '@study-forge/backend-billing/usage-limit-error';
 import { directoryService } from '@study-forge/backend-directories/directory';
 
 export const mcpId = z

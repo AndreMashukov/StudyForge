@@ -13,7 +13,7 @@ import {
   syncIndexSafely,
 } from '@study-forge/backend-directories/directory-item-index';
 import { FirestoreService } from './firestore';
-import { adjustUserStorageUsage } from '@study-forge/backend-core/services/usage-limits-service';
+import { adjustUserStorageUsage } from '@study-forge/backend-billing/usage-limits-service';
 
 /**
  * Deletes a flashcard set and updates directory counts / index rows.

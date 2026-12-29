@@ -139,7 +139,7 @@ import {
   refundSlideDeckGenerationReservationsSafe,
   refundUsageReservationSafe,
 } from '@study-forge/backend-generation/generation-limits';
-import type { IUsageReservation } from '@study-forge/backend-core/services/usage-limits-service';
+import type { IUsageReservation } from '@study-forge/backend-billing/usage-limits-service';
 import {
   createPendingQuiz,
   failPendingQuiz,

@@ -14,7 +14,7 @@ import {
   DIAGRAM_QUIZ_OPTIONS,
   type DiagramQuizOption,
   type IArtifactGoldenLabel,
-} from '@shared-types';
+} from '@shared-types/artifact-golden-cases';
 import { Button, buttonVariants } from '@admin/components/ui/Button';
 import { Checkbox } from '@admin/components/ui/Checkbox';
 import { Textarea } from '@admin/components/ui/Textarea';

@@ -23,7 +23,7 @@ import {
   reserveUserStorageBytes,
   reserveUsageCredits,
   settleUserStorageReservation,
-} from '@study-forge/backend-core/services/usage-limits-service';
+} from '@study-forge/backend-billing/usage-limits-service';
 
 const redactId = (id: string): string =>
   createHash('sha256').update(id).digest('hex').slice(0, 8);

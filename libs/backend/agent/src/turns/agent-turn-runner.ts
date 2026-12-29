@@ -3,7 +3,7 @@ import { FirestorePaths } from '@study-forge/backend-core/lib/firestore-paths';
 import {
   buildProviderCostContext,
   runWithProviderCostContext,
-} from '@study-forge/backend-core/services/provider-cost';
+} from '@study-forge/backend-billing/provider-cost/provider-cost-context';
 import { isRetryableGenerationError } from '@study-forge/backend-generation/generation-job-retry';
 import {
   executeAgentTurn,

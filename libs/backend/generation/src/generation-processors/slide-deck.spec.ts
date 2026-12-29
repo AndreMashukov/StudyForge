@@ -62,7 +62,7 @@ vi.mock('@study-forge/backend-llm/llm', () => ({
 vi.mock('@study-forge/backend-llm/llm/prompt-builder', () => ({
   SlideDeckPromptBuilder: {},
 }));
-vi.mock('@study-forge/backend-core/services/usage-limits-service', () => ({
+vi.mock('@study-forge/backend-billing/usage-limits-service', () => ({
   adjustUserStorageUsage: vi.fn(),
   reserveUserStorageBytes: vi.fn(),
   releaseUserStorageReservation: vi.fn(),

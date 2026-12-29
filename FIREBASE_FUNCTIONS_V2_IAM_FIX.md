@@ -293,7 +293,7 @@ gcloud run services get-iam-policy FUNCTION_NAME \
 The fix also included improved error handling:
 
 ```typescript
-// functions/src/endpoints/rules.ts
+// functions/src/library/rules.ts
 import { HttpsError } from 'firebase-functions/v2/https';
 
 async function validateAuth(context: { auth?: { uid?: string } }): Promise<string> {
@@ -367,7 +367,7 @@ catch (error) {
 ## Related Files Modified
 
 ### 1. Backend Function Code
-**File**: `functions/src/endpoints/rules.ts`
+**File**: `functions/src/library/rules.ts`
 
 **Changes**:
 - Added `HttpsError` import and usage

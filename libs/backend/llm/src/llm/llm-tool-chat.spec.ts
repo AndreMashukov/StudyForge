@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import * as providerCost from '@study-forge/backend-core/services/provider-cost';
+import * as providerCost from '@study-forge/backend-billing/provider-cost/provider-cost-recorder';
 import {
   buildToolChatProviderBodyExtras,
   buildToolChatRequestBody,

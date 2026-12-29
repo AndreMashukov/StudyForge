@@ -4,7 +4,7 @@ import {
   ARTIFACT_GOLDEN_CHECKS,
   ARTIFACT_GOLDEN_DATASET,
   type ArtifactGoldenCheck,
-} from '@shared-types';
+} from '@shared-types/artifact-golden-cases';
 import { AdminPageHeader } from '@admin/components/layout/AdminPageHeader';
 import {
   Card,

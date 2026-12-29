@@ -27,38 +27,38 @@ export const healthCheck = onRequest(
 );
 
 // Generation — quizzes
-export { generateQuiz } from './endpoints/quizzes';
+export { generateQuiz } from './generation/quizzes';
 
-export { processGenerationJob } from './tasks/process-generation-job';
+export { processGenerationJob } from './generation/process-generation-job';
 
-export { sweepStaleGenerationsSchedule } from './tasks/sweep-stale-generations';
-export { runAgentTurnTask } from './tasks/run-agent-turn-task';
+export { sweepStaleGenerationsSchedule } from './generation/sweep-stale-generations';
+export { runAgentTurnTask } from './agent/run-agent-turn-task';
 export {
   generateDocumentNarrationTask,
   sweepStaleNarrationRunsSchedule,
-} from './tasks/generate-document-narration-task';
-export { sweepStaleAgentTurnsSchedule } from './tasks/sweep-stale-agent-turns';
+} from './documents/generate-document-narration-task';
+export { sweepStaleAgentTurnsSchedule } from './agent/sweep-stale-agent-turns';
 
-export { generateDiagramQuiz } from './endpoints/diagram-quizzes';
+export { generateDiagramQuiz } from './generation/diagram-quizzes';
 
-export { generateSequenceQuiz } from './endpoints/sequence-quizzes';
+export { generateSequenceQuiz } from './generation/sequence-quizzes';
 
-export { generateMatchQuiz } from './endpoints/match-quizzes';
+export { generateMatchQuiz } from './generation/match-quizzes';
 
-export { askDocumentQuestion } from './endpoints/document-question';
-export { startDocumentVoice, documentVoiceReport } from './endpoints/document-voice';
+export { askDocumentQuestion } from './documents/document-question';
+export { startDocumentVoice, documentVoiceReport } from './documents/document-voice';
 export {
   deleteNotesForRemovedDocument,
   deleteNotesForRemovedDirectory,
   moveNotesWithDocument,
-} from './triggers/voice-study-notes';
-export { regenerateScratchPadQuestion } from './endpoints/scratch-pad-question';
-export { clearScratchPadAvoidedQuestions } from './endpoints/scratch-pad-clear';
-export { evaluateScratchPadAnswerCallable } from './endpoints/scratch-pad-evaluate';
-export { saveScratchPadAnswer } from './endpoints/scratch-pad-save';
-export { transcribeScratchPadAnswer } from './endpoints/scratch-pad-transcribe';
+} from './documents/voice-study-notes';
+export { regenerateScratchPadQuestion } from './documents/scratch-pad-question';
+export { clearScratchPadAvoidedQuestions } from './documents/scratch-pad-clear';
+export { evaluateScratchPadAnswerCallable } from './documents/scratch-pad-evaluate';
+export { saveScratchPadAnswer } from './documents/scratch-pad-save';
+export { transcribeScratchPadAnswer } from './documents/scratch-pad-transcribe';
 
-export { reviseDocumentWithAI } from './endpoints/document-revise';
+export { reviseDocumentWithAI } from './documents/document-revise';
 
 // Document narration (ADR 013)
 export {
@@ -66,8 +66,8 @@ export {
   quoteDocumentNarrationEndpoint as quoteDocumentNarration,
   startDocumentNarrationEndpoint as startDocumentNarration,
   removeDocumentNarrationEndpoint as removeDocumentNarration,
-} from './endpoints/document-narration';
-export { syncDocumentNarratability } from './triggers/document-narratability';
+} from './documents/document-narration';
+export { syncDocumentNarratability } from './documents/document-narratability';
 
 // Document ingest and generation (not CRUD)
 export {
@@ -77,57 +77,55 @@ export {
   createDocumentFromUrl,
   generateFromPrompt,
   generateFromScreenshot,
-} from './endpoints/documents';
+} from './documents/documents';
 
-export { generateRuleWithAI } from './endpoints/rule-ai';
+export { generateRuleWithAI } from './library/rule-ai';
 
 export {
   evaluatePromptDiagramCount,
   evaluatePromptDiagramSuitability,
-} from './endpoints/prompt-diagram-suitability';
+} from './generation/prompt-diagram-suitability';
 
-export { generateFlashcards } from './endpoints/flashcards';
+export { generateFlashcards } from './generation/flashcards';
 
-export { generateSlideDeck } from './endpoints/slide-decks';
+export { generateSlideDeck } from './generation/slide-decks';
 
-export { api } from './endpoints/external-api';
-export { mcp } from './endpoints/mcp';
+export { api } from './api/external-api';
+export { mcp } from './api/mcp';
 
-export { agentMessageStream } from './endpoints/agent-message-stream';
+export { agentMessageStream } from './agent/agent-message-stream';
 export {
   startAgentTurnEndpoint as startAgentTurn,
   cancelAgentTurnEndpoint as cancelAgentTurn,
   listSuggestedAgentPromptsEndpoint as listSuggestedAgentPrompts,
-} from './endpoints/agent-turns';
+} from './agent/agent-turns';
 
 export {
   createApiKey,
   revokeApiKey,
   bulkRevokeApiKeys,
-} from './endpoints/api-keys';
+} from './api/api-keys';
 
-export {
-  bootstrapUserProfileEndpoint as bootstrapUserProfile,
-  skipOnboardingEndpoint as skipOnboarding,
-} from './endpoints/auth';
+export { bootstrapUserProfileEndpoint as bootstrapUserProfile } from './account/bootstrap-user-profile';
+export { skipOnboardingEndpoint as skipOnboarding } from './account/skip-onboarding';
 
 export {
   getUsageSummary,
   getRecentUsageEvents,
-} from './endpoints/usage-summary';
+} from './billing/usage-summary';
+export { refreshUsageSummary } from './billing/usage-summary';
 
 export {
   createBillingCheckoutSessionEndpoint as createBillingCheckoutSession,
   createBillingPortalSessionEndpoint as createBillingPortalSession,
   listSubscriptionPlansEndpoint as listSubscriptionPlans,
   updatePayAsYouGoSettingsEndpoint as updatePayAsYouGoSettings,
-  refreshUsageSummary,
   stripeBillingWebhook,
-} from './endpoints/billing';
+} from './billing/billing';
 
-export { processMonthlyOverageInvoicesSchedule } from './tasks/process-monthly-overage-invoices';
+export { processMonthlyOverageInvoicesSchedule } from './billing/process-monthly-overage-invoices';
 
-export { indexPlatformAgentKnowledgeDocument } from './triggers/platform-agent-knowledge-index';
+export { indexPlatformAgentKnowledgeDocument } from './agent/platform-agent-knowledge-index';
 
 export {
   syncDirectorySearchRecord,
@@ -139,23 +137,23 @@ export {
   syncSequenceQuizSearchRecord,
   syncMatchQuizSearchRecord,
   syncChatSearchRecord,
-} from './triggers/library-search-records';
+} from './library/library-search-records';
 
 export {
   retryAgentLibraryChanges,
   prepareAgentDelete,
   approveAgentLibraryChanges,
   runAgentLibraryChanges,
-} from './endpoints/agent-library-changes';
+} from './agent/agent-library-changes';
 
 // Post-generation artifact evaluation runs independently of generation jobs.
 export {
   requestCompletedArtifactEvaluation,
   requestExternalDiagramQuizEvaluation,
   enqueueRequestedArtifactEvaluation,
-} from './triggers/artifact-evaluations';
-export { syncArtifactGoldenCase } from './triggers/artifact-golden-cases';
+} from './evaluations/artifact-evaluations';
+export { syncArtifactGoldenCase } from './evaluations/artifact-golden-cases';
 export {
   processArtifactEvaluation,
   reconcileArtifactEvaluationsSchedule,
-} from './tasks/process-artifact-evaluation';
+} from './evaluations/process-artifact-evaluation';

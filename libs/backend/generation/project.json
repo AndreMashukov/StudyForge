@@ -3,6 +3,10 @@
   "$schema": "../../../node_modules/nx/schemas/project-schema.json",
   "sourceRoot": "libs/backend/generation/src",
   "projectType": "library",
-  "tags": ["type:lib", "scope:backend"],
+  "tags": [
+    "type:lib",
+    "scope:backend",
+    "feature:generation"
+  ],
   "targets": {}
 }

@@ -15,7 +15,7 @@ Connect Codex, Cursor, or Claude Code to `https://asia-east1-study-forge-202604.
 | Find and present library material | — | Search indexed user knowledge and display item cards | `search_knowledge` and tool results with StudyForge links |
 | Read quiz performance | — | Statistics and answer details | `get_quiz_statistics`, `get_quiz_answer_details` |
 
-Deletion and Workspace agent chats are outside this release. The [External API implementation](../functions/src/endpoints/external-api.ts) and [Workspace agent tool definitions](../libs/backend/agent/src/tools/create-agent-tools.ts) define the parity baseline. See [ADR 006](adr/006-direct-agent-tool-calls.md) for the relationship between the catalogs.
+Deletion and Workspace agent chats are outside this release. The [External API implementation](../functions/src/api/external-api.ts) and [Workspace agent tool definitions](../libs/backend/agent/src/tools/create-agent-tools.ts) define the parity baseline. See [ADR 006](adr/006-direct-agent-tool-calls.md) for the relationship between the catalogs.
 
 ## Generation and uploads
 

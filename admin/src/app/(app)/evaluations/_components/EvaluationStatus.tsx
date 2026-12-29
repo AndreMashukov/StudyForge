@@ -1,4 +1,4 @@
-import type { IArtifactEvaluation } from '@shared-types';
+import type { IArtifactEvaluation } from '@shared-types/artifact-evaluations';
 import { StatusBadge, type StatusTone } from '@admin/components/ui/StatusBadge';
 
 interface IEvaluationStatusProps {

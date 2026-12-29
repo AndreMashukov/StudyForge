@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { ChevronDown, Settings2 } from 'lucide-react';
-import type { IArtifactEvaluationSettings } from '@shared-types';
+import type { IArtifactEvaluationSettings } from '@shared-types/artifact-evaluations';
 import { Card, CardContent } from '@admin/components/ui/Card';
 import { Checkbox } from '@admin/components/ui/Checkbox';
 import { Input } from '@admin/components/ui/Input';

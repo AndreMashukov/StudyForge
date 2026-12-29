@@ -55,7 +55,7 @@ The backend finds the document under the authenticated user's library. It reject
 
 After reading the document, the service reserves a start in a Firestore transaction at `users/{uid}/apiRateLimits/documentVoice`. The limit is six starts per user in a one-hour window, with a five-second cooldown. A reservation happens before the Vapi request, so a provider failure after that point can consume a start. A blocked request returns `resource-exhausted` with a retry interval.
 
-See the [callable](../functions/src/endpoints/document-voice.ts), [server-side call service](../libs/backend/documents/src/document-voice-service.ts), and [shared request and response types](../libs/shared-types/src/document-voice.ts).
+See the [callable](../functions/src/documents/document-voice.ts), [server-side call service](../libs/backend/documents/src/document-voice-service.ts), and [shared request and response types](../libs/shared-types/src/document-voice.ts).
 
 ### 3. The callable creates the Vapi web call
 

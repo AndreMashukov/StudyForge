@@ -15,6 +15,14 @@ export default defineConfig({
         replacement: path.resolve(__dirname, 'libs/provider-pricing/src/index.ts'),
       },
       {
+        find: '@study-forge/backend-billing',
+        replacement: path.resolve(__dirname, 'libs/backend/billing/src'),
+      },
+      {
+        find: '@study-forge/backend-evaluations',
+        replacement: path.resolve(__dirname, 'libs/backend/evaluations/src'),
+      },
+      {
         find: '@study-forge/backend-core',
         replacement: path.resolve(__dirname, 'libs/backend/core/src'),
       },

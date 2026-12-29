@@ -207,9 +207,7 @@ function rewrite(content, filePath) {
 
 const dirs = [
   join(ROOT, 'libs/backend'),
-  join(ROOT, 'functions/src/endpoints'),
-  join(ROOT, 'functions/src/tasks'),
-  join(ROOT, 'functions/src/lib'),
+  join(ROOT, 'functions/src'),
 ];
 
 let changed = 0;

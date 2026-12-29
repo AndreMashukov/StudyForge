@@ -5,8 +5,8 @@ import { FirestorePaths } from '@study-forge/backend-core/lib/firestore-paths';
 import {
   reserveUsageCredits,
   resolveUserUsageLimitsContext,
-} from '@study-forge/backend-core/services/usage-limits-service';
-import { prepareDailySlideDeckReservation } from '@study-forge/backend-core/services/usage-quota-service';
+} from '@study-forge/backend-billing/usage-limits-service';
+import { prepareDailySlideDeckReservation } from '@study-forge/backend-billing/usage-quota-service';
 import { syncIndexSafely } from '@study-forge/backend-directories/directory-item-index';
 import { GenerationJobPayloadStorage } from './generation-job-payload-storage';
 import {

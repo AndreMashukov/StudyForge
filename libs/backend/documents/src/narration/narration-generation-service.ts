@@ -17,12 +17,12 @@ import {
   reserveUsageCredits,
   reserveUserStorageBytes,
   resolveUserUsageLimitsContext,
-} from '@study-forge/backend-core/services/usage-limits-service';
-import { releaseUserStorageReservation } from '@study-forge/backend-core/services/usage-quota-service';
+} from '@study-forge/backend-billing/usage-limits-service';
+import { releaseUserStorageReservation } from '@study-forge/backend-billing/usage-quota-service';
 import {
   buildProviderCostContext,
   runWithProviderCostContext,
-} from '@study-forge/backend-core/services/provider-cost';
+} from '@study-forge/backend-billing/provider-cost/provider-cost-context';
 import {
   resolveNarrationSpeechRoute,
   synthesizeSpeech,

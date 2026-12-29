@@ -1,10 +1,6 @@
 import sanitizeHtml from 'sanitize-html';
-import {
-  ALLOWED_HTML_TAGS,
-  extractBodyHtml,
-  htmlToReadableText,
-  stripHtmlTags,
-} from '@shared-types';
+import { ALLOWED_HTML_TAGS } from '@shared-types/document-contract';
+import { extractBodyHtml, htmlToReadableText, stripHtmlTags } from '@shared-types/document-text';
 import type { DocumentContentFormat } from '@shared-types';
 
 export {
@@ -12,7 +8,7 @@ export {
   extractBodyHtml,
   htmlToReadableText,
   stripHtmlTags,
-} from '@shared-types';
+} from '@shared-types/document-text';
 
 const SANITIZE_OPTIONS: sanitizeHtml.IOptions = {
   allowedTags: [...ALLOWED_HTML_TAGS],

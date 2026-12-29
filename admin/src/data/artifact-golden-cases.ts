@@ -3,18 +3,20 @@ import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import {
   ARTIFACT_GOLDEN_CASES_COLLECTION,
-  artifactEvaluationQuizSchema,
   artifactGoldenCaseSchema,
   artifactGoldenContentSchema,
   artifactGoldenLabelSchema,
   deriveGoldenChecks,
   joinLessonTexts,
-  resolveDocumentContentFormat,
-  type IArtifactEvaluation,
-  type IArtifactEvaluationQuiz,
   type IArtifactGoldenCase,
   type IArtifactGoldenContent,
-} from '@shared-types';
+} from '@shared-types/artifact-golden-cases';
+import {
+  artifactEvaluationQuizSchema,
+  type IArtifactEvaluation,
+  type IArtifactEvaluationQuiz,
+} from '@shared-types/artifact-evaluations';
+import { resolveDocumentContentFormat } from '@shared-types';
 import { requireAdminSession } from '../auth/session';
 import { getAdminBucket, getAdminFirestore } from '../firebase/admin';
 import {

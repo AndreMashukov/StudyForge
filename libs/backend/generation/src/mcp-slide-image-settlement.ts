@@ -1,7 +1,7 @@
 import { getFirestore, type Transaction } from 'firebase-admin/firestore';
 import { logger } from 'firebase-functions/v2';
 import { FirestorePaths } from '@study-forge/backend-core/lib/firestore-paths';
-import { settleJobUsageReservation } from '@study-forge/backend-core/services/usage-limits-service';
+import { settleJobUsageReservation } from '@study-forge/backend-billing/usage-limits-service';
 import type { GenerationJob } from './generation-jobs';
 
 const retryDelayMs = 15 * 60 * 1000;

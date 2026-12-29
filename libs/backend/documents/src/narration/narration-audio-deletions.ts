@@ -5,7 +5,7 @@ import {
 } from 'firebase-admin/firestore';
 import { logger } from 'firebase-functions/v2';
 import type { NarrationPart } from '@shared-types';
-import { storageUsageDocRef } from '@study-forge/backend-core/services/usage-quota-service';
+import { storageUsageDocRef } from '@study-forge/backend-billing/usage-quota-service';
 import { DocumentService } from '../document-storage';
 
 /**

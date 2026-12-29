@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { IArtifactEvaluationResult } from '@shared-types';
+import type { IArtifactEvaluationResult } from '@shared-types/artifact-evaluations';
 import {
   describeCalls,
   describeTokens,

@@ -92,6 +92,8 @@
     "documents",
     "directories",
     "artifacts",
+    "evaluations",
+    "billing",
     "agent"
   ]
 }

@@ -11,8 +11,8 @@ import {
 import {
   normalizeGeminiUsageMetadata,
   normalizeOpenAiCompatibleUsage,
-  recordLlmProviderResult,
-} from '@study-forge/backend-core/services/provider-cost';
+} from '@study-forge/backend-billing/provider-cost/provider-usage-normalizer';
+import { recordLlmProviderResult } from '@study-forge/backend-billing/provider-cost/provider-cost-recorder';
 import { withLangSmithTrace } from '@study-forge/backend-core/services/langsmith-tracing';
 import type { ResolvedRoute } from './types';
 

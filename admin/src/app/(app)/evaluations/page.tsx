@@ -1,4 +1,4 @@
-import { ARTIFACT_EVALUATION_RUBRIC } from '@shared-types';
+import { ARTIFACT_EVALUATION_RUBRIC } from '@shared-types/artifact-evaluations';
 import Link from 'next/link';
 import {
   ArrowDownToLine,

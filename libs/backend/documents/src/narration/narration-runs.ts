@@ -4,8 +4,8 @@ import { narrationCreditUnits } from '@shared-types';
 import {
   resolveUserUsageLimitsContext,
   settleUsageReservationToCredits,
-} from '@study-forge/backend-core/services/usage-limits-service';
-import { storageUsageDocRef } from '@study-forge/backend-core/services/usage-quota-service';
+} from '@study-forge/backend-billing/usage-limits-service';
+import { storageUsageDocRef } from '@study-forge/backend-billing/usage-quota-service';
 import { DocumentService } from '../document-storage';
 import { unpublishedNarrationUploads } from './narration-planning';
 import { readNarrationRecord } from './narration-store';

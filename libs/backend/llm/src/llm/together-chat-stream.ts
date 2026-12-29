@@ -1,6 +1,6 @@
 import { createStreamingThinkingFilter } from './llm-response-text-utils';
 import type { IProviderUsageUnits } from '@shared-types';
-import { normalizeOpenAiCompatibleUsage } from '@study-forge/backend-core/services/provider-cost';
+import { normalizeOpenAiCompatibleUsage } from '@study-forge/backend-billing/provider-cost/provider-usage-normalizer';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;

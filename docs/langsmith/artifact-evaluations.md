@@ -115,7 +115,7 @@ The TCP and Tzivia cases cover correctly grounded handshake and teardown answers
 ## Verification
 
 ```bash
-NX_DAEMON=false NX_ISOLATE_PLUGINS=false yarn nx run artifacts:test-evaluation --nxIgnoreCycles
+NX_DAEMON=false NX_ISOLATE_PLUGINS=false yarn nx run evaluations:test --nxIgnoreCycles
 NX_DAEMON=false NX_ISOLATE_PLUGINS=false yarn nx run functions:typecheck
 NX_DAEMON=false NX_ISOLATE_PLUGINS=false yarn nx run admin:typecheck
 NX_DAEMON=false NX_ISOLATE_PLUGINS=false yarn nx run functions:build

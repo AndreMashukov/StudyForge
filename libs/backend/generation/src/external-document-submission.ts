@@ -6,7 +6,7 @@ import type {
   IDocumentAgentJobPayload,
 } from '@shared-types';
 import { FirestorePaths } from '@study-forge/backend-core/lib/firestore-paths';
-import { reserveUsageCredits } from '@study-forge/backend-core/services/usage-limits-service';
+import { reserveUsageCredits } from '@study-forge/backend-billing/usage-limits-service';
 import { directoryService } from '@study-forge/backend-directories/directory';
 import {
   syncDocumentDirectoryIndex,
