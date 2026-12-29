@@ -168,6 +168,12 @@ export const artifactEvaluationResultSchema = z.object({
   traceStatus: z.enum(['available', 'missing', 'error']),
   sourceStatus: z.enum(['original', 'current', 'partial', 'missing']),
   sourceHash: z.string().optional(),
+  /**
+   * What the reviewers got, so that a person can judge the same: a hash of the lesson's text, and the
+   * instructions word for word (empty if there were none). Unset if saved before these existed.
+   */
+  lessonHash: z.string().optional(),
+  instructions: z.string().optional(),
   quizHash: z.string().optional(),
   generationModel: z.string().optional(),
   agentModel: z.string().optional(),
@@ -237,22 +243,6 @@ export const artifactEvaluationSchema = z.object({
   feedbackLeaseUntil: z.number().optional(),
   feedbackExecutionId: z.string().optional(),
   feedbackRetryAfter: z.number().optional(),
-  questionReviews: z
-    .record(
-      z.string(),
-      z.object({
-        verdict: z.enum([
-          'key_correct',
-          'key_incorrect',
-          'ambiguous',
-          'insufficient',
-        ]),
-        note: z.string(),
-        reviewedBy: z.string(),
-        reviewedAt: z.string(),
-      }),
-    )
-    .optional(),
   result: artifactEvaluationResultSchema.optional(),
   review: z
     .object({

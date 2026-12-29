@@ -389,6 +389,10 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    match /artifactGoldenCases/{caseId} {
+      allow read, write: if false;
+    }
+
     match /adminSettings/{docId} {
       allow read: if isAuthenticated() && docId == 'featureFlags';
       allow write: if false;

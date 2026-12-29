@@ -18,6 +18,17 @@ describe('Mermaid preview SVG serialization', () => {
       doc.getElementsByTagNameNS('http://www.w3.org/1999/xhtml', 'br'),
     ).toHaveLength(1);
   });
+  it('gives the image the natural size of its diagram', () => {
+    const xml = serializeMermaidSvg(
+      '<svg width="100%" style="max-width: 640px" viewBox="-50 -10 640 80"></svg>',
+    );
+    const svg = new DOMParser().parseFromString(
+      xml,
+      'image/svg+xml',
+    ).documentElement;
+    expect(svg.getAttribute('width')).toBe('640');
+    expect(svg.getAttribute('height')).toBe('80');
+  });
   it('rejects markup without an SVG element', () => {
     expect(() => serializeMermaidSvg('<div>error</div>')).toThrow(
       'Mermaid did not return an SVG',

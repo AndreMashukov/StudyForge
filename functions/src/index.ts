@@ -154,6 +154,7 @@ export {
   requestExternalDiagramQuizEvaluation,
   enqueueRequestedArtifactEvaluation,
 } from './triggers/artifact-evaluations';
+export { syncArtifactGoldenCase } from './triggers/artifact-golden-cases';
 export {
   processArtifactEvaluation,
   reconcileArtifactEvaluationsSchedule,

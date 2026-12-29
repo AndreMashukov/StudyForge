@@ -61,6 +61,7 @@ export * from './rule-always-apply';
 export * from './onboarding';
 export * from './library-search';
 export * from './document-blocks';
+export * from './document-text';
 export * from './flashcard-html';
 export * from './narration';
 export * from './match-quiz-grading';
@@ -2602,5 +2603,6 @@ export type {
 } from './dashboard';
 
 export * from './artifact-evaluations';
+export * from './artifact-golden-cases';
 
 export * from './search-tokenizer';

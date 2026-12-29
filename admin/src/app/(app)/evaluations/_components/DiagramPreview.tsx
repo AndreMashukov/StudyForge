@@ -16,9 +16,19 @@ import { serializeMermaidSvg } from './svg-image';
 let renderQueue = Promise.resolve();
 let initialized = false;
 
-function MermaidOption({ source, label }: { source: string; label: string }) {
+/** Shrinking a large diagram any further would make its labels too small to read. */
+const MIN_LARGE_SCALE = 0.6;
+
+interface IMermaidOptionProps {
+  source: string;
+  label: string;
+  isLarge?: boolean;
+}
+
+function MermaidOption({ source, label, isLarge }: IMermaidOptionProps) {
   const id = useId().replace(/[^a-zA-Z0-9]/g, '');
   const [image, setImage] = useState<string>();
+  const [minWidth, setMinWidth] = useState<number>();
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     let active = true;
@@ -32,6 +42,8 @@ function MermaidOption({ source, label }: { source: string; label: string }) {
           startOnLoad: false,
           securityLevel: 'strict',
           theme: 'neutral',
+          // Otherwise an invalid diagram leaves an error graphic at the end of the page.
+          suppressErrorRendering: true,
         });
         initialized = true;
       }
@@ -50,7 +62,7 @@ function MermaidOption({ source, label }: { source: string; label: string }) {
     };
   }, [source, id]);
   return (
-    <div className="flex min-h-44 items-center justify-center overflow-auto rounded-xl bg-white p-3 text-xs text-slate-600">
+    <div className="flex min-h-44 overflow-auto rounded-xl bg-white p-3 text-xs text-slate-600 *:m-auto">
       {failed ? (
         <span role="alert" className="flex items-center gap-2">
           <TriangleAlert className="size-4" aria-hidden="true" /> Unable to
@@ -61,7 +73,15 @@ function MermaidOption({ source, label }: { source: string; label: string }) {
           src={image}
           alt={`Diagram option ${label}`}
           onError={() => setFailed(true)}
-          className="max-h-96 max-w-full object-contain"
+          onLoad={({ currentTarget }) =>
+            setMinWidth(
+              isLarge
+                ? currentTarget.naturalWidth * MIN_LARGE_SCALE
+                : undefined,
+            )
+          }
+          style={{ minWidth }}
+          className={cn('max-w-full object-contain', !isLarge && 'max-h-96')}
         />
       ) : (
         <span role="status" className="flex items-center gap-2">
@@ -73,15 +93,66 @@ function MermaidOption({ source, label }: { source: string; label: string }) {
   );
 }
 
-export function DiagramPreview({
+interface IDiagramGridProps {
+  diagrams: string[];
+  storedAnswer?: string;
+  judgeAnswer?: string;
+  id?: string;
+  /** One diagram per row, with labels that stay readable. */
+  isLarge?: boolean;
+}
+
+export function DiagramGrid({
   diagrams,
   storedAnswer,
   judgeAnswer,
-}: {
-  diagrams: string[];
-  storedAnswer: string;
-  judgeAnswer?: string;
-}) {
+  id,
+  isLarge,
+}: IDiagramGridProps) {
+  return (
+    <div id={id} className={cn('grid gap-3', !isLarge && 'lg:grid-cols-2')}>
+      {diagrams.map((source, index) => {
+        const letter = 'ABCD'[index] ?? String(index + 1);
+        return (
+          <Card
+            key={index}
+            className={cn(
+              'min-w-0 rounded-xl',
+              letter === judgeAnswer && 'border-primary/60',
+            )}
+          >
+            <CardContent className="space-y-3 p-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="flex size-8 items-center justify-center rounded-lg bg-muted text-sm font-semibold">
+                  {letter}
+                </span>
+                {letter === storedAnswer && (
+                  <Badge variant="outline">Stored key</Badge>
+                )}
+                {letter === judgeAnswer && (
+                  <Badge variant="default">Judge choice</Badge>
+                )}
+              </div>
+              <MermaidOption source={source} label={letter} isLarge={isLarge} />
+              <details className="text-xs">
+                <summary className="cursor-pointer text-muted-foreground hover:text-foreground">
+                  Mermaid source
+                </summary>
+                <pre className="mt-2 whitespace-pre-wrap break-words rounded-lg bg-muted p-3">
+                  {source}
+                </pre>
+              </details>
+            </CardContent>
+          </Card>
+        );
+      })}
+    </div>
+  );
+}
+
+export function DiagramPreview(
+  props: Omit<IDiagramGridProps, 'id' | 'isLarge'>,
+) {
   const [expanded, setExpanded] = useState(false);
   const contentId = useId();
   return (
@@ -94,7 +165,9 @@ export function DiagramPreview({
         onClick={() => setExpanded(!expanded)}
       >
         <Network className="mr-2 size-4" aria-hidden="true" />{' '}
-        {expanded ? 'Hide diagrams' : `Inspect ${diagrams.length} diagrams`}
+        {expanded
+          ? 'Hide diagrams'
+          : `Inspect ${props.diagrams.length} diagrams`}
         <ChevronDown
           className={cn(
             'ml-2 size-4 transition-transform',
@@ -103,45 +176,7 @@ export function DiagramPreview({
           aria-hidden="true"
         />
       </Button>
-      {expanded && (
-        <div id={contentId} className="grid gap-3 lg:grid-cols-2">
-          {diagrams.map((source, index) => {
-            const letter = 'ABCD'[index] ?? String(index + 1);
-            return (
-              <Card
-                key={index}
-                className={cn(
-                  'min-w-0 rounded-xl',
-                  letter === judgeAnswer && 'border-primary/60',
-                )}
-              >
-                <CardContent className="space-y-3 p-3">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="flex size-8 items-center justify-center rounded-lg bg-muted text-sm font-semibold">
-                      {letter}
-                    </span>
-                    {letter === storedAnswer && (
-                      <Badge variant="outline">Stored key</Badge>
-                    )}
-                    {letter === judgeAnswer && (
-                      <Badge variant="default">Judge choice</Badge>
-                    )}
-                  </div>
-                  <MermaidOption source={source} label={letter} />
-                  <details className="text-xs">
-                    <summary className="cursor-pointer text-muted-foreground hover:text-foreground">
-                      Mermaid source
-                    </summary>
-                    <pre className="mt-2 whitespace-pre-wrap break-words rounded-lg bg-muted p-3">
-                      {source}
-                    </pre>
-                  </details>
-                </CardContent>
-              </Card>
-            );
-          })}
-        </div>
-      )}
+      {expanded && <DiagramGrid id={contentId} {...props} />}
     </div>
   );
 }

@@ -39,6 +39,7 @@ const RETRY_ENABLED_WORKERS = new Set([
   'requestCompletedArtifactEvaluation',
   'requestExternalDiagramQuizEvaluation',
   'enqueueRequestedArtifactEvaluation',
+  'syncArtifactGoldenCase',
 ]);
 
 export function newRetryWorkers(functions: IReleasePlan['functions']): IReleasePlan['functions'] {

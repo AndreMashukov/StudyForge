@@ -56,20 +56,55 @@ Each evaluation also records what it took to generate the quiz. The list shows g
 - Cost is calculated from the stored tokens and rates, not copied from the ledger's `costUsd`. The ledger adds reasoning tokens to output tokens, which already include them for every provider except Gemini. The Provider costs page uses the ledger's figure, so it can show a higher cost for the same calls.
 - A dash means the value was not recorded. Use **Evaluate again** to fill in evaluations saved before these fields existed. Quizzes generated before the ledger existed have no tokens or cost.
 
-Use **Evaluate existing quizzes** to queue a backfill of saved diagram quizzes with no evaluation record for the current rubric, including older artifacts with missing generation status. Earlier results remain visible in history, and dashboard aggregates use the current rubric. Re-evaluation creates a separate versioned record and retains prior results. The detail page shows key agreement, answer uniqueness, visual balance, and critic misses separately. Expand a finding to compare the cited option text, the source or instruction, and the explanation. An inconclusive check shows how many questions passed, for example "4 of 5 passed, 1 inconclusive", and lists the others with the reason and any rejected quote. Evaluations saved before reasons were recorded show that none was saved; evaluate again to get one. The Questions tab shows grounding and renders full diagrams on demand. The detail page shows the measured critic time and rounds. It highlights an artifact whose content fingerprint differs from the evaluated version. Human review can record both a quiz disposition and individual question judgments for calibration.
+Use **Evaluate existing quizzes** to queue a backfill of saved diagram quizzes with no evaluation record for the current rubric, including older artifacts with missing generation status. Earlier results remain visible in history, and dashboard aggregates use the current rubric. Re-evaluation creates a separate versioned record and retains prior results. The detail page shows key agreement, answer uniqueness, visual balance, and critic misses separately. Expand a finding to compare the cited option text, the source or instruction, and the explanation. An inconclusive check shows how many questions passed, for example "4 of 5 passed, 1 inconclusive", and lists the others with the reason and any rejected quote. Evaluations saved before reasons were recorded show that none was saved; evaluate again to get one. The Questions tab shows grounding and renders full diagrams on demand. The detail page shows the measured critic time and rounds. It highlights an artifact whose content fingerprint differs from the evaluated version. Human review records a verdict on the whole quiz. Single questions are labeled for the [golden dataset](#golden-dataset).
+
+## Golden dataset
+
+The golden dataset holds quiz questions that a person has checked. It shows how often the automatic reviewers are right, and it is the fixed test for any change to their prompts or models.
+
+Open **AI → Evaluations → Golden dataset** and choose **Label next question**. The questions come from existing evaluations, which do not have to be repeated.
+
+- The page shows the question with its diagrams, the lesson and the instructions, which are the learner's rules and anything they typed. The stored key and the automatic verdicts are left out until the label is saved, so that they cannot sway it. The link on an evaluation's Questions tab is handy for a single question, but there the verdicts are visible first.
+- Quizzes with a reported problem come first, because problems are rarer than good questions. The questions of a quiz stay together, so a lesson has to be read only once.
+- A person has to judge a question by the same lesson and instructions as the automatic reviewers. Every evaluation therefore stores a hash of the lesson's text (`result.lessonHash`) and the instructions word for word (`result.instructions`, without email addresses and credentials). The page shows those instructions, so it does not matter if a rule was edited later.
+- A quiz cannot be labeled if the lesson or the quiz has changed since, if either was deleted, or if they are too long to be stored with a label. The queue leaves such quizzes out, and their pages say why. If the quiz has changed, evaluate it again. If the lesson has changed, that helps only once the generation trace is gone, because until then the reviewers get the original lesson from the trace.
+- If a quiz was evaluated more than once, the queue uses its latest evaluation.
+
+The labeler answers plain questions, such as "Which options are right, going by the lesson?". `deriveGoldenChecks` turns the answers into a pass or fail for each rubric check:
+
+| Check                                              | Fails if                                           |
+| -------------------------------------------------- | -------------------------------------------------- |
+| `source_grounding`                                 | the stored key is not one of the right options     |
+| `unique_answer`                                    | no option is right, or several are                 |
+| `distractor_quality`                               | a wrong option is too easy to rule out             |
+| `visual_clues`                                     | an option stands out by its looks                  |
+| `instruction_adherence`, if there are instructions | the question goes against them                     |
+| `hint_quality`, if there is a hint                 | the hint gives the answer away or misleads         |
+| `pedagogical_quality`                              | the question is unclear or tests no useful concept |
+
+A question whose right answer the labeler cannot tell stays out of the dataset. Aim for about 30 questions with the problem and 30 without it per check. The overview counts both.
+
+Saving a label stores it with a copy of the question, the lesson and the instructions. `syncArtifactGoldenCase` then copies them, without any user IDs, to the private LangSmith dataset **Diagram Quiz: Golden Dataset**. The overview shows **Waiting** until that is done, and **Removing** after a label is removed. If LangSmith cannot be reached, the function keeps trying for 24 hours. After that, save or remove the label again.
+
+- `inputs` has the question, the lesson as the text that the reviewers get, and the instructions. `outputs` has the labeler's answers and the resulting `checks`.
+- `split` is `dev` or `test`. Tune prompts and models on `dev`, and use `test` only for the final check. All questions about a lesson are in the same split, also if it was copied or edited, and a new lesson goes to the smaller split. If a quiz about several lessons connects both splits, everything connected moves to `dev`, because part of it may have been used for tuning already.
+- Changing a label updates its example. The copies stay when the learner changes or deletes the quiz or the lesson.
+- **Remove label** deletes the example, also from earlier versions of the dataset, and then the stored copy.
+- The ID of an example is derived from the ID of its stored copy. LangSmith never frees the ID of a removed example, but an update brings the example back.
 
 ## Storage and credentials
 
-- `artifactEvaluations/{evaluationId}` contains request state, generation outcome, generation time, tokens and cost, rubric/model, evaluator usage, quiz/source fingerprints, evidence references, reviewed excerpts, judge answers, the outcome of each check for each question, gate failures and human reviews.
+- `artifactEvaluations/{evaluationId}` contains request state, generation outcome, generation time, tokens and cost, rubric/model, evaluator usage, quiz/source fingerprints, the instructions, evidence references, reviewed excerpts, judge answers, the outcome of each check for each question, gate failures and human reviews.
 - `artifactEvaluationUsage/{utcDate}` tracks reserved evaluator requests.
+- `artifactGoldenCases/{quizVersionHash}-{questionNumber}` holds a labeled question with a copy of its lesson and instructions. The hash covers the learner, the quiz record and the content of the quiz, so identical quizzes of two learners stay apart.
 - `users/{userId}/llmUsageEvents` is the provider cost ledger. The evaluator reads a generation's calls from it by job ID, or by record ID if there was no job. The first call names the generator of a failed generation, which has no saved quiz.
 - `adminSettings/artifactEvaluationSettings` stores the feature switch, blind-answer and rubric model IDs, daily request limit and retention selection.
 
 These paths deny client SDK reads and writes. All admin access uses authenticated server-side data functions. Generation metadata, the provider cost ledger and the saved quiz are read-only for evaluation code. The evaluator uses a dedicated OpenRouter credential and does not charge learner credits or use a generation-model route.
 
-Before deploying the new Functions, provision the separate Secret Manager secret `ARTIFACT_EVALUATION_OPENROUTER_API_KEY` with an OpenRouter key for the evaluator. `LANGSMITH_API_KEY` is already used by StudyForge and is bound to the evaluation worker for trace reads and feedback. For local emulation, put both in `functions/.secret.local`. Never enable the evaluation switch until the worker is configured.
+Before deploying the new Functions, provision the separate Secret Manager secret `ARTIFACT_EVALUATION_OPENROUTER_API_KEY` with an OpenRouter key for the evaluator. `LANGSMITH_API_KEY` is already used by StudyForge. It is bound to the evaluation worker for trace reads and feedback, and to `syncArtifactGoldenCase`. For local emulation, put both in `functions/.secret.local`. Never enable the evaluation switch until the worker is configured.
 
-The new Firebase Functions are `requestCompletedArtifactEvaluation`, `requestExternalDiagramQuizEvaluation`, `enqueueRequestedArtifactEvaluation`, `processArtifactEvaluation`, and `reconcileArtifactEvaluationsSchedule`. Deploy Firestore rules and these functions together with the admin application using the existing release workflow. The default disabled flag allows staging the release independently of enabling evaluation traffic.
+The new Firebase Functions are `requestCompletedArtifactEvaluation`, `requestExternalDiagramQuizEvaluation`, `enqueueRequestedArtifactEvaluation`, `processArtifactEvaluation`, `reconcileArtifactEvaluationsSchedule`, and `syncArtifactGoldenCase`. Deploy Firestore rules and these functions together with the admin application using the existing release workflow. The default disabled flag allows staging the release independently of enabling evaluation traffic.
 
 The judges work from Mermaid source and the process trace. Admin renders diagrams for human inspection.
 

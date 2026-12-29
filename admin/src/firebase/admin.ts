@@ -62,6 +62,22 @@ export function getAdminFirestore(): admin.firestore.Firestore {
   return getAdminApp().firestore();
 }
 
+/** The Storage emulator only knows buckets by their older `.appspot.com` name. */
+export function getAdminBucket() {
+  const name =
+    process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET ||
+    `${getProjectId()}.firebasestorage.app`;
+  if (!isEmulatorMode()) {
+    return getAdminApp().storage().bucket(name);
+  }
+  if (!process.env.FIREBASE_STORAGE_EMULATOR_HOST) {
+    process.env.FIREBASE_STORAGE_EMULATOR_HOST = '127.0.0.1:9199';
+  }
+  return getAdminApp()
+    .storage()
+    .bucket(name.replace('.firebasestorage.app', '.appspot.com'));
+}
+
 export function isAdminUsingFirebaseEmulator(): boolean {
   return isEmulatorMode();
 }

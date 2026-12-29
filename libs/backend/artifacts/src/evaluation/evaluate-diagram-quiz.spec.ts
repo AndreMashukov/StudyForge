@@ -1,6 +1,11 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { Timestamp } from 'firebase-admin/firestore';
-import { ARTIFACT_EVALUATION_RUBRIC, type IArtifactEvaluation } from '@shared-types';
+import {
+  ARTIFACT_EVALUATION_RUBRIC,
+  joinLessonTexts,
+  type IArtifactEvaluation,
+} from '@shared-types';
 
 const mocks = vi.hoisted(() => ({
   get: vi.fn(),
@@ -49,6 +54,7 @@ import {
   quizEvaluationHash,
 } from './evaluate-diagram-quiz';
 import type { IEvaluationQuestion } from './evaluation-judge';
+import { ARTIFACT_PIPELINE_STATE_KEYS } from '../artifact-pipeline-state-keys';
 
 const now = '2026-12-01T00:00:00Z';
 const evaluation: IArtifactEvaluation = {
@@ -385,5 +391,86 @@ describe('post-generation artifact evaluation', () => {
     expect(result.generationDurationMs).toBe(180_000);
     expect(result.generationUsage).toEqual(generationUsage);
     expect(result.generationModel).toBe('Together: vendor/first-call');
+  });
+
+  describe('what the reviewers got', () => {
+    const hashText = (text: string) =>
+      createHash('sha256').update(text).digest('hex');
+    /** The lessons have changed since the quiz was generated. */
+    const evaluate = (context?: object) => {
+      mockDetailedRubric();
+      mocks.request.mockRejectedValue(new Error('Provider unavailable'));
+      mocks.schemaGate.mockResolvedValue([]);
+      mocks.runGates.mockResolvedValue({ passed: true, failures: [] });
+      mocks.getDocumentContent.mockImplementation(
+        async (_userId: string, id: string) => `Current ${id}`,
+      );
+      mocks.get.mockResolvedValue({
+        exists: true,
+        data: () => ({
+          title: 'Quiz',
+          documentIds: ['one', 'two'],
+          questions: [
+            {
+              question: 'Which diagram?',
+              diagrams: ['A', 'B', 'C', 'D'],
+              correctAnswer: 0,
+            },
+          ],
+        }),
+      });
+      mocks.queryRuns.mockImplementation(async function* () {
+        yield {
+          id: 'run',
+          name: 'diagram-quiz',
+          trace_id: 'run',
+          start_time: now,
+          end_time: now,
+          metadata: { userId: 'user', recordId: 'quiz' },
+          outputs: { [ARTIFACT_PIPELINE_STATE_KEYS.context]: context },
+        };
+      });
+      return evaluateDiagramQuiz({
+        evaluation,
+        apiKey: 'test-key',
+        langsmithKey: context ? 'test-key' : '',
+      });
+    };
+
+    it('is stored with the result, without email addresses', async () => {
+      const result = await evaluate({
+        sourceContent: { title: 'Tea', content: 'Original text' },
+        enhancedPrompt: 'Ask me@example.com.\n\nUse short labels.',
+      });
+      expect(result.sourceStatus).toBe('original');
+      expect(result.lessonHash).toBe(hashText('Original text'));
+      expect(result.instructions).toBe('Ask [email].\n\nUse short labels.');
+    });
+
+    it('is the current text of all lessons once the trace is gone', async () => {
+      const result = await evaluate();
+      expect(result.sourceStatus).toBe('current');
+      const text = 'Current one\n\n---\n\nCurrent two';
+      expect(result.lessonHash).toBe(hashText(text));
+      expect(result.instructions).toBe('');
+      const [item] = mocks.rubric.mock.lastCall?.[2] ?? [];
+      expect(item.normalizedSource).toBe('Current one --- Current two');
+      // The admin app works out the same text to recognize the lessons.
+      expect(
+        joinLessonTexts([
+          { content: 'Current one', contentFormat: 'markdown' },
+          { content: 'Current two', contentFormat: 'markdown' },
+        ]),
+      ).toBe(text);
+    });
+
+    it('leaves out instructions that could make the record too large', async () => {
+      const result = await evaluate({
+        sourceContent: { title: 'Tea', content: 'Original text' },
+        enhancedPrompt: 'x'.repeat(100_001),
+      });
+      expect(result.instructions).toBeUndefined();
+      expect(result.lessonHash).toBe(hashText('Original text'));
+    });
   });
 });

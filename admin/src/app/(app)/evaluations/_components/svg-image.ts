@@ -5,6 +5,13 @@ export function serializeMermaidSvg(markup: string): string {
     .querySelector('svg');
   if (!svg) throw new Error('Mermaid did not return an SVG');
 
+  // Mermaid sizes its SVG to fill the page. As an image it needs its natural size.
+  const [, , width, height] = svg.getAttribute('viewBox')?.split(/\s+/) ?? [];
+  if (width && height) {
+    svg.setAttribute('width', width);
+    svg.setAttribute('height', height);
+  }
+
   // HTML inside foreignObject can have literal, non-namespaced xmlns attributes.
   // XMLSerializer adds the correct namespace declarations from the DOM itself.
   for (const element of [svg, ...Array.from(svg.querySelectorAll('*'))]) {

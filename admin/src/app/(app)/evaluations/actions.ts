@@ -6,7 +6,6 @@ import {
   queueArtifactReevaluation,
   queueUnevaluatedDiagramQuizzes,
   reviewArtifactEvaluation,
-  reviewArtifactEvaluationQuestion,
   readArtifactEvaluationSettings,
   saveArtifactEvaluationSettings,
 } from '@admin/data/artifact-evaluations';
@@ -43,16 +42,4 @@ export async function reviewEvaluationAction(id: string, form: FormData) {
   });
   revalidatePath(`/evaluations/${id}`);
   revalidatePath('/evaluations');
-}
-
-export async function reviewQuestionAction(
-  id: string,
-  questionIndex: number,
-  form: FormData,
-) {
-  await reviewArtifactEvaluationQuestion(id, questionIndex, {
-    verdict: form.get('verdict'),
-    note: form.get('note'),
-  });
-  revalidatePath(`/evaluations/${id}`);
 }

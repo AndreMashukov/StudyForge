@@ -63,6 +63,13 @@ export async function listArtifactEvaluations(): Promise<
   });
 }
 
+/** Changes whenever the evaluated parts of a quiz change. */
+export function hashEvaluatedQuiz(quiz: IArtifactEvaluationQuiz): string {
+  return createHash('sha256')
+    .update(serializeArtifactEvaluationQuiz(quiz))
+    .digest('hex');
+}
+
 export async function readArtifactEvaluation(id: string): Promise<{
   evaluation: IAdminArtifactEvaluation;
   quiz: IArtifactEvaluationQuiz | null;
@@ -82,18 +89,13 @@ export async function readArtifactEvaluation(id: string): Promise<{
     .doc(record.recordId)
     .get();
   const quiz = artifactEvaluationQuizSchema.safeParse(snapshot.data());
-  const hash = quiz.success
-    ? createHash('sha256')
-        .update(serializeArtifactEvaluationQuiz(quiz.data))
-        .digest('hex')
-    : undefined;
   return {
     evaluation: { ...record, id },
     quiz: quiz.success ? quiz.data : null,
     quizChanged: Boolean(
       quiz.success &&
         record.result?.quizHash &&
-        record.result.quizHash !== hash,
+        record.result.quizHash !== hashEvaluatedQuiz(quiz.data),
     ),
     quizMissing: !snapshot.exists,
   };
@@ -291,41 +293,6 @@ export async function listArtifactEvaluationHistory(
         : [];
     })
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-}
-
-export async function reviewArtifactEvaluationQuestion(
-  id: string,
-  questionIndex: number,
-  input: unknown,
-): Promise<void> {
-  const actor = await requireAdminSession();
-  const index = z.number().int().nonnegative().parse(questionIndex);
-  const review = z
-    .object({
-      verdict: z.enum([
-        'key_correct',
-        'key_incorrect',
-        'ambiguous',
-        'insufficient',
-      ]),
-      note: z.string().max(2000),
-    })
-    .parse(input);
-  const ref = evaluationCollection().doc(id);
-  await getAdminFirestore().runTransaction(async (transaction) => {
-    const evaluation = artifactEvaluationSchema.parse(
-      (await transaction.get(ref)).data(),
-    );
-    if (!evaluation.result || index >= evaluation.result.questionCount)
-      throw new Error('Question evaluation unavailable');
-    transaction.update(ref, {
-      [`questionReviews.${index}`]: {
-        ...review,
-        reviewedBy: actor.uid,
-        reviewedAt: new Date().toISOString(),
-      },
-    });
-  });
 }
 
 /** Coverage includes every eligible stored quiz, even when no evaluation has been requested. */

@@ -4,6 +4,7 @@ import {
   ArrowDownToLine,
   ArrowLeft,
   ArrowRight,
+  Award,
   BadgeCheck,
   CircleDollarSign,
   ClipboardCheck,
@@ -196,12 +197,20 @@ export default async function EvaluationsPage({
           title="Evaluations"
           description="Monitor diagram quiz quality and review generation results."
         />
-        <form action={backfillEvaluationsAction}>
-          <SubmitButton disabled={!settings.enabled}>
-            <ArrowDownToLine className="mr-2 size-4" aria-hidden="true" />{' '}
-            Evaluate existing quizzes
-          </SubmitButton>
-        </form>
+        <div className="flex flex-wrap gap-2">
+          <Link
+            href="/evaluations/golden-dataset"
+            className={buttonVariants({ variant: 'outline' })}
+          >
+            <Award className="mr-2 size-4" aria-hidden="true" /> Golden dataset
+          </Link>
+          <form action={backfillEvaluationsAction}>
+            <SubmitButton disabled={!settings.enabled}>
+              <ArrowDownToLine className="mr-2 size-4" aria-hidden="true" />{' '}
+              Evaluate existing quizzes
+            </SubmitButton>
+          </form>
+        </div>
       </div>
       <EvaluationSettings key={JSON.stringify(settings)} settings={settings} />
       {filters.queued && /^\d+$/.test(filters.queued) && (

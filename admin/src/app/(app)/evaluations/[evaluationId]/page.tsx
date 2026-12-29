@@ -3,7 +3,6 @@ import Link from 'next/link';
 import {
   ArrowLeft,
   BadgeCheck,
-  CheckCircle2,
   ChevronRight,
   CircleDollarSign,
   ExternalLink,
@@ -31,8 +30,6 @@ import {
   CardDescription,
 } from '@admin/components/ui/Card';
 import { buttonVariants } from '@admin/components/ui/Button';
-import { Input } from '@admin/components/ui/Input';
-import { Label } from '@admin/components/ui/Label';
 import { LinkTabs } from '@admin/components/ui/LinkTabs';
 import { MetricCard } from '@admin/components/ui/MetricCard';
 import { SelectField } from '@admin/components/ui/SelectField';
@@ -51,10 +48,10 @@ import {
   readArtifactEvaluationSettings,
   listArtifactEvaluationHistory,
 } from '@admin/data/artifact-evaluations';
+import { listLabeledQuestions } from '@admin/data/artifact-golden-cases';
 import {
   reevaluateAction,
   reviewEvaluationAction,
-  reviewQuestionAction,
 } from '../actions';
 import { EvaluationStatus } from '../_components/EvaluationStatus';
 import { DiagramPreview } from '../_components/DiagramPreview';
@@ -66,6 +63,7 @@ import {
   formatTokens,
   formatUsd,
 } from '../_components/generation-metrics';
+import { describeRubricCheck } from '../_components/rubric-labels';
 import {
   countUsableQuestions,
   describeInconclusiveCheck,
@@ -137,13 +135,6 @@ function verdictTone(choice: string): StatusTone {
   if (['unclear', 'mixed'].includes(choice)) return 'warning';
   return 'neutral';
 }
-
-const RUBRIC_LABELS: Record<string, string> = {
-  critic_quality: 'Critic misses',
-  source_grounding: 'Source grounding',
-  unique_answer: 'Answer uniqueness',
-  visual_clues: 'Visual balance',
-};
 
 interface IFindingEvidenceProps {
   finding: IArtifactEvaluationFinding;
@@ -270,7 +261,7 @@ function Rubric({ values, result, traceUrl, evaluationId }: IRubricProps) {
         <div key={key} className="space-y-2 py-3 first:pt-0 last:pb-0">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <p className="text-sm font-medium capitalize">
-              {RUBRIC_LABELS[key] ?? key.replace(/_\d+$/, '').replaceAll('_', ' ')}
+              {describeRubricCheck(key)}
             </p>
             <div className="flex items-center gap-2">
               {answer.choice === 'unclear' ? (
@@ -429,6 +420,8 @@ export default async function ArtifactEvaluationDetailPage({
           evaluation.recordId,
         )
       : [];
+  const labeledQuestions =
+    tab === 'questions' ? await listLabeledQuestions(evaluation) : [];
   const answers = result?.questions ?? [];
   const matches = answers.filter((question) => question.matches).length;
   const blockers =
@@ -845,7 +838,7 @@ export default async function ArtifactEvaluationDetailPage({
           />
           {Array.from({ length: questionCount }, (_, index) => {
             const question = quizChanged ? undefined : quiz?.questions[index];
-            const review = evaluation.questionReviews?.[String(index)];
+            const isLabeled = labeledQuestions.includes(index);
             const judged = answers.find(
               (entry) => entry.questionIndex === index,
             );
@@ -877,8 +870,8 @@ export default async function ArtifactEvaluationDetailPage({
                           {judged.matches ? 'Agrees' : 'Needs review'}
                         </StatusBadge>
                       )}
-                      {review && (
-                        <StatusBadge tone="info">Reviewed</StatusBadge>
+                      {isLabeled && (
+                        <StatusBadge tone="info">Labeled</StatusBadge>
                       )}
                     </div>
                   </div>
@@ -938,7 +931,7 @@ export default async function ArtifactEvaluationDetailPage({
                   )}
                   {findings.map(({ criterion, finding }, index) => (
                     <div key={index} className="space-y-2 text-xs text-muted-foreground">
-                      <p className="font-medium capitalize">{RUBRIC_LABELS[criterion] ?? criterion.replaceAll('_', ' ')}</p>
+                      <p className="font-medium capitalize">{describeRubricCheck(criterion)}</p>
                       <FindingEvidence finding={finding} />
                     </div>
                   ))}
@@ -950,58 +943,18 @@ export default async function ArtifactEvaluationDetailPage({
                       judgeAnswer={judged?.answer.choice}
                     />
                   )}
-                  {review && (
-                    <p className="flex items-center gap-2 text-xs text-muted-foreground">
-                      <CheckCircle2 className="size-4 text-primary" /> Human
-                      review · {review.verdict.replaceAll('_', ' ')} ·{' '}
-                      {dateTime(review.reviewedAt)}
-                    </p>
-                  )}
-                  {question && result && (
-                    <form
-                      action={reviewQuestionAction.bind(
-                        null,
-                        evaluationId,
-                        index,
-                      )}
-                      className="grid gap-3 border-t border-border/60 pt-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto] sm:items-end"
-                    >
-                      <SelectField
-                        name="verdict"
-                        label="Human judgment"
-                        defaultValue={review?.verdict ?? 'key_correct'}
-                        options={[
-                          { value: 'key_correct', label: 'Stored key correct' },
-                          {
-                            value: 'key_incorrect',
-                            label: 'Stored key incorrect',
-                          },
-                          {
-                            value: 'ambiguous',
-                            label: 'Multiple correct options',
-                          },
-                          {
-                            value: 'insufficient',
-                            label: 'Insufficient evidence',
-                          },
-                        ]}
-                      />
-                      <div className="min-w-0 space-y-1.5">
-                        <Label htmlFor={`question-note-${index}`}>
-                          Evidence or notes
-                        </Label>
-                        <Input
-                          id={`question-note-${index}`}
-                          name="note"
-                          defaultValue={review?.note ?? ''}
-                          maxLength={2000}
-                          placeholder="Add evidence or notes…"
-                        />
-                      </div>
-                      <SubmitButton variant="outline">
-                        Save judgment
-                      </SubmitButton>
-                    </form>
+                  {result && (question || isLabeled) && (
+                    <div className="border-t border-border/60 pt-4">
+                      <Link
+                        href={`/evaluations/golden-dataset/${evaluationId}/${index + 1}`}
+                        className={buttonVariants({
+                          variant: 'outline',
+                          size: 'sm',
+                        })}
+                      >
+                        {isLabeled ? 'Edit label' : 'Label for the golden dataset'}
+                      </Link>
+                    </div>
                   )}
                 </CardContent>
               </Card>

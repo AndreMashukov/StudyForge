@@ -33,6 +33,7 @@ import {
   type IEvaluationReference,
   type IEvaluatorUsage,
 } from './evaluation-judge';
+import { deterministicUuid } from './deterministic-uuid';
 import { reserveEvaluationRequests } from './evaluation-store';
 import { readGenerationCalls } from './generation-usage';
 import {
@@ -59,6 +60,8 @@ const recordTimesSchema = z.object({
 });
 const LETTERS = ['A', 'B', 'C', 'D'];
 const QUIZ_EVALUATION_BATCH_SIZE = 8;
+/** Keeps the record well below Firestore's limit of 1 MiB. */
+const MAX_STORED_INSTRUCTIONS_BYTES = 100_000;
 const TRAJECTORY_QUESTIONS = {
   repair_effect: choice(
     'Compare generated and repaired drafts. Did repair resolve defects without adding material defects?',
@@ -590,7 +593,9 @@ export async function evaluateDiagramQuiz({
         );
         if (available.length) {
           source = available;
-          sourceText = available.join('\n\n---\n\n');
+          sourceText = available
+            .map(({ content }) => content)
+            .join('\n\n---\n\n');
           result.sourceStatus =
             available.length === documentIds.length ? 'current' : 'partial';
           result.sourceHash = hash(available);
@@ -600,6 +605,13 @@ export async function evaluateDiagramQuiz({
         result.issues.push(
           'Original source snapshot unavailable; current source used when accessible',
         );
+      if (sourceText)
+        result.lessonHash = createHash('sha256')
+          .update(sourceText)
+          .digest('hex');
+      const instructions = redactEvaluationText(context?.enhancedPrompt ?? '');
+      if (Buffer.byteLength(instructions) <= MAX_STORED_INSTRUCTIONS_BYTES)
+        result.instructions = instructions;
       // Gates may sanitize drafts. Run them on a detached copy only.
       const gateDraft: IDiagramQuizDraft = structuredClone(draft);
       const gateContext: ArtifactAgentContext = {
@@ -748,12 +760,6 @@ export async function evaluateDiagramQuiz({
   return result;
 }
 
-/** Deterministic UUID per evaluation and metric makes feedback retries idempotent. */
-function feedbackId(evaluationId: string, metric: string): string {
-  const value = hash(`${evaluationId}/${metric}`).slice(0, 32);
-  return `${value.slice(0, 8)}-${value.slice(8, 12)}-5${value.slice(13, 16)}-8${value.slice(17, 20)}-${value.slice(20)}`;
-}
-
 export async function publishEvaluationFeedback(
   evaluationId: string,
   evaluation: IArtifactEvaluation,
@@ -779,7 +785,7 @@ export async function publishEvaluationFeedback(
       comment: string,
     ) => {
       const metric = `${prefix}.${name}`;
-      const id = feedbackId(evaluationId, metric);
+      const id = deterministicUuid(`${evaluationId}/${metric}`);
       if (existing.has(id)) return;
       await client.createFeedback({
         runId,
