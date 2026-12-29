@@ -67,8 +67,11 @@ export default defineConfig({
     ],
   },
   test: {
-    // Own folder: parallel CI test runs from the repo root must not share coverage/.tmp.
-    coverage: { reportsDirectory: 'coverage/backend' },
+    // Default for standalone runs. Nx test targets override this with separate
+    // report directories so their parallel coverage collection cannot collide.
+    coverage: {
+      reportsDirectory: process.env.VITEST_BACKEND_COVERAGE_DIRECTORY ?? 'coverage/backend',
+    },
     environment: 'node',
     include: [
       'libs/backend/**/*.spec.ts',

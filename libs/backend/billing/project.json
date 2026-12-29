@@ -12,7 +12,8 @@
     "test": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "vitest run --config vitest.backend.config.ts libs/backend/billing/src"
+        "command": "vitest run --config vitest.backend.config.ts libs/backend/billing/src",
+        "env": { "VITEST_BACKEND_COVERAGE_DIRECTORY": "coverage/backend-billing" }
       }
     }
   }
