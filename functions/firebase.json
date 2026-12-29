@@ -4,7 +4,13 @@
       "source": ".",
       "codebase": "default",
       "runtime": "nodejs22",
-      "ignore": ["node_modules", ".git", "support"],
+      "ignore": ["node_modules", ".git", "support", "ai"],
+      "region": "asia-east1"
+    },
+    {
+      "source": "ai",
+      "codebase": "ai",
+      "runtime": "nodejs22",
       "region": "asia-east1"
     },
     {

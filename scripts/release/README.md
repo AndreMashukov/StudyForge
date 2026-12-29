@@ -5,7 +5,7 @@
 | Event | What runs |
 |---|---|
 | PR → `main` | Plan only. A sticky PR comment shows the **Release plan** or why it was skipped. |
-| push → `main` | test → plan → deploy, unattended. Mobile-only and admin-only changes run the affected tests and skip production planning and deployment (admin deploys through Firebase App Hosting). When the plan skips every target, the deploy job does not start. |
+| push → `main` | test and plan → prepare → parallel function deployments → finish, unattended. Mobile-only and admin-only changes run the affected tests and skip production planning and deployment (admin deploys through Firebase App Hosting). When the plan skips every target, production jobs do not start. |
 | `workflow_dispatch` | Same as push. `deploy_all=true` skips the LLM and ships everything. |
 
 The no-production check uses the same Git range as the planner. It skips production
@@ -44,11 +44,13 @@ facts.ts  ── deterministic ──►  facts.json  ──►  plan.ts ──�
 
 ## Deploy order
 
-Each step runs only if the previous one succeeded. There's no automatic rollback. Re-running the latest run is safe; re-running an older run fails before deploying, because the run for the newer commit covers its changes.
+Preparation builds and validates everything first, then uploads the compiled artifacts for the same release revision. Production changes start after those artifacts are available. The function matrix contains one job per affected codebase, with at most two running concurrently. Each job uses batches of at most ten selected functions. A batch failure stops that lane, the remaining lanes can finish, and IAM, post-functions migrations and Hosting require every function lane to succeed. Rules and migrations run once per release. Releases with zero selected functions skip the matrix and can proceed to the finish job.
+
+There's no automatic rollback. Re-running the latest run is safe; re-running an older run fails before deploying, because the run for the newer commit covers its changes. The revision guard also runs on retried matrix and finish jobs, which may reuse the successful prepare job.
 
 1. Rules and indexes. Index builds aren't awaited, and indexes are never deleted.
 2. `pre-functions` migrations: dry-run, then `--write`, then the ledger entry.
-3. Functions, using explicit selectors such as `--only functions:default:healthCheck,functions:support:supportCommandCdc`.
+3. Functions, using explicit codebase-qualified selectors such as `--only functions:ai:generateQuiz`. New retry-enabled event workers deploy in separate forced batches before the regular batches in their codebase.
 4. IAM grants.
 5. `post-functions` migrations.
 6. Platform agent knowledge, when `docs/workspace-agent-knowledge-base.md` changed. The release publishes the Markdown to Firestore and waits for `indexPlatformAgentKnowledgeDocument` to index that revision.
@@ -58,7 +60,13 @@ Set the `RELEASE_WORKSPACE_KNOWLEDGE_DOCUMENT_ID` Actions secret in the `product
 
 ## Functions codebases
 
-The default codebase builds from `functions/src/index.ts`. The support codebase builds the six Support CDC triggers from `functions/support/src/index.ts` and uses its own runtime package and lockfile. The release compares JavaScript for each exported function at the base and head, including the initialization code from its entry point. When the compiled output differs, the comparison ignores the order of uniquely named, hoisted top-level function declarations while preserving declaration bodies, other statement order, and the directive prologue. PR previews show the previous file-level graph count alongside the comparison.
+| Codebase | Entry point | Functions |
+|---|---|---|
+| `default` | `functions/src/index.ts` | Account, billing, API, library search and health |
+| `ai` | `functions/ai/src/index.ts` | Generation, document processing, agents and artifact evaluations |
+| `support` | `functions/support/src/index.ts` | Support CDC |
+
+Each codebase has its own runtime package, lockfile and built bundle. The shared Nx build compiles the codebases concurrently. The release compares JavaScript for each exported function at the base and head, including the initialization code from its entry point. When the compiled output differs, the comparison ignores the order of uniquely named, hoisted top-level function declarations while preserving declaration bodies, other statement order, and the directive prologue. PR previews show the previous file-level graph count alongside the comparison.
 
 Changes to runtime dependencies or deployment configuration select the affected codebase. Changes to shared build inputs still select all codebases.
 
@@ -87,3 +95,5 @@ yarn release:test && yarn release:typecheck
 ```
 
 `--offline` skips the GCP reads, so "new function" detection and pending migrations are best-effort.
+
+For local Firebase emulation, `functions:serve` links the existing local Functions environment and secret files into the AI codebase when it has no override of its own. For a direct `firebase emulators:start`, run `node functions/scripts/link-ai-emulator-env.mjs` first.

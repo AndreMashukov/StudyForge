@@ -35,7 +35,12 @@ async function withSourceAt<T>(
     runOrThrow('tar', ['-xf', archive, '-C', directory]);
     // root-dependencies.ts checks package and toolchain changes. Both sides of
     // the source comparison deliberately resolve the same installed packages.
-    for (const dependencyDirectory of ['node_modules', 'functions/node_modules']) {
+    const dependencyDirectories = new Set([
+      'node_modules',
+      'functions/node_modules',
+      ...readCodebases(checkout).map(({ source }) => join(source, 'node_modules')),
+    ]);
+    for (const dependencyDirectory of dependencyDirectories) {
       const target = resolve(checkout, dependencyDirectory);
       const link = join(directory, dependencyDirectory);
       if (existsSync(target) && existsSync(dirname(link))) symlinkSync(target, link, 'dir');

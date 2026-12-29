@@ -2,10 +2,10 @@
 # Design: docs/adr/009-llm-proposed-release-plan.md · scripts/release/README.md
 #
 #   pull_request → main : plan only; posts the Release plan as a sticky PR comment
-#   push → main         : test → plan → deploy (unattended)
+#   push → main         : test → plan → prepare → deploy codebases → finish (unattended)
 #   workflow_dispatch   : same as push; deploy_all=true skips the LLM and ships everything
 #   mobile/admin-only   : skip production planning and deploy (admin ships via Firebase App Hosting)
-#   all-skip plan       : the deploy job does not start (a skipped job still counts as a successful run)
+#   all-skip plan       : production jobs do not start (a skipped job still counts as a successful run)
 name: Release
 
 on:
@@ -60,6 +60,12 @@ jobs:
       - run: yarn install --frozen-lockfile --ignore-engines
         working-directory: functions
 
+      - run: yarn install --frozen-lockfile --ignore-engines
+        working-directory: functions/ai
+
+      - run: yarn install --frozen-lockfile --ignore-engines
+        working-directory: functions/support
+
       - name: Install mobile dependencies
         run: yarn install --frozen-lockfile --ignore-engines
         working-directory: mobile-capture
@@ -83,6 +89,7 @@ jobs:
       web: ${{ steps.outputs.outputs.web }}
       rules: ${{ steps.outputs.outputs.rules }}
       functions: ${{ steps.outputs.outputs.functions }}
+      function_matrix: ${{ steps.outputs.outputs.function_matrix }}
       iam: ${{ steps.outputs.outputs.iam }}
       migrations_pre: ${{ steps.outputs.outputs.migrations_pre }}
       migrations_post: ${{ steps.outputs.outputs.migrations_post }}
@@ -138,6 +145,10 @@ jobs:
       - if: steps.scope.outputs.no_production == 'false'
         run: yarn install --frozen-lockfile --ignore-engines
         working-directory: functions
+
+      - if: steps.scope.outputs.no_production == 'false'
+        run: yarn install --frozen-lockfile --ignore-engines
+        working-directory: functions/ai
 
       - if: steps.scope.outputs.no_production == 'false'
         run: yarn install --frozen-lockfile --ignore-engines
@@ -202,8 +213,9 @@ jobs:
           # The deploy job can't run without the plan — fail here, not with a warning.
           if-no-files-found: error
           retention-days: 30
+          overwrite: true
 
-  deploy:
+  prepare-deploy:
     needs: [test, plan]
     if: >-
       github.event_name != 'pull_request' &&
@@ -231,6 +243,9 @@ jobs:
         working-directory: functions
 
       - run: yarn install --frozen-lockfile --ignore-engines
+        working-directory: functions/ai
+
+      - run: yarn install --frozen-lockfile --ignore-engines
         working-directory: functions/support
 
       - uses: actions/download-artifact@v4
@@ -242,6 +257,10 @@ jobs:
       - name: Build functions
         if: needs.plan.outputs.functions == 'true'
         run: yarn nx run functions:build
+
+      - name: Verify built function exports
+        if: needs.plan.outputs.functions == 'true'
+        run: yarn --silent tsx scripts/release/execute.ts functions --validate-only --plan .release/plan.json
 
       - name: Build web app
         if: needs.plan.outputs.web == 'true'
@@ -256,6 +275,39 @@ jobs:
           NX_PUBLIC_GEMINI_API_KEY: ${{ secrets.NX_PUBLIC_GEMINI_API_KEY }}
           NX_PUBLIC_FIREBASE_APPCHECK_SITE_KEY: ${{ secrets.NX_PUBLIC_FIREBASE_APPCHECK_SITE_KEY }}
           NX_PUBLIC_DOCUMENT_VOICE_ENABLED: ${{ vars.NX_PUBLIC_DOCUMENT_VOICE_ENABLED }}
+
+      # Archive only compiled deployment files. All lanes use this exact build.
+      - name: Archive built functions
+        if: needs.plan.outputs.functions == 'true'
+        run: >-
+          tar -czf .release/functions-build.tar.gz
+          functions/lib/src/index.js functions/lib/src/index.js.map
+          functions/ai/lib/src/index.js functions/ai/lib/src/index.js.map
+          functions/support/lib/src/index.js functions/support/lib/src/index.js.map
+
+      - uses: actions/upload-artifact@v4
+        if: needs.plan.outputs.functions == 'true'
+        with:
+          name: release-functions-build
+          path: .release/functions-build.tar.gz
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 30
+          overwrite: true
+
+      - name: Archive built web app
+        if: needs.plan.outputs.web == 'true'
+        run: tar -czf .release/web-build.tar.gz dist/web
+
+      - uses: actions/upload-artifact@v4
+        if: needs.plan.outputs.web == 'true'
+        with:
+          name: release-web-build
+          path: .release/web-build.tar.gz
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 30
+          overwrite: true
 
       # Deploy identity — WIF trust only accepts refs/heads/main.
       - uses: google-github-actions/auth@v2
@@ -285,9 +337,140 @@ jobs:
         if: needs.plan.outputs.migrations_pre == 'true'
         run: yarn --silent tsx scripts/release/execute.ts migrations --phase pre-functions --plan .release/plan.json
 
-      - name: 3. Functions
-        if: needs.plan.outputs.functions == 'true'
-        run: yarn --silent tsx scripts/release/execute.ts functions --plan .release/plan.json
+  deploy-functions:
+    needs: [plan, prepare-deploy]
+    if: needs.prepare-deploy.result == 'success' && needs.plan.outputs.functions == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix: ${{ fromJSON(needs.plan.outputs.function_matrix) }}
+    name: Deploy functions (${{ matrix.codebase }})
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'yarn'
+
+      - run: yarn install --frozen-lockfile --ignore-engines
+
+      - name: Install selected codebase runtime dependencies
+        run: yarn install --frozen-lockfile --ignore-engines
+        working-directory: ${{ matrix.source }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-plan
+          path: .release/
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-functions-build
+          path: .release/
+
+      - name: Restore built functions
+        run: tar -xzf .release/functions-build.tar.gz
+
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_RELEASE_SA }}
+
+      # The initial prepare job guards the revision. A rerun of failed jobs can
+      # skip prepare, so repeat the guard before touching production on a retry.
+      - name: Refuse a superseded revision on rerun
+        if: github.run_attempt > 1
+        run: |
+          git fetch --quiet --depth=1 origin main
+          tip="$(git rev-parse FETCH_HEAD)"
+          if [ "$tip" != "$GITHUB_SHA" ]; then
+            echo "::error::main is at ${tip}, this run is for ${GITHUB_SHA}."
+            exit 1
+          fi
+
+      - name: 3. Deploy selected functions
+        env:
+          CODEBASE: ${{ matrix.codebase }}
+        run: yarn --silent tsx scripts/release/execute.ts functions --codebase "$CODEBASE" --plan .release/plan.json
+
+  finish-deploy:
+    needs: [plan, prepare-deploy, deploy-functions]
+    # A rules/migrations/web-only release has no function matrix. Only that
+    # intentional skip may satisfy the deployment barrier.
+    if: >-
+      always() && !cancelled() &&
+      needs.prepare-deploy.result == 'success' &&
+      (needs.deploy-functions.result == 'success' ||
+       (needs.plan.outputs.functions != 'true' && needs.deploy-functions.result == 'skipped')) &&
+      (needs.plan.outputs.iam == 'true' || needs.plan.outputs.migrations_post == 'true' ||
+       needs.plan.outputs.workspace_agent_knowledge == 'true' || needs.plan.outputs.web == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'yarn'
+
+      - run: yarn install --frozen-lockfile --ignore-engines
+
+      # Migrations may import shared implementation code across codebases.
+      - if: needs.plan.outputs.migrations_post == 'true'
+        run: yarn install --frozen-lockfile --ignore-engines
+        working-directory: functions
+
+      - if: needs.plan.outputs.migrations_post == 'true'
+        run: yarn install --frozen-lockfile --ignore-engines
+        working-directory: functions/ai
+
+      - if: needs.plan.outputs.migrations_post == 'true'
+        run: yarn install --frozen-lockfile --ignore-engines
+        working-directory: functions/support
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-plan
+          path: .release/
+
+      - uses: actions/download-artifact@v4
+        if: needs.plan.outputs.web == 'true'
+        with:
+          name: release-web-build
+          path: .release/
+
+      - name: Restore built web app
+        if: needs.plan.outputs.web == 'true'
+        run: tar -xzf .release/web-build.tar.gz
+
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_RELEASE_SA }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: Refuse a superseded revision on rerun
+        if: github.run_attempt > 1
+        run: |
+          git fetch --quiet --depth=1 origin main
+          tip="$(git rev-parse FETCH_HEAD)"
+          if [ "$tip" != "$GITHUB_SHA" ]; then
+            echo "::error::main is at ${tip}, this run is for ${GITHUB_SHA}."
+            exit 1
+          fi
 
       - name: 4. IAM grants
         if: needs.plan.outputs.iam == 'true'

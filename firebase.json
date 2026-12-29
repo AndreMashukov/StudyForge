@@ -13,8 +13,14 @@
       "ignore": [
         "node_modules",
         ".git",
-        "support"
+        "support",
+        "ai"
       ]
+    },
+    {
+      "source": "functions/ai",
+      "codebase": "ai",
+      "runtime": "nodejs22"
     },
     {
       "source": "functions/support",

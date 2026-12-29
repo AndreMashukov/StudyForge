@@ -1,19 +1,24 @@
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { build } from 'esbuild';
 import { describe, expect, it } from 'vitest';
 import { indexSetupSource, loadExternals, parseIndexModules } from './function-graph';
+import { readCodebases } from './codebases';
 
 async function bundleEndpoint(name: string): Promise<string> {
-  const indexSource = readFileSync('functions/src/index.ts', 'utf8');
-  const index = parseIndexModules(indexSource);
+  const owner = readCodebases().map(({ entry }) => {
+    const source = readFileSync(entry, 'utf8');
+    return { entry, source, index: parseIndexModules(source) };
+  }).find(({ index }) => index.reExports.has(name));
+  if (!owner) throw new Error(`Missing Firebase export ${name}`);
+  const { entry, source: indexSource, index } = owner;
   const specifier = index.reExports.get(name);
   const binding = index.reExportBindings.get(name);
   if (!specifier || !binding) throw new Error(`Missing Firebase export ${name}`);
   const { outputFiles } = await build({
     stdin: {
       contents: `${indexSetupSource(indexSource)}\nexport { ${binding} as ${name} } from ${JSON.stringify(specifier)};`,
-      resolveDir: resolve('functions/src'),
+      resolveDir: resolve(dirname(entry)),
       loader: 'ts',
     },
     bundle: true,

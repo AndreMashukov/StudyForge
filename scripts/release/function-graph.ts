@@ -189,8 +189,10 @@ function triggerKind(keys: string[]): TriggerKind {
 }
 
 /** Requires a fresh `nx run functions:build` and installed functions/node_modules. */
-export function discoverExports(): IDiscoveredExport[] {
-  const exports = readCodebases().flatMap(discoverCodebaseExports).sort((a, b) => a.name.localeCompare(b.name));
+export function discoverExports(codebaseName?: string): IDiscoveredExport[] {
+  const codebases = readCodebases().filter(({ name }) => codebaseName === undefined || name === codebaseName);
+  if (codebases.length === 0) throw new Error(`Unknown Firebase codebase ${codebaseName}`);
+  const exports = codebases.flatMap(discoverCodebaseExports).sort((a, b) => a.name.localeCompare(b.name));
   if (new Set(exports.map((entry) => entry.name)).size !== exports.length) {
     throw new Error('A function is exported by more than one Firebase codebase');
   }

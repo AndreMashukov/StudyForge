@@ -5,7 +5,7 @@ export default defineConfig({
   test: {
     // Own folder: parallel CI test runs from the repo root must not share coverage/.tmp.
     coverage: { reportsDirectory: 'coverage/functions' },
-    include: ['functions/src/**/*.spec.ts', 'functions/support/src/**/*.spec.ts'],
+    include: ['functions/src/**/*.spec.ts', 'functions/ai/src/**/*.spec.ts', 'functions/support/src/**/*.spec.ts'],
   },
   resolve: {
     dedupe: ['firebase-admin'],

@@ -2,6 +2,7 @@
 description: Firebase Functions v2 callable endpoint patterns
 paths:
   - "functions/src/**/*.ts"
+  - "functions/ai/src/**/*.ts"
   - "libs/backend/**/*.ts"
 ---
 
@@ -27,7 +28,7 @@ paths:
 
 ## Backend library map
 
-Firebase adapters live in feature folders under `functions/src/`; `index.ts` registers their existing Firebase export names. Feature implementations live in `libs/backend/` and shared contracts in `libs/shared-types/`.
+Firebase adapters live in feature folders under `functions/src/` and `functions/ai/src/`; their entry points register the existing Firebase export names. Feature implementations live in `libs/backend/` and shared contracts in `libs/shared-types/`.
 
 | Concern | Library |
 |---------|---------|

@@ -46,6 +46,14 @@ jobs:
         run: yarn install --frozen-lockfile --ignore-engines
         working-directory: functions
 
+      - name: Install AI functions dependencies
+        run: yarn install --frozen-lockfile --ignore-engines
+        working-directory: functions/ai
+
+      - name: Install Support functions dependencies
+        run: yarn install --frozen-lockfile --ignore-engines
+        working-directory: functions/support
+
       - name: Install mobile dependencies
         run: yarn install --frozen-lockfile --ignore-engines
         working-directory: mobile-capture

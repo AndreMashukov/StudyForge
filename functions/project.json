@@ -23,6 +23,8 @@
       "outputs": [
         "{projectRoot}/lib/src/index.js",
         "{projectRoot}/lib/src/index.js.map",
+        "{projectRoot}/ai/lib/src/index.js",
+        "{projectRoot}/ai/lib/src/index.js.map",
         "{projectRoot}/support/lib/src/index.js",
         "{projectRoot}/support/lib/src/index.js.map"
       ],
@@ -49,6 +51,7 @@
       "options": {
         "lintFilePatterns": [
           "functions/src/**/*.{ts,tsx}",
+          "functions/ai/src/**/*.{ts,tsx}",
           "functions/support/src/**/*.{ts,tsx}",
           "libs/backend/**/*.{ts,tsx}"
         ]
@@ -57,7 +60,7 @@
     "serve": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "npx firebase emulators:start"
+        "command": "node functions/scripts/link-ai-emulator-env.mjs && npx firebase emulators:start"
       },
       "dependsOn": ["build"]
     },
@@ -85,6 +88,7 @@
   },
   "implicitDependencies": [
     "@study-forge/functions-support",
+    "@study-forge/functions-ai",
     "shared-types",
     "core",
     "llm",
