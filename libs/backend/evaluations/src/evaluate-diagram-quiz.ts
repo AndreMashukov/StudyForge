@@ -6,6 +6,7 @@ import { logger } from 'firebase-functions/v2';
 import {
   artifactEvaluationQuizSchema,
   DEFAULT_ARTIFACT_RUBRIC_MODEL,
+  isDecisionRubricModel,
   serializeArtifactEvaluationQuiz,
   type IArtifactEvaluation,
   type IArtifactEvaluationResult,
@@ -44,6 +45,7 @@ import {
   requestDiagramQuizRubric,
   verifyDiagramQuizRubric,
 } from './diagram-quiz-rubric';
+import { requestDiagramQuizDecisionRubric } from './diagram-quiz-decision-rubric';
 
 const contextSchema = z.object({
   sourceContent: z.object({ title: z.string(), content: z.string() }),
@@ -538,9 +540,15 @@ export async function evaluateDiagramQuiz({
       );
   }
   const parsed = artifactEvaluationQuizSchema.safeParse(snapshot?.data());
+  const asksDecisionModel = isDecisionRubricModel(rubricModel);
+  const questionsToJudge = parsed.success ? parsed.data.questions.length : 0;
+  const batches = Math.ceil(questionsToJudge / QUIZ_EVALUATION_BATCH_SIZE);
+  // Each batch gets one blind-answer request. A chat reviewer also takes a batch at a time, and a
+  // decision model one question at a time.
   await reserveEvaluationRequests(
     (trace ? 1 : 0) +
-      (parsed.success ? 2 * Math.ceil(parsed.data.questions.length / QUIZ_EVALUATION_BATCH_SIZE) : 0),
+      batches +
+      (asksDecisionModel ? questionsToJudge : batches),
   );
   if (snapshot) {
     if (!parsed.success) {
@@ -687,13 +695,21 @@ export async function evaluateDiagramQuiz({
           buildDiagramQuizRubricItem(evaluationQuestionId(seed, start + i), start + i, question, sourceText),
         );
         try {
-          const rubric = await requestDiagramQuizRubric(
-            apiKey,
-            rubricModel,
-            items,
-            context?.enhancedPrompt ?? '',
-            () => reserveEvaluationRequests(1),
-          );
+          const rubric = asksDecisionModel
+            ? await requestDiagramQuizDecisionRubric(
+                apiKey,
+                rubricModel,
+                items,
+                context?.enhancedPrompt ?? '',
+                reserveEvaluationRequests,
+              )
+            : await requestDiagramQuizRubric(
+                apiKey,
+                rubricModel,
+                items,
+                context?.enhancedPrompt ?? '',
+                () => reserveEvaluationRequests(1),
+              );
           addEvaluatorUsage(rubric);
           result.rubricModel = rubric.model;
           result.sourceAssessments.push(...rubric.sourceAssessments);

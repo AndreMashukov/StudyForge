@@ -39,4 +39,14 @@ Retrieval: `retrieval_recall` only. How that experiment works: [docs/langsmith/w
 
 Smoke: `LANGSMITH_EVAL_MAX_EXAMPLES=2`.
 
+Diagram quiz rubric reviewers, against the [golden dataset](../../docs/langsmith/artifact-evaluations.md#golden-dataset). Scores are printed, not uploaded. Tune on the `dev` split and use `--split test` once, at the end:
+
+```bash
+npx tsx --tsconfig tsconfig.base.json scripts/langsmith-eval/experiments/run-diagram-quiz-reviewers.ts \
+  --model nvidia/nemotron-3.5-super-vl:free \
+  --decision-model typesafe/jev-1.16 --decision-model langchain/raven-1:free
+```
+
+A chat model goes in `--model` and a decision model in `--decision-model`. Both are asked the way the evaluation worker asks them. `--criteria file.json`, such as `{"hint_quality": "..."}`, tries other wording for some checks, `--threshold` moves where a decision model fails a check, and `--out file.json` saves the result for each question. A decision model's probabilities vary between identical runs, so run it several times before choosing between two wordings.
+
 Hosted Python code evals: `evaluators/final-response.py`. Hosted GLM-5.2 judge files: `evaluators/llm-judge/`. Local RAG judges: `evaluators/rag-llm-judges.ts`.

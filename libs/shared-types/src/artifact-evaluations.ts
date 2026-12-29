@@ -1,8 +1,15 @@
 import { z } from 'zod';
 
-export const ARTIFACT_EVALUATION_RUBRIC = 'diagram-quiz-v6';
-export const DEFAULT_ARTIFACT_RUBRIC_MODEL =
-  'nvidia/nemotron-3.5-super-vl:free';
+export const ARTIFACT_EVALUATION_RUBRIC = 'diagram-quiz-v7';
+export const DEFAULT_ARTIFACT_RUBRIC_MODEL = 'typesafe/jev-1.16';
+
+/**
+ * Whether the rubric reviewer is a Jev decision model, which is asked yes/no questions through the
+ * OpenRouter Decisions API. Any other ID, including Jev Router, is a chat model.
+ */
+export function isDecisionRubricModel(model: string): boolean {
+  return /^~?typesafe\/jev-(\d|latest)/.test(model);
+}
 
 const rubricModelSchema = z
   .string()

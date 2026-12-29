@@ -110,7 +110,7 @@ const completionSchema = z.object({
     .optional(),
 });
 
-interface IRubricItem {
+export interface IRubricItem {
   questionId: string;
   questionIndex: number;
   stem: string;

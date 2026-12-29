@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { Timestamp } from 'firebase-admin/firestore';
 import {
   ARTIFACT_EVALUATION_RUBRIC,
+  DEFAULT_ARTIFACT_RUBRIC_MODEL,
   type IArtifactEvaluation,
 } from '@shared-types/artifact-evaluations';
 import { joinLessonTexts } from '@shared-types/artifact-golden-cases';
@@ -13,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   reserve: vi.fn(),
   request: vi.fn(),
   rubric: vi.fn(),
+  decisionRubric: vi.fn(),
   usage: vi.fn(),
   queryRuns: vi.fn(),
   runGates: vi.fn(),
@@ -43,6 +45,9 @@ vi.mock('./diagram-quiz-rubric', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./diagram-quiz-rubric')>()),
   requestDiagramQuizRubric: mocks.rubric,
 }));
+vi.mock('./diagram-quiz-decision-rubric', () => ({
+  requestDiagramQuizDecisionRubric: mocks.decisionRubric,
+}));
 vi.mock('@study-forge/backend-artifacts/artifact-definition', () => ({ runArtifactGates: mocks.runGates }));
 vi.mock('@study-forge/backend-artifacts/diagram-quiz/diagram-quiz-gates', () => ({
   diagramQuizGates: [],
@@ -69,6 +74,7 @@ const evaluation: IArtifactEvaluation = {
   createdAt: now,
   updatedAt: now,
   model: 'langchain/raven-1:free',
+  rubricModel: 'provider/rubric-test:free',
 };
 
 describe('post-generation artifact evaluation', () => {
@@ -195,6 +201,55 @@ describe('post-generation artifact evaluation', () => {
     expect(JSON.stringify(mocks.rubric.mock.lastCall?.[2])).toContain(
       'Hidden hint',
     );
+  });
+  it('asks a decision model about each question and reserves a request for each', async () => {
+    const questions = Array.from({ length: 5 }, (_, index) => ({
+      question: `Which diagram ${index}?`,
+      diagrams: ['A', 'B', 'C', 'D'],
+      correctAnswer: 2,
+    }));
+    mocks.get.mockResolvedValue({
+      exists: true,
+      data: () => ({ title: 'Quiz', documentId: 'source', questions }),
+    });
+    mocks.schemaGate.mockResolvedValue([]);
+    mocks.runGates.mockResolvedValue({ passed: true, failures: [] });
+    mocks.request.mockReset().mockRejectedValue(new Error('Not under test'));
+    mocks.rubric.mockReset();
+    mocks.reserve.mockReset();
+    mocks.decisionRubric.mockResolvedValue({
+      quality: {
+        visual_clues: { choice: 'pass', confidence: null, evidence: [] },
+      },
+      questionChecks: [],
+      sourceAssessments: [],
+      probabilities: [],
+      model: 'typesafe/jev-1.16-served',
+      inputTokens: 30,
+      outputTokens: 3,
+      costUsd: 0.0001,
+    });
+    const result = await evaluateDiagramQuiz({
+      evaluation: {
+        ...evaluation,
+        rubricModel: DEFAULT_ARTIFACT_RUBRIC_MODEL,
+      },
+      apiKey: 'test-key',
+      langsmithKey: '',
+    });
+    // One blind-answer request for the batch, then one rubric request per question.
+    expect(mocks.reserve).toHaveBeenCalledTimes(1);
+    expect(mocks.reserve).toHaveBeenCalledWith(6);
+    expect(mocks.decisionRubric).toHaveBeenCalledTimes(1);
+    expect(mocks.decisionRubric.mock.lastCall?.[1]).toBe(
+      DEFAULT_ARTIFACT_RUBRIC_MODEL,
+    );
+    expect(mocks.decisionRubric.mock.lastCall?.[2]).toHaveLength(5);
+    // Requests it has to repeat count against the daily limit too.
+    expect(mocks.decisionRubric.mock.lastCall?.[4]).toBe(mocks.reserve);
+    expect(mocks.rubric).not.toHaveBeenCalled();
+    expect(result.rubricModel).toBe('typesafe/jev-1.16-served');
+    expect(result.quality.visual_clues.choice).toBe('pass');
   });
   it('excludes choices that cite a different question', async () => {
     mockDetailedRubric();

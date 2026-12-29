@@ -87,7 +87,7 @@ export function EvaluationSettings({ settings }: IEvaluationSettingsProps) {
                   id="evaluation-rubric-model"
                   name="rubricModel"
                   defaultValue={settings.rubricModel}
-                  placeholder="provider/model:free"
+                  placeholder="typesafe/jev-1.16"
                   aria-describedby="evaluation-rubric-model-help"
                   autoCapitalize="none"
                   spellCheck={false}
@@ -106,9 +106,11 @@ export function EvaluationSettings({ settings }: IEvaluationSettingsProps) {
                     className="text-primary hover:underline"
                   >
                     OpenRouter model ID
-                  </a>{' '}
-                  that supports chat and JSON output. Paid models use credits
-                  from the evaluation account.
+                  </a>
+                  : a Jev decision model such as typesafe/jev-1.16, or a chat
+                  model that supports JSON output. A decision model takes one
+                  request per question and gives a probability instead of a
+                  reason. Paid models use credits from the evaluation account.
                 </p>
               </div>
               <div className="space-y-1.5">
