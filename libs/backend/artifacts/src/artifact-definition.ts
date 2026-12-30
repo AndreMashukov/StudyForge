@@ -148,7 +148,7 @@ export function createEmptyDiagnostics(
   return {
     artifactKind: definition.artifactKind,
     agentDefinitionVersion: definition.agentDefinitionVersion,
-    orchestrationMode: 'adk-runner',
+    orchestrationMode: 'imperative',
     generatorAttempts: 0,
     repairCount: 0,
     criticCycles: 0,

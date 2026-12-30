@@ -10,6 +10,27 @@ describe('validateMermaidBlocks', () => {
     expect(validateMermaidBlocks(html)).toEqual([]);
   });
 
+  it('accepts quoted labels with HTML line breaks, paths and addresses', () => {
+    const html = `<pre><code class="language-mermaid">flowchart TD
+  A["Code gates:&lt;br/&gt;rules in code"] --> B[(&quot;Dataset / archive&quot;)]
+  B --> C["Email: name@example.com"]
+  C --> D["Directory: C:\\data"]
+</code></pre>`;
+    expect(validateMermaidBlocks(html)).toEqual([]);
+  });
+
+  it.each(['with/slash', 'with\\backslash', 'name@example.com'])(
+    'continues to reject bare special characters in %s',
+    (label) => {
+      const html = `<pre><code class="language-mermaid">flowchart TD
+  A["Valid &lt;br/&gt; label"] --> B[${label}]
+</code></pre>`;
+      expect(validateMermaidBlocks(html)).toMatchObject([
+        { code: 'MERMAID_INVALID_LABEL' },
+      ]);
+    },
+  );
+
   it('does not flag Python LangGraph code inside language-python blocks', () => {
     const html = `<h2>The graph</h2>
 <pre><code class="language-python">def build_orchestrator():

@@ -48,6 +48,7 @@ ${buildSealedHtmlOutputContract(params.rulesText || undefined, diagramOptions)}`
       logLabel: `direct-document-${params.generationKind}-repair`,
       successLogMessage: 'Direct-with-repair HTML fragment repaired',
       profile: 'structuredArtifact',
+      requireCompleteResponse: true,
     }
   );
 

@@ -1,5 +1,5 @@
 import { logger } from 'firebase-functions/v2';
-import { InMemoryRunner } from '@google/adk';
+import { GraphRecursionError } from '@langchain/langgraph';
 import type {
   IDocumentAgentJobPayload,
   IArtifactAgentDiagnostics,
@@ -7,24 +7,24 @@ import type {
 import { buildFaithfulHtmlConversionPrompt } from '@shared-types';
 import type { GenerationJob } from '@study-forge/backend-generation/generation-jobs';
 import { createEmptyDiagnostics } from '@study-forge/backend-artifacts/artifact-definition';
+import { ARTIFACT_PIPELINE_STATE_KEYS } from '@study-forge/backend-artifacts/artifact-pipeline-state-keys';
+import {
+  buildLangGraphTraceConfig,
+  flushLangSmithTraces,
+} from '@study-forge/backend-core/services/langsmith-tracing';
 import { resolveEffectiveRules } from '@study-forge/backend-directories/rule-resolution';
 import { RuleApplicability } from '@shared-types';
 import {
   isIngestSourceKind,
   resolveDocumentAgentRuleMode,
 } from './document-agent-rule-mode';
-import {
-  createDocumentIngestPipeline,
-  createDocumentPipeline,
-  readPipelineFailureMessage,
-  readPipelineOutcome,
-} from './document-agent-pipeline-factory';
+import { documentAgentGraph, DOCUMENT_PIPELINE_RECURSION_LIMIT } from './document-agent-graph';
+import { createInitialDocumentAgentState } from './document-agent-state';
 import { DocumentAgentPipelineFailedError } from './document-agent-errors';
 import type { DocumentRule } from '../document-html/types';
 import type { IFileContent } from '@shared-types';
 
-const AGENT_DEFINITION_VERSION = 'document-html-v1';
-const DOCUMENT_AGENT_APP_NAME = 'study-forge-document-agent';
+const AGENT_DEFINITION_VERSION = 'document-html-v2';
 
 export interface DocumentAgentContext {
   userId: string;
@@ -170,7 +170,7 @@ export async function runDocumentAgentPipeline(
       artifactKind: 'documentFromPrompt',
       agentDefinitionVersion: AGENT_DEFINITION_VERSION,
     }),
-    orchestrationMode: 'adk-runner',
+    orchestrationMode: 'langgraph-runner',
   };
 
   logger.info('Starting document HTML agent pipeline', {
@@ -178,66 +178,40 @@ export async function runDocumentAgentPipeline(
     documentId: job.recordId,
     jobId: job.id,
     sourceKind: payload.sourceKind,
-    orchestrationMode: 'adk-runner',
+    orchestrationMode: 'langgraph-runner',
     pipeline: isIngest ? 'ingest' : 'generate',
   });
 
-  const pipeline = isIngest
-    ? createDocumentIngestPipeline()
-    : createDocumentPipeline();
-  const runner = new InMemoryRunner({
-    agent: pipeline,
-    appName: DOCUMENT_AGENT_APP_NAME,
-  });
-
-  await runner.sessionService.createSession({
-    appName: DOCUMENT_AGENT_APP_NAME,
-    userId: job.userId,
-    sessionId: job.id,
-    state: {
-      agentContext,
-      diagnostics,
-      htmlFragment: '',
-      validationReport: null,
-      plan: null,
-      repairCount: 0,
-      criticFindings: '',
-      wrappedHtml: '',
-      generationModel: '',
-    },
-  });
-
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  for await (const _event of runner.runAsync({
-    userId: job.userId,
-    sessionId: job.id,
-    newMessage: { parts: [{ text: 'Run document generation job' }] },
-  })) {
-    // Pipeline side effects are persisted by FinalizeAgent.
-  }
-
-  const finalSession = await runner.sessionService.getSession({
-    appName: DOCUMENT_AGENT_APP_NAME,
-    userId: job.userId,
-    sessionId: job.id,
-  });
-
-  if (!finalSession) {
-    throw new Error(
-      `Document agent session ${job.id} not found after pipeline run`,
+  try {
+    const finalState = await documentAgentGraph.invoke(
+      createInitialDocumentAgentState(agentContext, diagnostics),
+      {
+        recursionLimit: DOCUMENT_PIPELINE_RECURSION_LIMIT,
+        ...buildLangGraphTraceConfig({
+          runName: isIngest ? 'document-ingest' : 'document-generation',
+          tags: ['langgraph', 'document', payload.sourceKind],
+          metadata: { userId: job.userId, jobId: job.id, recordId: job.recordId },
+        }),
+        configurable: { thread_id: job.id },
+      },
     );
-  }
-
-  const outcome = readPipelineOutcome(finalSession.state);
-  if (outcome === 'failed') {
-    throw new DocumentAgentPipelineFailedError(
-      readPipelineFailureMessage(finalSession.state),
-    );
-  }
-
-  if (outcome !== 'completed') {
-    throw new Error(
-      `Document agent pipeline finished without a terminal outcome (jobId=${job.id})`,
-    );
+    const outcome = finalState[ARTIFACT_PIPELINE_STATE_KEYS.outcome];
+    if (outcome === 'failed') {
+      throw new DocumentAgentPipelineFailedError(
+        finalState[ARTIFACT_PIPELINE_STATE_KEYS.failureMessage] || 'Document agent pipeline failed',
+      );
+    }
+    if (outcome !== 'completed') {
+      throw new Error(`Document agent pipeline finished without a terminal outcome (jobId=${job.id})`);
+    }
+  } catch (error) {
+    if (error instanceof GraphRecursionError) {
+      throw new DocumentAgentPipelineFailedError(
+        `Document LangGraph pipeline exceeded recursionLimit (jobId=${job.id})`,
+      );
+    }
+    throw error;
+  } finally {
+    await flushLangSmithTraces();
   }
 }

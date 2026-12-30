@@ -5,6 +5,8 @@ const MERMAID_BLOCK_PATTERN =
   /<pre>\s*<code[^>]*class=["'][^"']*language-mermaid[^"']*["'][^>]*>([\s\S]*?)<\/code>\s*<\/pre>/gi;
 
 const INVALID_MERMAID_LABEL_CHARS = /\[([^\]]*[/\\@][^\]]*)\]/;
+const QUOTED_MERMAID_TEXT = /"(?:\\.|[^"\\])*"/g;
+const HTML_DOUBLE_QUOTE = /&quot;|&#0*34;|&#x0*22;/gi;
 
 /**
  * Detects Mermaid openers that appear as indented markdown (4+ spaces) outside
@@ -52,7 +54,12 @@ export function validateMermaidBlocks(htmlFragment: string): ValidationFinding[]
       });
     }
 
-    if (INVALID_MERMAID_LABEL_CHARS.test(block)) {
+    // Quoted labels may contain paths, addresses and HTML line breaks such as
+    // &lt;br/&gt;. Check only the characters outside quoted Mermaid text.
+    const unquotedBlock = block
+      .replace(HTML_DOUBLE_QUOTE, '"')
+      .replace(QUOTED_MERMAID_TEXT, '""');
+    if (INVALID_MERMAID_LABEL_CHARS.test(unquotedBlock)) {
       findings.push({
         severity: 'error',
         code: 'MERMAID_INVALID_LABEL',

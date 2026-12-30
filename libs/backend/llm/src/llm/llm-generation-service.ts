@@ -87,6 +87,7 @@ import { generateFlashcardsChunked } from '@study-forge/backend-artifacts/flashc
 import { generateDiagramQuizChunked } from '@study-forge/backend-artifacts/diagram-quiz/diagram-quiz-chunked-generator';
 import { parseQuizJson } from './quiz-response-parser';
 import { parseScreenshotRuleCompliance } from './screenshot-rule-compliance';
+import { LlmTruncatedResponseError } from './llm-truncated-response-error';
 
 type FlashcardItem = IParsedFlashcardItem;
 
@@ -326,21 +327,60 @@ export class LlmGenerationService {
       { profile, flow: options?.flow },
     );
 
-    if (!ctx.usesExternalProvider) {
-      return GeminiService.generateContent(
-        prompt,
-        toGeminiContentOptions(generationConfig),
-      );
-    }
+    const generate = (textPrompt: string) => {
+      if (!ctx.usesExternalProvider) {
+        return GeminiService.generateContent(textPrompt, {
+          ...toGeminiContentOptions(generationConfig),
+          ...(options?.requireCompleteResponse
+            ? { requireCompleteResponse: true }
+            : {}),
+        });
+      }
 
-    return generateExternalProviderText(
-      ctx,
-      prompt,
-      generationConfig,
-      options?.successLogMessage ??
-        `Text generated via external provider (${logLabel})`,
-      { profile, flow: options?.flow },
-    );
+      return generateExternalProviderText(
+        ctx,
+        textPrompt,
+        generationConfig,
+        options?.successLogMessage ??
+          `Text generated via external provider (${logLabel})`,
+        {
+          profile,
+          flow: options?.flow,
+          ...(options?.requireCompleteResponse
+            ? { requireCompleteResponse: true }
+            : {}),
+        },
+      );
+    };
+
+    try {
+      return await generate(prompt);
+    } catch (error) {
+      if (
+        !options?.requireCompleteResponse ||
+        !(error instanceof LlmTruncatedResponseError)
+      ) {
+        throw error;
+      }
+      // A shorter retry cannot guarantee faithful source conversion. Fail
+      // explicitly so the learner can split the source instead of silently
+      // saving a condensed document that passes HTML validation.
+      if (capability === 'sourceDocumentEnhancement') {
+        throw new LlmTruncatedResponseError(
+          error.finishReason,
+          'Source too long for a complete faithful conversion within the model output token limit. Split the source into smaller parts and try again.',
+        );
+      }
+      functions.logger.warn('Retrying truncated text generation', {
+        logLabel,
+        model: generationConfig.model,
+        maxOutputTokens: generationConfig.maxOutputTokens,
+        error: error.message,
+      });
+      const retryInstruction = options.truncationRetryInstruction ??
+        'Return a complete response that satisfies all requirements. Use concise wording and avoid repetition while preserving required source content.';
+      return generate(`${prompt}\n\nThe previous response reached the output token limit. ${retryInstruction}`);
+    }
   }
 
   /**

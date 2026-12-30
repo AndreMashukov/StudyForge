@@ -15,6 +15,7 @@ import {
   trackLlmProviderTextResult,
 } from './llm-provider-call-tracking';
 import { withLangSmithTrace } from '@study-forge/backend-core/services/langsmith-tracing';
+import { assertLlmResponseNotTruncated } from './llm-truncated-response-error';
 
 export interface TextRouteContext {
   resolution: GenerationRouteResolution;
@@ -49,7 +50,9 @@ export async function resolveTextRoute(
   };
 }
 
-export type IExternalProviderTextOptions = IApplyLlmGenerationDefaultsOptions;
+export interface IExternalProviderTextOptions extends IApplyLlmGenerationDefaultsOptions {
+  requireCompleteResponse?: boolean;
+}
 
 export function buildRoutedTextConfig(
   model: string,
@@ -77,23 +80,10 @@ async function generateExternalProviderTextImpl(
     ctx.resolution.providerApiKey,
   );
   const startedAt = Date.now();
-  try {
-    const result = await client.generateText({
-      prompt,
-      config: configWithDefaults,
-    });
-
-    if (result.providerType !== 'gemini') {
-      await trackLlmProviderTextResult(result, { startedAt });
-    }
-
-    functions.logger.info(successLogMessage, {
-      model: result.model,
-      responseLength: result.text.length,
-    });
-
-    return result.text;
-  } catch (error) {
+  const result = await client.generateText({
+    prompt,
+    config: configWithDefaults,
+  }).catch(async (error: unknown) => {
     await trackLlmProviderError({
       providerKind: ctx.resolution.route.providerType,
       connectionId: ctx.resolution.route.connectionId,
@@ -102,7 +92,22 @@ async function generateExternalProviderTextImpl(
       startedAt,
     });
     throw error;
+  });
+
+  if (result.providerType !== 'gemini') {
+    await trackLlmProviderTextResult(result, { startedAt });
   }
+
+  if (options?.requireCompleteResponse) {
+    assertLlmResponseNotTruncated(result.finishReason);
+  }
+
+  functions.logger.info(successLogMessage, {
+    model: result.model,
+    responseLength: result.text.length,
+  });
+
+  return result.text;
 }
 
 /** @deprecated Use generateExternalProviderText */

@@ -26,6 +26,7 @@ interface OpenRouterChatMessage {
 
 interface OpenRouterChatChoice {
   message?: OpenRouterChatMessage;
+  finish_reason?: string | null;
 }
 
 interface OpenRouterChatResponse {
@@ -83,6 +84,7 @@ export class OpenRouterProviderClient implements LlmProviderClient {
       providerType: 'openrouter',
       connectionId: this.connectionId,
       usage: normalizeOpenAiCompatibleUsage(data.usage) ?? undefined,
+      finishReason: data.choices?.[0]?.finish_reason ?? undefined,
       durationMs: Date.now() - startedAt,
     };
   }

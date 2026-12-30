@@ -72,6 +72,7 @@ export class GeminiProviderClient implements LlmProviderClient {
       model: request.config.model,
       providerType: 'gemini',
       connectionId: this.connectionId,
+      finishReason,
       durationMs: Date.now() - startedAt,
     };
   }

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IArtifactAgentDiagnostics } from '@shared-types';
+import { LlmTruncatedResponseError } from '@study-forge/backend-llm/llm/llm-truncated-response-error';
 
 const { generateTextMock } = vi.hoisted(() => ({ generateTextMock: vi.fn() }));
 
@@ -26,6 +27,7 @@ import {
   critiqueRulesAdherence,
   draftDocumentHtml,
   refineDocumentHtml,
+  repairDocumentHtml,
 } from './document-agent-llm';
 
 function emptyDiagnostics(): IArtifactAgentDiagnostics {
@@ -117,7 +119,7 @@ describe('document agent quality passes', () => {
       diagnostics,
     );
 
-    expect(result).toBe(fragment);
+    expect(result).toEqual({ htmlFragment: fragment, skipped: true });
     expect(diagnostics.residuals).toMatchObject([
       { gateId: 'document-agent-refiner', severity: 'warning' },
     ]);
@@ -135,7 +137,27 @@ describe('document agent quality passes', () => {
       emptyDiagnostics(),
     );
 
-    expect(result).toBe('<h1>Refined</h1>');
+    expect(result).toEqual({ htmlFragment: '<h1>Refined</h1>', skipped: false });
+  });
+
+  it('refiner: discards a token-limited response and reports the skipped refinement', async () => {
+    const error = new LlmTruncatedResponseError('MAX_TOKENS');
+    generateTextMock.mockRejectedValueOnce(error);
+    const diagnostics = emptyDiagnostics();
+
+    const result = await refineDocumentHtml('user-1', 'p', '', fragment, 'issue', diagnostics);
+
+    expect(result).toEqual({ htmlFragment: fragment, skipped: true });
+    expect(generateTextMock).toHaveBeenCalledOnce();
+    expect(generateTextMock.mock.calls[0][3]).toMatchObject({
+      profile: 'structuredArtifact',
+      requireCompleteResponse: true,
+      disableReasoning: true,
+      truncationRetryInstruction: expect.stringContaining('Do not shorten or omit sections'),
+    });
+    expect(diagnostics.residuals).toEqual([
+      { gateId: 'document-agent-refiner', severity: 'warning', message: `refiner step skipped: ${error.message}` },
+    ]);
   });
 
   it('runs the critic and refiner with reasoning disabled; the generator keeps its profile', async () => {
@@ -161,7 +183,7 @@ describe('document agent quality passes', () => {
       disableReasoning: true,
     });
     expect(optionsByLabel['document-agent-refiner']).toMatchObject({
-      profile: 'deterministicUtility',
+      profile: 'structuredArtifact',
       disableReasoning: true,
     });
     expect(optionsByLabel['document-agent-generator'].profile).toBe(
@@ -170,5 +192,27 @@ describe('document agent quality passes', () => {
     expect(optionsByLabel['document-agent-generator']).not.toHaveProperty(
       'disableReasoning',
     );
+    for (const options of Object.values(optionsByLabel)) {
+      expect(options).toMatchObject({ requireCompleteResponse: true });
+    }
+  });
+
+  it('uses the source-document budget and requires complete output for ingestion and repair', async () => {
+    generateTextMock.mockResolvedValue(fragment);
+    const diagnostics = emptyDiagnostics();
+    const options = { isIngest: true };
+
+    await draftDocumentHtml('user-1', 'source', '', undefined, undefined, diagnostics, options);
+    await repairDocumentHtml('user-1', 'source', '', fragment, 'issue', undefined, diagnostics, options);
+
+    expect(generateTextMock).toHaveBeenCalledTimes(2);
+    for (const call of generateTextMock.mock.calls) {
+      expect(call[1]).toBe('sourceDocumentEnhancement');
+      expect(call[3]).toMatchObject({
+        flow: 'sourceDocumentEnhancement',
+        disableReasoning: true,
+        requireCompleteResponse: true,
+      });
+    }
   });
 });

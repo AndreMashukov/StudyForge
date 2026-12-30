@@ -76,6 +76,10 @@ export interface IGenerateTextOptions {
    */
   disableReasoning?: boolean;
   thinkingBudget?: number;
+  /** Discard token-limited responses and retry once when the workflow allows it. */
+  requireCompleteResponse?: boolean;
+  /** Instructions to append when retrying a token-limited response. */
+  truncationRetryInstruction?: string;
   profile?: import('@shared-types').LlmGenerationProfileId;
   flow?: import('@shared-types').LlmGenerationFlowId;
 }

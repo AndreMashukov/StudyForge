@@ -42,6 +42,7 @@ export async function runDirectDocumentFromPrompt(
       logLabel: 'direct-document-from-prompt',
       successLogMessage: 'Direct HTML document fragment generated',
       profile: 'structuredArtifact',
+      requireCompleteResponse: true,
     }
   );
 

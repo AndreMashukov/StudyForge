@@ -4,7 +4,6 @@ export const externalPackages = [
   'firebase-functions',
   'google-auth-library',
   '@google/genai',
-  '@google/adk',
   'cheerio',
   'dompurify',
   'fast-xml-parser',

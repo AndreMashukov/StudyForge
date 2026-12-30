@@ -62,7 +62,6 @@
       "@study-forge/backend-evaluations/evaluation-feedback": ["./libs/backend/evaluations/src/evaluation-feedback.ts"],
       "@study-forge/backend-evaluations/evaluation-store": ["./libs/backend/evaluations/src/evaluation-store.ts"],
       "@study-forge/backend-evaluations/golden-dataset": ["./libs/backend/evaluations/src/golden-dataset.ts"],
-      "@google/adk": ["functions/node_modules/@google/adk"],
       "@google/genai": ["functions/node_modules/@google/genai"],
       "firebase-functions": ["functions/node_modules/firebase-functions"],
       "firebase-functions/*": ["functions/node_modules/firebase-functions/*"],

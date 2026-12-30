@@ -42,6 +42,7 @@ export async function runDirectWithRepairDocumentFromPrompt(
       logLabel: 'direct-with-repair-document-from-prompt',
       successLogMessage: 'Direct-with-repair HTML document fragment generated',
       profile: 'structuredArtifact',
+      requireCompleteResponse: true,
     }
   );
 

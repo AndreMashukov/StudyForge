@@ -67,7 +67,7 @@ export async function runScreenshotDocumentGeneration(
   }
 
   // Agentic (and any non-direct) screenshot routes must use the vision pipeline.
-  // Never fall through to the text-only document-html ADK agent: it ignores the
+  // Never fall through to the text-only document graph: it ignores the
   // image and reframes the task as a generic comprehensive learning document.
   await runScreenshotDocumentAgentPipeline(job, toScreenshotJobPayload(job, payload));
 }

@@ -57,10 +57,6 @@ export default defineConfig({
         replacement: path.resolve(__dirname, 'libs/backend/llm/src'),
       },
       {
-        find: '@google/adk',
-        replacement: path.resolve(__dirname, 'functions/node_modules/@google/adk'),
-      },
-      {
         find: '@google/genai',
         replacement: path.resolve(__dirname, 'functions/node_modules/@google/genai'),
       },

@@ -20,7 +20,7 @@ Shared contracts stay centralized:
 - `ArtifactAgentDefinition` strategy objects (generate, gates, repair, persist)
 - Dispatcher in `libs/backend/generation/src/generation-processors/artifact-agent.ts`
 
-Google ADK remains in use for document generation pipelines. Workspace agents moved to LangGraph in ADR 004. Artifact generation no longer uses ADK after diagram quiz and flashcards cut over.
+The document HTML workflow also uses a kind-specific LangGraph graph in `libs/backend/documents/src/document-agent/`. It handles source ingestion and agentic prompt generation with the existing document-specific validation, repair, review, and persistence steps. Workspace agents moved to LangGraph in ADR 004. New document and artifact generation no longer require Google ADK.
 
 ## Consequences
 

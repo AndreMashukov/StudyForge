@@ -128,17 +128,26 @@ async function generateText(
   const route = await resolveTextRoute(userId, capability, `document-agent-${role}`);
   const startMs = Date.now();
   const isQualityPass = role === 'critic' || role === 'refiner';
-  const profile = isQualityPass ? 'deterministicUtility' : 'structuredArtifact';
+  // The critic returns a short verdict, while the refiner must return the
+  // entire document and therefore needs the same budget as the draft.
+  const profile = role === 'critic' ? 'deterministicUtility' : 'structuredArtifact';
 
   const text = await LlmGenerationService.generateText(userId, capability, prompt, {
     logLabel: `document-agent-${role}`,
     successLogMessage: 'Document agent text generated',
     profile,
-    // The critic and refiner read the whole HTML fragment plus the rules. With
-    // reasoning on (the deterministicUtility default), MiniMax-M3 spends the
-    // 8192-token budget on thinking and returns no content, or runs past the
-    // 120s request timeout, for long documents. Generator and repair already
-    // run without reasoning via structuredArtifact.
+    requireCompleteResponse: true,
+    // Faithful ingestion must have room to return the entire source document.
+    // Use the dedicated flow's larger token budget while retaining the
+    // generator's preference for non-reasoning mode.
+    ...(capability === 'sourceDocumentEnhancement' && !isQualityPass
+      ? { flow: 'sourceDocumentEnhancement', disableReasoning: true }
+      : {}),
+    ...(role === 'refiner'
+      ? { truncationRetryInstruction: 'Return the entire revised HTML fragment, preserving all valid existing content and applying the critic findings. Do not shorten or omit sections.' }
+      : {}),
+    // Quality passes read the entire document. Keep reasoning disabled so the
+    // available tokens go toward the verdict or the revised HTML.
     ...(isQualityPass ? { disableReasoning: true } : {}),
   });
 
@@ -340,6 +349,11 @@ Return ONLY valid JSON:
   }
 }
 
+export interface IDocumentRefinementResult {
+  htmlFragment: string;
+  skipped: boolean;
+}
+
 export async function refineDocumentHtml(
   userId: string,
   userPrompt: string,
@@ -347,7 +361,7 @@ export async function refineDocumentHtml(
   htmlFragment: string,
   criticFindings: string,
   diagnostics: IArtifactAgentDiagnostics
-): Promise<string> {
+): Promise<IDocumentRefinementResult> {
   const prompt = `${buildHtmlDocumentPrompt(userPrompt, rulesText || undefined)}
 
 The rules critic reported these issues:
@@ -360,10 +374,11 @@ Revise the fragment to address every critic issue while preserving valid content
 ${buildSealedHtmlOutputContract(rulesText || undefined)}`;
 
   try {
-    return await generateText(userId, 'documentFromPrompt', prompt, diagnostics, 'refiner');
+    const refined = await generateText(userId, 'documentFromPrompt', prompt, diagnostics, 'refiner');
+    return { htmlFragment: refined, skipped: false };
   } catch (error) {
     recordSkippedQualityPass(diagnostics, 'refiner', error);
-    return htmlFragment;
+    return { htmlFragment, skipped: true };
   }
 }
 

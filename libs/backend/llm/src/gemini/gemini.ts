@@ -45,6 +45,10 @@ import {
 } from '../llm/llm-empty-response-error';
 import { resolveGeminiThinkingBudget } from '@shared-types/gemini-thinking-budget';
 import { trackedGeminiGenerateContent } from '../llm/tracked-gemini-generate';
+import {
+  assertLlmResponseNotTruncated,
+  LlmTruncatedResponseError,
+} from '../llm/llm-truncated-response-error';
 
 const GEMINI_PRO_MODEL = 'gemini-pro-latest';
 
@@ -56,6 +60,7 @@ export interface IGeminiRuntimeGenerationConfig {
   topP?: number;
   disableReasoning?: boolean;
   thinkingBudget?: number;
+  requireCompleteResponse?: boolean;
 }
 
 /**
@@ -426,6 +431,9 @@ export class GeminiService {
         config: buildGeminiGenerationConfig(options, 'deterministicUtility'),
       });
 
+      if (options?.requireCompleteResponse) {
+        assertLlmResponseNotTruncated(response.candidates?.[0]?.finishReason);
+      }
       const text = response.text;
 
       if (!text) {
@@ -438,7 +446,9 @@ export class GeminiService {
       return text;
     } catch (error) {
       functions.logger.error('Error generating content with Gemini AI:', error);
-      if (isLlmEmptyResponseError(error)) throw error;
+      if (isLlmEmptyResponseError(error) || error instanceof LlmTruncatedResponseError) {
+        throw error;
+      }
       throw new Error(`Failed to generate content: ${error}`);
     }
   }
