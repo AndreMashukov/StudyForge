@@ -380,6 +380,40 @@ _Avoid_: FAQ, chat
 A staff or system message on a **support ticket** or **help question** that is newer than the last time the learner saw that item. The learner's own messages never count. Seen times are kept per user in `supportReads/{uid}` and set by viewing the item; a baseline set the first time Support is used counts earlier replies as seen. Shown as a badge on each of the two tabs, on the rows, and on the Help & support sidebar item.
 _Avoid_: notification, new message
 
+## Evaluation
+
+**Evaluation**:
+The automatic review of one generated diagram quiz, made when its generation ends.
+_Avoid_: experiment, test
+
+**Rubric check**:
+One standard that a quiz question meets or not, such as distractor quality.
+_Avoid_: criterion, metric
+
+**Rubric reviewer**:
+The model that decides whether a question meets the **rubric checks**. The **live reviewer** is the one that **evaluations** use now.
+_Avoid_: judge (answers questions without seeing the key), critic (a step of the generation pipeline)
+
+**Golden dataset**:
+The labeled questions that **rubric reviewers** are measured against.
+_Avoid_: test set, benchmark
+
+**Label**:
+The reference answers for one question of the **golden dataset**, which decide the **rubric checks** it should pass.
+_Avoid_: ground truth, human review (a verdict on a whole quiz)
+
+**Split**:
+One of the two parts of the **golden dataset**: `dev` for trying out reviewers, `test` for confirming a choice. All questions about a lesson are in the same split.
+_Avoid_: fold, sample
+
+**Experiment**:
+One **rubric reviewer** with one wording, tried on every labeled question of a **split**, usually several times, and scored against the **labels**.
+_Avoid_: evaluation, test run
+
+**Baseline**:
+The **experiment** that another one on the same **split** is compared with.
+_Avoid_: control, benchmark
+
 ## Release
 
 **Release plan**:
@@ -433,3 +467,4 @@ _Avoid_: migration order, pre/post hook
 - **"Prompt"** — in learner-facing copy, means a **rule**. In code and the domain model it also appears in **AI Prompt** documents (`documentFromPrompt`, the Create Document source) and in LLM prompts; those are not rules. **Additional instructions** are not rules either.
 - **"Search"** — alone, means **library search**. The agent looking through **User knowledge** is knowledge search, and what it surfaces are **Referenced items**, not **search results**.
 - **"Turn"** — means an **agent turn** in agent code and docs. The **flashcard study session** definition also says "turn" for one visit to a set; that is unrelated.
+- **Experiment vs evaluation** — an **evaluation** reviews a learner's quiz; an **experiment** measures a reviewer. LangSmith's `evaluate()` creates an experiment, not an evaluation in our sense.

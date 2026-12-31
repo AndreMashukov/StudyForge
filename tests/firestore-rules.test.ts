@@ -1074,8 +1074,8 @@ describe('firestore.rules client write hardening', () => {
   });
 
   describe('artifact evaluation isolation', () => {
-    it('keeps evaluation records, budgets, labeled questions, and settings inaccessible to client SDKs', async () => {
-      const paths = ['artifactEvaluations/eval-1', 'artifactEvaluationUsage/2026-12-23', 'artifactGoldenCases/case-1', 'adminSettings/artifactEvaluationSettings'];
+    it('keeps evaluation records, budgets, labeled questions, experiments, and settings inaccessible to client SDKs', async () => {
+      const paths = ['artifactEvaluations/eval-1', 'artifactEvaluationUsage/2026-12-23', 'artifactGoldenCases/case-1', 'artifactExperiments/experiment-1', 'artifactExperiments/experiment-1/reviews/0-quiz', 'adminSettings/artifactEvaluationSettings'];
       await testEnv.withSecurityRulesDisabled(async (context) => {
         for (const path of paths) await setDoc(doc(context.firestore(), path), { userId: OWNER_UID });
       });

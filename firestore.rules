@@ -393,6 +393,10 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    match /artifactExperiments/{experimentId}/{nestedPath=**} {
+      allow read, write: if false;
+    }
+
     match /adminSettings/{docId} {
       allow read: if isAuthenticated() && docId == 'featureFlags';
       allow write: if false;

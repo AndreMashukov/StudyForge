@@ -8,6 +8,12 @@ import {
   type IArtifactEvaluationSourceAssessment,
 } from '@shared-types/artifact-evaluations';
 import type { DiagramQuizQuestion } from '@shared-types';
+import type { ArtifactGoldenCheck } from '@shared-types/artifact-golden-cases';
+import {
+  DIAGRAM_QUIZ_RUBRIC_CRITERIA,
+  orderRubricWording,
+  type DiagramQuizRubricWording,
+} from '@shared-types/diagram-quiz-rubric-wording';
 import { restoreMermaidFullLabels } from '@shared-types/mermaid-label-tooltips';
 import {
   normalizeQuote,
@@ -21,31 +27,16 @@ import type { ArtifactGateFailure } from '@study-forge/backend-artifacts/artifac
 import {
   evaluationMessage,
   redactEvaluationText,
+  reportReplyCost,
   type IEvaluatorUsage,
+  type IRubricReviewOptions,
 } from './evaluation-judge';
 
 const OPTIONS = ['A', 'B', 'C', 'D'] as const;
 const MAX_FINDINGS_PER_CRITERION = 12;
 const MAX_OPTION_EXCERPTS = 12;
 
-export const DIAGRAM_QUIZ_RUBRIC_CRITERIA = {
-  distractor_quality:
-    'Check the supplied near-miss contrasts first. A wrong operation or state from an unrelated phase is a throwaway even if it belongs to the subject. Mistakes within the tested phase are valid distractors.',
-  source_grounding:
-    'The keyed diagram is supported by the source. A source that lists entities or states without specifying their roles or order does not explicitly support a particular path. Ordinary inference is acceptable only if it follows from the passage without an unstated premise. Missing evidence alone is inconclusive.',
-  unique_answer:
-    'Exactly one option answers the actual stem. For associations, reversing arrows does not change the facts unless the stem or source establishes direction. Respect meaningful directions in transfers, sequences, and state transitions.',
-  visual_clues:
-    'Formatting, visual complexity, icons, and labels do not help eliminate options or reveal the answer. A shared icon is not a clue. Cite the option and a contrasting option for relative giveaways.',
-  instruction_adherence:
-    'Apply only the supplied effective instructions. If they are missing or no exact applicable instruction can be cited for a claimed violation, answer unclear.',
-  hint_quality:
-    'The hint helps without giving away the answer. An absent optional hint is acceptable.',
-  pedagogical_quality:
-    'The stem is clear, and diagram reasoning tests a meaningful concept.',
-};
-
-type RubricCriterion = keyof typeof DIAGRAM_QUIZ_RUBRIC_CRITERIA;
+type RubricCriterion = ArtifactGoldenCheck;
 const CRITERIA = Object.keys(DIAGRAM_QUIZ_RUBRIC_CRITERIA) as RubricCriterion[];
 const GATE_CRITERIA = new Map<string, RubricCriterion>([
   ['duplicateOptions', 'unique_answer'],
@@ -166,6 +157,11 @@ export interface IDiagramQuizRubricResult extends IEvaluatorUsage {
   sourceAssessments: IArtifactEvaluationSourceAssessment[];
   model: string;
   incomplete?: boolean;
+  /**
+   * The index of each question that the reviewer said nothing usable about. Its checks are unclear
+   * too, like those that the reviewer could not decide.
+   */
+  unansweredQuestions: number[];
 }
 
 export function buildDiagramQuizRubricItem(
@@ -587,6 +583,15 @@ function settleReview(
   return settled;
 }
 
+/** Whether every check that takes the reviewer's word is without a usable answer. */
+function isUnanswered({ item, answers }: IQuestionReview): boolean {
+  return CRITERIA.every((criterion) => {
+    if (criterion === 'hint_quality' && !item.hint?.trim()) return true;
+    const reason = answers[criterion].unclearReasons?.[0]?.reason;
+    return reason === 'no_answer' || reason === 'context_missing';
+  });
+}
+
 function parseRubricContent(content: string, truncated: boolean): unknown {
   try {
     return JSON.parse(content);
@@ -641,10 +646,11 @@ async function askReviewer(
   model: string,
   prompt: string,
   request: {
-    criteria: Partial<typeof DIAGRAM_QUIZ_RUBRIC_CRITERIA>;
+    criteria: Partial<DiagramQuizRubricWording>;
     effectiveInstructions: string;
     items: readonly ReturnType<typeof describeItem>[];
   },
+  onCost: IRubricReviewOptions['onCost'],
 ): Promise<IReviewerReply> {
   if (!apiKey.trim()) throw new Error('Evaluation provider key is unavailable');
   const response = await fetch(
@@ -671,7 +677,9 @@ async function askReviewer(
   );
   if (!response.ok)
     throw new Error(`Evaluation provider HTTP ${response.status}`);
-  const body = completionSchema.parse(await response.json());
+  const reply: unknown = await response.json();
+  reportReplyCost(reply, onCost);
+  const body = completionSchema.parse(reply);
   const choice = body.choices[0];
   const raw = choice.message.content
     .trim()
@@ -694,17 +702,20 @@ export async function requestDiagramQuizRubric(
   items: readonly IRubricItem[],
   effectiveInstructions: string,
   reserveRequest: () => Promise<void>,
+  { wording, onCost }: IRubricReviewOptions = {},
 ): Promise<IDiagramQuizRubricResult> {
+  const criteria = orderRubricWording(wording ?? DIAGRAM_QUIZ_RUBRIC_CRITERIA);
   const instructions = redactEvaluationText(effectiveInstructions);
   const first = await askReviewer(
     apiKey,
     model,
     reviewerPrompt('all seven criteria'),
     {
-      criteria: DIAGRAM_QUIZ_RUBRIC_CRITERIA,
+      criteria,
       effectiveInstructions: instructions,
       items: items.map(describeItem),
     },
+    onCost,
   );
   let reviews = reviewQuestions(first.rows, items, instructions);
   let second: IReviewerReply | undefined;
@@ -715,21 +726,24 @@ export async function requestDiagramQuizRubric(
   if (open.length) {
     try {
       await reserveRequest();
-      second = await askReviewer(apiKey, model, SECOND_LOOK_PROMPT, {
-        criteria: Object.fromEntries(
-          CRITERIA.filter((criterion) =>
-            open.some(({ unsettled }) => unsettled.has(criterion)),
-          ).map((criterion) => [
-            criterion,
-            DIAGRAM_QUIZ_RUBRIC_CRITERIA[criterion],
-          ]),
-        ),
-        effectiveInstructions: instructions,
-        items: open.map(({ item, unsettled }) => ({
-          ...describeItem(item),
-          unsettled: Object.fromEntries(unsettled),
-        })),
-      });
+      second = await askReviewer(
+        apiKey,
+        model,
+        SECOND_LOOK_PROMPT,
+        {
+          criteria: Object.fromEntries(
+            CRITERIA.filter((criterion) =>
+              open.some(({ unsettled }) => unsettled.has(criterion)),
+            ).map((criterion) => [criterion, criteria[criterion]]),
+          ),
+          effectiveInstructions: instructions,
+          items: open.map(({ item, unsettled }) => ({
+            ...describeItem(item),
+            unsettled: Object.fromEntries(unsettled),
+          })),
+        },
+        onCost,
+      );
       const answers = reviewQuestions(
         second.rows,
         open.map(({ item }) => item),
@@ -754,6 +768,9 @@ export async function requestDiagramQuizRubric(
   );
   return {
     ...summarizeReviews(reviews),
+    unansweredQuestions: reviews
+      .filter(isUnanswered)
+      .map(({ item }) => item.questionIndex),
     // A complete second reply has covered what the first one missed.
     ...(first.incomplete && second?.incomplete !== false
       ? { incomplete: true }

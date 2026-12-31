@@ -37,9 +37,9 @@ import {
 import { deterministicUuid } from './deterministic-uuid';
 import { reserveEvaluationRequests } from './evaluation-store';
 import { readGenerationCalls } from './generation-usage';
+import { DIAGRAM_QUIZ_RUBRIC_CRITERIA } from '@shared-types/diagram-quiz-rubric-wording';
 import {
   buildDiagramQuizRubricItem,
-  DIAGRAM_QUIZ_RUBRIC_CRITERIA,
   diagramQuizGateRubricAnswers,
   mergeQuizRubricAnswers,
   requestDiagramQuizRubric,

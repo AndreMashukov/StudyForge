@@ -141,7 +141,7 @@ describe('decision model rubric review', () => {
       [hinted],
       'Use flowcharts.',
       reserve(),
-      0.6,
+      { threshold: 0.6 },
     );
     expect(strict.questionChecks[0].checks.visual_clues).toBe('pass');
   });

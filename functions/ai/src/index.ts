@@ -102,6 +102,11 @@ export {
 export { syncArtifactGoldenCase } from './evaluations/artifact-golden-cases';
 
 export {
+  enqueueRequestedArtifactExperiment,
+  processArtifactExperiment,
+} from './evaluations/artifact-experiments';
+
+export {
   processArtifactEvaluation,
   reconcileArtifactEvaluationsSchedule,
 } from './evaluations/process-artifact-evaluation';

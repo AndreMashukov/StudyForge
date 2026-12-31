@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { IArtifactEvaluationAnswer } from '@shared-types/artifact-evaluations';
+import type { DiagramQuizRubricWording } from '@shared-types/diagram-quiz-rubric-wording';
 
 export interface IEvaluationReference {
   step: string;
@@ -21,6 +22,28 @@ export interface IEvaluatorUsage {
   outputTokens: number;
   costUsd?: number;
 }
+/** What an experiment changes about a review. Evaluations use the shipped values. */
+export interface IRubricReviewOptions {
+  wording?: DiagramQuizRubricWording;
+  /**
+   * Called with the cost of every reply that states one, before the reply is checked. The result
+   * leaves out what an unusable reply cost.
+   */
+  onCost?: (costUsd: number) => void;
+}
+
+const replyCostSchema = z.object({
+  usage: z.object({ cost: z.number().nonnegative() }),
+});
+
+export function reportReplyCost(
+  body: unknown,
+  onCost: IRubricReviewOptions['onCost'],
+): void {
+  const reply = replyCostSchema.safeParse(body);
+  if (reply.success) onCost?.(reply.data.usage.cost);
+}
+
 export function choice(
   instructions: string,
   criteria: Record<string, string>,
@@ -159,6 +182,7 @@ export async function requestEvaluationProbabilities(
   model: string,
   state: IEvaluationMessage[],
   questions: Record<string, IEvaluationYesNoQuestion>,
+  onCost?: IRubricReviewOptions['onCost'],
 ): Promise<
   IEvaluatorUsage & { model: string; probabilities: Record<string, number> }
 > {
@@ -174,7 +198,9 @@ export async function requestEvaluationProbabilities(
   });
   if (!response.ok)
     throw new Error(`Evaluation provider HTTP ${response.status}`);
-  const body = probabilityResponseSchema.safeParse(await response.json());
+  const reply: unknown = await response.json();
+  reportReplyCost(reply, onCost);
+  const body = probabilityResponseSchema.safeParse(reply);
   if (!body.success) throw new Error('Invalid evaluator response');
   const probabilities: Record<string, number> = {};
   for (const key of Object.keys(questions)) {

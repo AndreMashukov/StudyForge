@@ -39,7 +39,7 @@ Retrieval: `retrieval_recall` only. How that experiment works: [docs/langsmith/w
 
 Smoke: `LANGSMITH_EVAL_MAX_EXAMPLES=2`.
 
-Diagram quiz rubric reviewers, against the [golden dataset](../../docs/langsmith/artifact-evaluations.md#golden-dataset). Tune on the `dev` split and use `--split test` once, at the end:
+Diagram quiz rubric reviewers, against the [golden dataset](../../docs/langsmith/artifact-evaluations.md#golden-dataset). Tune on the `dev` split and use `--split test` once, at the end. The admin app runs the same [experiments](../../docs/langsmith/artifact-evaluations.md#experiments) without keys on your machine. Use this script for Raven as a rubric reviewer, `test` without a `dev` experiment, or the answers as a JSON file:
 
 ```bash
 npx tsx --tsconfig tsconfig.base.json scripts/langsmith-eval/experiments/run-diagram-quiz-reviewers.ts \

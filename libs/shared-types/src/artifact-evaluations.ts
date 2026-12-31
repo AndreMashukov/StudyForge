@@ -11,7 +11,7 @@ export function isDecisionRubricModel(model: string): boolean {
   return /^~?typesafe\/jev-(\d|latest)/.test(model);
 }
 
-const rubricModelSchema = z
+export const rubricModelSchema = z
   .string()
   .trim()
   .max(160)

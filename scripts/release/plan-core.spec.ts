@@ -357,6 +357,8 @@ describe('newRetryWorkers', () => {
       planned('enqueueRequestedArtifactEvaluation', 'new'),
       planned('enqueueRequestedArtifactEvaluation', 'graph'),
       planned('syncArtifactGoldenCase', 'new'),
+      planned('enqueueRequestedArtifactExperiment', 'new'),
+      planned('processArtifactExperiment', 'new'),
       planned('processArtifactEvaluation', 'new'),
       planned('documentVoiceReport', 'new'),
       planned('prepareAgentDelete', 'new'),
@@ -370,6 +372,7 @@ describe('newRetryWorkers', () => {
       'requestExternalDiagramQuizEvaluation',
       'enqueueRequestedArtifactEvaluation',
       'syncArtifactGoldenCase',
+      'enqueueRequestedArtifactExperiment',
     ]);
   });
 });

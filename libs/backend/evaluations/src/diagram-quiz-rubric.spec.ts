@@ -1,5 +1,6 @@
 import { logger } from 'firebase-functions/v2';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { DIAGRAM_QUIZ_RUBRIC_CRITERIA } from '@shared-types/diagram-quiz-rubric-wording';
 import {
   buildDiagramQuizRubricItem,
   diagramQuizGateRubricAnswers,
@@ -1024,5 +1025,47 @@ describe('second look at unsettled checks', () => {
       PASSED,
       PASSED,
     ]);
+  });
+});
+
+describe('experiments with other wording', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('keeps the order of the prompt and reports the cost of an unusable reply', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () =>
+      Response.json({
+        choices: [{ message: { content: 'Sorry, no JSON.' } }],
+        usage: { cost: 0.03 },
+      }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const onCost = vi.fn();
+    // Firestore returns the checks in alphabetical order.
+    const wording = {
+      distractor_quality: 'My wording.',
+      hint_quality: DIAGRAM_QUIZ_RUBRIC_CRITERIA.hint_quality,
+      instruction_adherence: DIAGRAM_QUIZ_RUBRIC_CRITERIA.instruction_adherence,
+      pedagogical_quality: DIAGRAM_QUIZ_RUBRIC_CRITERIA.pedagogical_quality,
+      source_grounding: DIAGRAM_QUIZ_RUBRIC_CRITERIA.source_grounding,
+      unique_answer: DIAGRAM_QUIZ_RUBRIC_CRITERIA.unique_answer,
+      visual_clues: DIAGRAM_QUIZ_RUBRIC_CRITERIA.visual_clues,
+    };
+    await expect(
+      requestDiagramQuizRubric(
+        'key',
+        'openai/gpt-oss-120b',
+        [handshake],
+        '',
+        async () => undefined,
+        { wording, onCost },
+      ),
+    ).rejects.toThrow();
+    expect(onCost).toHaveBeenCalledExactlyOnceWith(0.03);
+    const request = JSON.parse(String(fetchMock.mock.lastCall?.[1]?.body));
+    const { criteria } = JSON.parse(request.messages[1].content);
+    expect(Object.keys(criteria)).toEqual(
+      Object.keys(DIAGRAM_QUIZ_RUBRIC_CRITERIA),
+    );
+    expect(criteria.distractor_quality).toBe('My wording.');
   });
 });

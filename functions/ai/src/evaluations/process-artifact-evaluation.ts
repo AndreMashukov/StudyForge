@@ -1,8 +1,8 @@
 import { ARTIFACT_EVALUATION_RUBRIC } from '@shared-types/artifact-evaluations';
 import { onTaskDispatched } from 'firebase-functions/v2/tasks';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
-import { defineSecret } from 'firebase-functions/params';
 import { logger } from 'firebase-functions/v2';
+import { evaluationApiKey } from '../evaluation-secret';
 import { langsmithApiKey } from '../langsmith-secret';
 import {
   claimEvaluation,
@@ -13,10 +13,9 @@ import {
   MAX_EVALUATION_ATTEMPTS,
   reconcileArtifactEvaluations,
 } from '@study-forge/backend-evaluations/evaluation-store';
+import { reconcileArtifactExperiments } from '@study-forge/backend-evaluations/experiment-store';
 import { evaluateDiagramQuiz } from '@study-forge/backend-evaluations/evaluate-diagram-quiz';
 import { publishStoredEvaluationFeedback } from '@study-forge/backend-evaluations/evaluation-feedback';
-
-const evaluationApiKey = defineSecret('ARTIFACT_EVALUATION_OPENROUTER_API_KEY');
 
 export const processArtifactEvaluation = onTaskDispatched<{
   evaluationId: string;
@@ -130,6 +129,12 @@ export const processArtifactEvaluation = onTaskDispatched<{
 export const reconcileArtifactEvaluationsSchedule = onSchedule(
   { region: 'asia-east1', schedule: 'every 60 minutes' },
   async () => {
-    await reconcileArtifactEvaluations();
+    // Experiments do not depend on whether automatic evaluations are on, or can be read.
+    const results = await Promise.allSettled([
+      reconcileArtifactEvaluations(),
+      reconcileArtifactExperiments(),
+    ]);
+    for (const result of results)
+      if (result.status === 'rejected') throw result.reason;
   },
 );

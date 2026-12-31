@@ -13,7 +13,11 @@ import {
   type ArtifactGoldenCheck,
 } from '@shared-types/artifact-golden-cases';
 import {
-  DIAGRAM_QUIZ_RUBRIC_CRITERIA,
+  DECISION_RUBRIC_CRITERIA,
+  DECISION_RUBRIC_THRESHOLD,
+  type DiagramQuizRubricWording,
+} from '@shared-types/diagram-quiz-rubric-wording';
+import {
   mergeQuizRubricAnswers,
   type IDiagramQuizRubricResult,
   type IRubricItem,
@@ -23,32 +27,20 @@ import {
   redactEvaluationText,
   requestEvaluationProbabilities,
   type IEvaluationYesNoQuestion,
+  type IRubricReviewOptions,
 } from './evaluation-judge';
-
-/** A check fails from this probability of a problem up. */
-export const DECISION_RUBRIC_THRESHOLD = 0.5;
 
 /** A rate limit or a passing fault has often cleared after this. */
 const RETRY_DELAY_MS = 2_000;
 
-/**
- * Worded as measured on the golden dataset. Change them only together with a new measurement by
- * scripts/langsmith-eval/experiments/run-diagram-quiz-reviewers.ts, over several runs, because the
- * model's probabilities vary between identical requests.
- */
-export const DECISION_RUBRIC_CRITERIA: Record<ArtifactGoldenCheck, string> = {
-  ...DIAGRAM_QUIZ_RUBRIC_CRITERIA,
-  distractor_quality:
-    'Fail if a learner could rule out any wrong option without knowing the tested content: it shows another part of the topic, contradicts what the stem already says, or contradicts itself.',
-  visual_clues:
-    'Compare the looks of all four options. Fail if one differs from the others in number of nodes, label length, layout direction, shapes, colours or icons enough that a learner could pick or drop it for that reason. Cite that option and a contrasting one.',
-  instruction_adherence:
-    'Check all four options against each supplied instruction about layout, size, colours, diagram types, characters and node counts. Fail if any option breaks one, and cite the instruction and the option. Ignore missing decoration such as emojis. If there are no instructions, answer unclear.',
-};
-
 export interface IDiagramQuizDecisionResult extends IDiagramQuizRubricResult {
   /** The probability of a problem. A check that was not asked or answered is left out. */
   probabilities: { questionIndex: number; checks: Record<string, number> }[];
+}
+
+interface IDecisionReviewOptions extends IRubricReviewOptions {
+  /** A check fails from this probability of a problem up. */
+  threshold?: number;
 }
 
 type IDecisionReply = Awaited<
@@ -119,6 +111,8 @@ function askQuestion(
   model: string,
   item: IRubricItem,
   instructions: string,
+  wording: DiagramQuizRubricWording,
+  onCost: IRubricReviewOptions['onCost'],
 ): Promise<IDecisionReply> {
   const { stem, options, key, hint, sourcePassages } = item;
   const asked = ARTIFACT_GOLDEN_CHECKS.filter(
@@ -142,7 +136,7 @@ function askQuestion(
         check,
         {
           type: 'noul',
-          instructions: `Does this diagram quiz question have a problem with ${check.replace(/_/g, ' ')}? The standard: ${DECISION_RUBRIC_CRITERIA[check]}`,
+          instructions: `Does this diagram quiz question have a problem with ${check.replace(/_/g, ' ')}? The standard: ${wording[check]}`,
           criteria: {
             true: 'It has this problem.',
             false: 'It meets the standard.',
@@ -150,6 +144,7 @@ function askQuestion(
         },
       ]),
     ),
+    onCost,
   );
 }
 
@@ -190,12 +185,16 @@ export async function requestDiagramQuizDecisionRubric(
   items: readonly IRubricItem[],
   effectiveInstructions: string,
   reserveRequests: (requests: number) => Promise<void>,
-  threshold = DECISION_RUBRIC_THRESHOLD,
+  {
+    wording = DECISION_RUBRIC_CRITERIA,
+    threshold = DECISION_RUBRIC_THRESHOLD,
+    onCost,
+  }: IDecisionReviewOptions = {},
 ): Promise<IDiagramQuizDecisionResult> {
   const instructions = redactEvaluationText(effectiveInstructions);
   const results = await askEachQuestion(
     items,
-    (item) => askQuestion(apiKey, model, item, instructions),
+    (item) => askQuestion(apiKey, model, item, instructions, wording, onCost),
     reserveRequests,
   );
   const failures: unknown[] = results.flatMap((result) =>
@@ -251,6 +250,9 @@ export async function requestDiagramQuizDecisionRubric(
       questionIndex: item.questionIndex,
       checks: reply?.probabilities ?? {},
     })),
+    unansweredQuestions: reviews.flatMap(({ item, reply }) =>
+      reply ? [] : [item.questionIndex],
+    ),
     ...(failures.length ? { incomplete: true } : {}),
     model: replies[0]?.model ?? model,
     inputTokens: replies.reduce(

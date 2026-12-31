@@ -28,6 +28,7 @@ import {
   type IGoldenCaseSummary,
 } from '@admin/data/artifact-golden-cases';
 import { describeRubricCheck } from '../_components/rubric-labels';
+import { GoldenDatasetTabs } from './_components/GoldenDatasetTabs';
 
 export const dynamic = 'force-dynamic';
 
@@ -100,7 +101,7 @@ export default async function GoldenDatasetPage() {
       <div className="flex flex-wrap items-center justify-between gap-4">
         <AdminPageHeader
           title="Golden dataset"
-          description="Questions that a person has checked, to measure how far the automatic evaluations can be trusted."
+          description="Labeled questions, to measure how far the automatic evaluations can be trusted."
         />
         {remaining > 0 && (
           <Link
@@ -111,6 +112,7 @@ export default async function GoldenDatasetPage() {
           </Link>
         )}
       </div>
+      <GoldenDatasetTabs active="questions" />
       <Card className="overflow-hidden">
         <CardHeader className="p-5">
           <CardTitle className="text-lg">Coverage</CardTitle>

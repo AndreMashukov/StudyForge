@@ -34,7 +34,7 @@ async function findOrCreateDataset(client: Client): Promise<string> {
     ? await client.readDataset({ datasetName })
     : await client.createDataset(datasetName, {
         description:
-          'Diagram quiz questions labeled by a person in the admin app, which keeps this copy up to date. Use "dev" for tuning and "test" for measuring.',
+          'Labeled diagram quiz questions from the admin app, which keeps this copy up to date. Use "dev" for tuning and "test" for measuring.',
       });
   return dataset.id;
 }
