@@ -5,13 +5,14 @@ import {
   useState,
   type KeyboardEvent,
 } from 'react';
-import { CalendarDays } from 'lucide-react';
+import { CalendarDays, ChartLine } from 'lucide-react';
 import {
   Card,
   CardContent,
   CardHeader,
   CardTitle,
 } from '../../../../components/ui/Card';
+import { Button } from '../../../../components/ui/Button';
 import {
   Tooltip,
   TooltipContent,
@@ -22,20 +23,37 @@ import { useHomePageContext } from '../../context/HomePageContext';
 import {
   buildActivityDays,
   DASHBOARD_TYPE_LABELS,
-  HEATMAP_ACTIVITY_LABELS,
   heatmapActivityDescription,
-  heatmapActivityLevel,
+  heatmapActivityIntensity,
+  maxDailyStudySeconds,
+  formatStudyMinutes,
   shiftReportingDay,
 } from '../../utils/dashboardUtils';
 import { formatDateWithOptions } from '../../../../utils/dateUtils';
 import { cn } from '../../../../lib/utils';
 import { DashboardPanelState } from '../DashboardPanelState';
-import { heatmapStyles } from './ActivityHeatmap.styles';
+import { heatmapColor, heatmapStyles } from './ActivityHeatmap.styles';
+import { DailyStudyTimeChart } from './DailyStudyTimeChart';
+
+type ActivityView = 'heatmap' | 'line';
+
+const ACTIVITY_VIEW_STORAGE_KEY = 'sf-dashboard-activity-view';
+
+function readActivityView(): ActivityView {
+  try {
+    return window.localStorage.getItem(ACTIVITY_VIEW_STORAGE_KEY) === 'line'
+      ? 'line'
+      : 'heatmap';
+  } catch {
+    return 'heatmap';
+  }
+}
 
 export const ActivityHeatmap = () => {
   const {
     api: { history, studyDays, historyRange },
   } = useHomePageContext();
+  const [view, setView] = useState<ActivityView>(readActivityView);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const date =
     selectedDate &&
@@ -54,6 +72,7 @@ export const ActivityHeatmap = () => {
       ),
     [history.currentData, studyDays.currentData, historyRange],
   );
+  const maxSeconds = maxDailyStudySeconds(days);
   const padding =
     (new Date(`${historyRange.startDate}T12:00:00Z`).getUTCDay() + 6) % 7;
   const weekCount = Math.ceil((padding + days.length) / 7);
@@ -67,10 +86,21 @@ export const ActivityHeatmap = () => {
     (!history.currentData && !history.error) ||
     (!studyDays.currentData && !studyDays.error);
 
+  const available = !loading && !history.error && !studyDays.error;
+
   useEffect(() => {
-    if (!loading && scrollRef.current)
+    if (available && view === 'heatmap' && scrollRef.current)
       scrollRef.current.scrollLeft = scrollRef.current.scrollWidth;
-  }, [loading, historyRange.endDate]);
+  }, [available, view, historyRange.endDate]);
+
+  const handleViewChange = (nextView: ActivityView) => {
+    setView(nextView);
+    try {
+      window.localStorage.setItem(ACTIVITY_VIEW_STORAGE_KEY, nextView);
+    } catch {
+      // Switching views still works when browser storage is unavailable.
+    }
+  };
 
   const handleCellKeyDown = (
     event: KeyboardEvent<HTMLButtonElement>,
@@ -97,35 +127,72 @@ export const ActivityHeatmap = () => {
       ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   };
 
+  const ActivityIcon = view === 'heatmap' ? CalendarDays : ChartLine;
+
   return (
-    <Card aria-busy={history.isFetching}>
+    <Card aria-busy={history.isFetching || studyDays.isFetching}>
       <CardHeader className="pb-3">
         <div className="flex items-center justify-between gap-3">
           <CardTitle className="flex items-center gap-2 text-base">
-            <CalendarDays
+            <ActivityIcon
               className="h-4 w-4 text-muted-foreground"
               aria-hidden="true"
             />
-            Activity heatmap
+            {view === 'heatmap' ? 'Activity heatmap' : 'Daily study time'}
           </CardTitle>
           <span className="shrink-0 text-xs text-muted-foreground">
             {formatDateWithOptions(historyRange.startDate, 'MM/dd')}–
             {formatDateWithOptions(historyRange.endDate, 'MM/dd')}
           </span>
         </div>
-        <p className="text-xs text-muted-foreground">
-          The date filter above doesn’t apply to this chart.
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-xs text-muted-foreground">
+            The date filter above doesn’t apply to this history.
+          </p>
+          <div
+            className="flex gap-1 rounded-lg bg-muted p-1"
+            role="group"
+            aria-label="Activity chart view"
+          >
+            {(
+              [
+                { id: 'heatmap', label: 'Heatmap' },
+                { id: 'line', label: 'Line graph' },
+              ] as const
+            ).map((option) => (
+              <Button
+                key={option.id}
+                type="button"
+                variant={view === option.id ? 'secondary' : 'ghost'}
+                size="sm"
+                className="h-7 px-2 text-xs"
+                aria-pressed={view === option.id}
+                onClick={() => handleViewChange(option.id)}
+              >
+                {option.label}
+              </Button>
+            ))}
+          </div>
+        </div>
       </CardHeader>
       <CardContent>
-        {history.error ? (
+        {history.error || studyDays.error ? (
           <DashboardPanelState
             error
             message="Could not load activity history."
-            onRetry={() => history.refetch()}
+            onRetry={() => {
+              history.refetch();
+              studyDays.refetch();
+            }}
           />
         ) : loading ? (
           <DashboardPanelState loading message="Loading activity history…" />
+        ) : view === 'line' ? (
+          <DailyStudyTimeChart
+            days={days}
+            maxSeconds={maxSeconds}
+            monthDates={months.map((month) => month.date)}
+          />
         ) : (
           <TooltipProvider delayDuration={150}>
             <div
@@ -176,7 +243,10 @@ export const ActivityHeatmap = () => {
                       />
                     ))}
                     {days.map((day) => {
-                      const level = heatmapActivityLevel(day);
+                      const intensity = heatmapActivityIntensity(
+                        day,
+                        maxSeconds,
+                      );
                       const description = heatmapActivityDescription(day);
                       const label = `${formatDateWithOptions(day.date, 'MMM d, yyyy')}: ${description}`;
                       return (
@@ -191,9 +261,11 @@ export const ActivityHeatmap = () => {
                               }}
                               className={cn(
                                 heatmapStyles.cell,
-                                heatmapStyles.levels[level],
                                 day.date === date && heatmapStyles.selected,
                               )}
+                              style={{
+                                backgroundColor: heatmapColor(intensity),
+                              }}
                               data-activity-date={day.date}
                               aria-label={label}
                               aria-pressed={day.date === date}
@@ -213,20 +285,21 @@ export const ActivityHeatmap = () => {
               </div>
             </div>
             <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
-              <span>Stronger color reflects more recorded study activity</span>
+              <span>Color intensity is relative to your busiest day</span>
               <div
                 className="flex items-center gap-1"
-                aria-label="Recorded activity intensity, from less to more"
+                aria-label={`Recorded study time from zero to ${formatStudyMinutes(maxSeconds)}`}
               >
-                <span className="mr-1">Less</span>
-                {heatmapStyles.levels.map((level, index) => (
+                <span className="mr-1">0 min</span>
+                {[0, 20, 43.3, 66.7, 90].map((intensity) => (
                   <span
-                    key={level}
-                    className={cn('h-3 w-3 rounded-[3px]', level)}
-                    title={HEATMAP_ACTIVITY_LABELS[index]}
+                    key={intensity}
+                    className="h-3 w-3 rounded-[3px]"
+                    style={{ backgroundColor: heatmapColor(intensity) }}
+                    aria-hidden="true"
                   />
                 ))}
-                <span className="ml-1">More</span>
+                <span className="ml-1">{formatStudyMinutes(maxSeconds)}</span>
               </div>
             </div>
             <p

@@ -15,7 +15,8 @@ import {
   generationComparison,
   HEATMAP_DAY_COUNT,
   heatmapActivityDescription,
-  heatmapActivityLevel,
+  heatmapActivityIntensity,
+  maxDailyStudySeconds,
   previousDashboardRange,
   studyTimeByDay,
   studyTimeComparison,
@@ -123,8 +124,10 @@ describe('recorded activity', () => {
     );
     expect(brief[0].materialTypes).toHaveLength(5);
     expect(longer[0].materialTypes).toEqual(brief[0].materialTypes);
-    expect(heatmapActivityLevel(brief[0])).toBe(1);
-    expect(heatmapActivityLevel(longer[0])).toBe(4);
+    const max = maxDailyStudySeconds([...brief, ...longer]);
+    expect(max).toBe(100_000);
+    expect(heatmapActivityIntensity(brief[0], max)).toBeLessThan(25);
+    expect(heatmapActivityIntensity(longer[0], max)).toBe(90);
   });
   it('deduplicates dates and types and ignores ancestor durations and flush counts', () => {
     const range = dashboardDateRange('2026-11-14', 2);
@@ -185,16 +188,26 @@ describe('recorded activity', () => {
       range,
     )[0];
     expect(day.recordedSeconds).toBe(630);
-    expect(heatmapActivityLevel(day)).toBe(2);
+    expect(heatmapActivityIntensity(day, 1260)).toBe(55);
   });
-  it('uses stable monotonic duration bands and describes older days as about N minutes', () => {
-    const range = dashboardDateRange('2026-11-14', 1);
-    const levels = [1, 300, 301, 900, 901, 1800, 1801].map((ownSeconds) =>
-      heatmapActivityLevel(buildActivityDays([stat({ ownSeconds })], range)[0]),
+  it('scales the colors to the busiest day even when every day exceeds 30 minutes', () => {
+    const range = dashboardDateRange('2026-11-14', 5);
+    const days = buildActivityDays(
+      [3600, 7200, 10800, 14400].map((ownSeconds, index) =>
+        stat({
+          date: shiftReportingDay(range.startDate, index + 1),
+          ownSeconds,
+        }),
+      ),
+      range,
     );
-    expect(levels).toEqual([1, 1, 2, 2, 3, 3, 4]);
-    const high = buildActivityDays([stat({ ownSeconds: 3600 })], range)[0];
-    expect(heatmapActivityDescription(high)).toBe('about 1 h 00 min');
+    const max = maxDailyStudySeconds(days);
+    expect(max).toBe(14400);
+    expect(days.map((day) => heatmapActivityIntensity(day, max))).toEqual([
+      0, 37.5, 55, 72.5, 90,
+    ]);
+    expect(heatmapActivityDescription(days[1])).toBe('about 1 h 00 min');
+    expect(heatmapActivityIntensity(days[4], 28800)).toBe(55);
   });
   it('ignores invalid durations and labels activity with unavailable duration', () => {
     const range = dashboardDateRange('2026-11-14', 1);
@@ -209,7 +222,11 @@ describe('recorded activity', () => {
     expect(heatmapActivityDescription(day)).toBe(
       'Activity recorded; intensity unavailable',
     );
-    expect(heatmapActivityLevel(buildActivityDays([], range)[0])).toBe(0);
+    expect(maxDailyStudySeconds([day])).toBe(0);
+    expect(heatmapActivityIntensity(day, 0)).toBe(20);
+    expect(heatmapActivityIntensity(buildActivityDays([], range)[0], 0)).toBe(
+      0,
+    );
   });
   it('keeps saved activity with missing type information without inventing a type', () => {
     const days = buildActivityDays(
@@ -479,7 +496,9 @@ describe('study time', () => {
       { date: '2026-12-10', totalSeconds: 2580, sessionCount: 2 },
     ]);
     expect(heatmapActivityDescription(days[0])).toBe('43 min · 2 sessions');
-    expect(heatmapActivityLevel(days[0])).toBe(4);
+    expect(heatmapActivityIntensity(days[0], maxDailyStudySeconds(days))).toBe(
+      90,
+    );
     const one = buildActivityDays([], dashboardDateRange('2026-12-10', 1), [
       { date: '2026-12-10', totalSeconds: 600, sessionCount: 1 },
     ]);
