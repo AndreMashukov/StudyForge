@@ -189,6 +189,8 @@ const EARLIER_RUBRICS: Record<string, string> = {
     'This run used an earlier rubric that rejected most shortened quotes and never asked the reviewer again.',
   'diagram-quiz-v6':
     'This run used an earlier rubric, whose default reviewer missed most problems with options, looks, instructions and hints.',
+  'diagram-quiz-v7':
+    'This run used an earlier rubric that did not compare how the options are arranged.',
 };
 
 const UNCLEAR_REASONS: Record<ArtifactEvaluationUnclearReason, string> = {

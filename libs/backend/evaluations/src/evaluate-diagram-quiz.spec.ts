@@ -379,6 +379,67 @@ describe('post-generation artifact evaluation', () => {
     );
   });
 
+  it('fails visual balance for an uneven layout without blocking the quiz', async () => {
+    const chain = 'flowchart TD\n A[One] --> B[Two]\n B --> C[Three]';
+    const fork = 'flowchart TD\n A[One] --> B[Two]\n A --> C[Three]';
+    const ask = (diagrams: string[]) => ({
+      question: 'Which diagram?',
+      diagrams,
+      correctAnswer: 0,
+    });
+    mocks.get.mockResolvedValue({
+      exists: true,
+      data: () => ({
+        title: 'Quiz',
+        questions: [
+          ask([chain, chain, chain, chain]),
+          ask([chain, fork, chain, chain]),
+        ],
+      }),
+    });
+    mocks.schemaGate.mockResolvedValue([]);
+    mocks.runGates.mockResolvedValue({ passed: true, failures: [] });
+    const pass = { choice: 'pass', confidence: null, evidence: [] };
+    mocks.rubric.mockResolvedValue({
+      quality: { visual_clues: pass },
+      questionChecks: [0, 1].map((questionIndex) => ({
+        questionIndex,
+        checks: { visual_clues: 'pass', unique_answer: 'pass' },
+      })),
+      sourceAssessments: [],
+      model: 'rubric-model',
+      inputTokens: 0,
+      outputTokens: 0,
+    });
+    const result = await evaluateDiagramQuiz({
+      evaluation,
+      apiKey: 'test-key',
+      langsmithKey: '',
+    });
+    expect(result.gateFailures).toMatchObject([
+      {
+        gateId: 'unevenLayout',
+        severity: 'warning',
+        path: 'questions[1].diagrams[1]',
+      },
+    ]);
+    expect(result.quality.visual_clues).toMatchObject({
+      choice: 'fail',
+      findings: [{ questionIndex: 1 }],
+    });
+    expect(result.questionChecks).toEqual([
+      {
+        questionIndex: 0,
+        checks: { visual_clues: 'pass', unique_answer: 'pass' },
+      },
+      {
+        questionIndex: 1,
+        checks: { visual_clues: 'fail', unique_answer: 'pass' },
+      },
+    ]);
+    expect(result.verdict).toBe('review');
+  });
+
   const generationUsage = {
     inputTokens: 26_980,
     cachedInputTokens: 0,

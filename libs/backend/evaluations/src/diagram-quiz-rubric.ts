@@ -42,6 +42,7 @@ const GATE_CRITERIA = new Map<string, RubricCriterion>([
   ['duplicateOptions', 'unique_answer'],
   ['visualComplexity', 'visual_clues'],
   ['cutLabels', 'visual_clues'],
+  ['unevenLayout', 'visual_clues'],
 ]);
 /** What the reviewer is told about an open check. Asking again cannot supply missing context. */
 const UNSETTLED_PROBLEMS: Partial<
@@ -439,7 +440,6 @@ export function diagramQuizGateRubricAnswers(
   for (const failure of failures) {
     const target = failure.repairTarget;
     if (
-      failure.severity !== 'blocker' ||
       target?.questionIndex === undefined ||
       target.diagramIndex === undefined ||
       target.comparedDiagramIndex === undefined

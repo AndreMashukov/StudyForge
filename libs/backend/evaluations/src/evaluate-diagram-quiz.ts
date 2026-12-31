@@ -22,6 +22,7 @@ import {
   diagramQuizGates,
   diagramQuizSchemaGate,
 } from '@study-forge/backend-artifacts/diagram-quiz/diagram-quiz-gates';
+import { findUnevenLayouts } from '@study-forge/backend-artifacts/diagram-quiz/diagram-quiz-layout';
 import type { IDiagramQuizDraft } from '@study-forge/backend-artifacts/diagram-quiz/diagram-quiz-types';
 import { FirestoreService } from '@study-forge/backend-artifacts/firestore';
 import {
@@ -638,13 +639,17 @@ export async function evaluateDiagramQuiz({
         gateDraft,
         gateContext,
       );
-      const gateResult = schemaFailures.some(
+      const gateFailures = schemaFailures.some(
         (failure) => failure.severity === 'blocker',
       )
-        ? { failures: schemaFailures }
-        : await runArtifactGates(diagramQuizGates, gateDraft, gateContext);
+        ? schemaFailures
+        : [
+            ...(await runArtifactGates(diagramQuizGates, gateDraft, gateContext))
+              .failures,
+            ...(await findUnevenLayouts(gateDraft.questions)),
+          ];
       result.gatesChecked = true;
-      result.gateFailures = gateResult.failures.map(
+      result.gateFailures = gateFailures.map(
         ({ gateId, severity, path, message }) => ({
           gateId,
           severity,
@@ -726,7 +731,7 @@ export async function evaluateDiagramQuiz({
           result.issues.push('Artifact quality evaluation incomplete');
         }
       }
-      const gateRubric = diagramQuizGateRubricAnswers(draft.questions, gateResult.failures);
+      const gateRubric = diagramQuizGateRubricAnswers(draft.questions, gateFailures);
       for (const criterion of Object.keys(DIAGRAM_QUIZ_RUBRIC_CRITERIA)) {
         const batches = rubricResults.map((batch) =>
           batch[criterion] ?? { choice: 'unclear', confidence: null, evidence: [] },

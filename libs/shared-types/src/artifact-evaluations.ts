@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const ARTIFACT_EVALUATION_RUBRIC = 'diagram-quiz-v7';
+export const ARTIFACT_EVALUATION_RUBRIC = 'diagram-quiz-v8';
 export const DEFAULT_ARTIFACT_RUBRIC_MODEL = 'typesafe/jev-1.16';
 
 /**
