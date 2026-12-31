@@ -27,13 +27,6 @@ import {
 export const STUDY_SESSIONS_START_DATE = '2026-12-07';
 
 export const HEATMAP_DAY_COUNT = 153;
-export const HEATMAP_ACTIVITY_LABELS = [
-  'No record',
-  'Light recorded activity',
-  'Moderate recorded activity',
-  'High recorded activity',
-  'Very high recorded activity',
-];
 export const DASHBOARD_MATERIAL_TYPES: ArtifactType[] = [
   'document',
   'quiz',
@@ -207,13 +200,25 @@ export function formatStudyMinutes(seconds: number): string {
   return `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')} min`;
 }
 
-export function heatmapActivityLevel(day: IActivityHeatmapDay): number {
+export function maxDailyStudySeconds(days: IActivityHeatmapDay[]): number {
+  return Math.max(
+    0,
+    ...days.map((day) => day.recordedSeconds).filter(Number.isFinite),
+  );
+}
+
+export function heatmapActivityIntensity(
+  day: IActivityHeatmapDay,
+  maxSeconds: number,
+): number {
   if (!day.hasActivity) return 0;
-  // Stable bands keep a day's shade independent of the other dates in the history window.
-  if (day.recordedSeconds <= 300) return 1;
-  if (day.recordedSeconds <= 900) return 2;
-  if (day.recordedSeconds <= 1800) return 3;
-  return 4;
+  if (
+    !Number.isFinite(day.recordedSeconds) ||
+    day.recordedSeconds <= 0 ||
+    maxSeconds <= 0
+  )
+    return 20;
+  return 20 + 70 * Math.min(1, day.recordedSeconds / maxSeconds);
 }
 
 export function heatmapActivityDescription(day: IActivityHeatmapDay): string {
@@ -224,7 +229,7 @@ export function heatmapActivityDescription(day: IActivityHeatmapDay): string {
     if (day.sessions === null) return `about ${time}`;
     return `${time} · ${day.sessions} ${day.sessions === 1 ? 'session' : 'sessions'}`;
   }
-  return HEATMAP_ACTIVITY_LABELS[heatmapActivityLevel(day)];
+  return 'No record';
 }
 
 export function directoryShareData(
