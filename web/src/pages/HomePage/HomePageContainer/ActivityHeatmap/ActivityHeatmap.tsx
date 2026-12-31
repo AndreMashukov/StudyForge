@@ -51,7 +51,7 @@ function readActivityView(): ActivityView {
 
 export const ActivityHeatmap = () => {
   const {
-    api: { history, studyDays, historyRange },
+    api: { history, studyDays, historyRange, range },
   } = useHomePageContext();
   const [view, setView] = useState<ActivityView>(readActivityView);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
@@ -128,6 +128,7 @@ export const ActivityHeatmap = () => {
   };
 
   const ActivityIcon = view === 'heatmap' ? CalendarDays : ChartLine;
+  const displayedRange = view === 'heatmap' ? historyRange : range;
 
   return (
     <Card aria-busy={history.isFetching || studyDays.isFetching}>
@@ -141,13 +142,16 @@ export const ActivityHeatmap = () => {
             {view === 'heatmap' ? 'Activity heatmap' : 'Daily study time'}
           </CardTitle>
           <span className="shrink-0 text-xs text-muted-foreground">
-            {formatDateWithOptions(historyRange.startDate, 'MM/dd')}–
-            {formatDateWithOptions(historyRange.endDate, 'MM/dd')}
+            {formatDateWithOptions(displayedRange.startDate, 'MM/dd')}
+            {displayedRange.dayCount > 1 &&
+              `–${formatDateWithOptions(displayedRange.endDate, 'MM/dd')}`}
           </span>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-xs text-muted-foreground">
-            The date filter above doesn’t apply to this history.
+            {view === 'heatmap'
+              ? 'The date filter above doesn’t apply to this history.'
+              : 'Follows the dashboard date filter.'}
           </p>
           <div
             className="flex gap-1 rounded-lg bg-muted p-1"
@@ -189,9 +193,9 @@ export const ActivityHeatmap = () => {
           <DashboardPanelState loading message="Loading activity history…" />
         ) : view === 'line' ? (
           <DailyStudyTimeChart
-            days={days}
-            maxSeconds={maxSeconds}
-            monthDates={months.map((month) => month.date)}
+            days={days.filter(
+              (day) => day.date >= range.startDate && day.date <= range.endDate,
+            )}
           />
         ) : (
           <TooltipProvider delayDuration={150}>
