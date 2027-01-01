@@ -37,6 +37,8 @@ export class DiagramQuizPromptBuilder {
 
 ${syntaxRules}
 
+${this.getHintRulesExcerpt()}
+
 ${contentSection}
 
 ${distribution}
@@ -72,7 +74,19 @@ ${this.getFinalInstructions()}`;
 
 The learner must identify which diagram correctly represents a concept from the source material. Three diagrams should be **plausible but wrong** (wrong structure, wrong flow, or wrong labels). One diagram must be **correct**.
 
-${this.getDiagramSyntaxRules()}`;
+${this.getDiagramSyntaxRules()}
+
+${this.getHintRulesExcerpt()}`;
+  }
+
+  /**
+   * Public excerpt used by the planning, one-shot and refine prompts. Without
+   * it, most hints gave the answer away.
+   */
+  static getHintRulesExcerpt(): string {
+    return `**HINTS (apply on top of any domain rule):**
+- The hint says what to think about, not what is true. It never states or rephrases what the correct diagram shows, lists steps or their order, or names what separates the correct option from a wrong one.
+- A reader who has not studied the material must not be able to rule out any option from the stem and the hint. The hint must be true and must not lead towards a wrong option.`;
   }
 
   private static getDiagramSyntaxRules(): string {
@@ -117,7 +131,7 @@ ${content.content}
 
 **TASK:**
 Create **5 to 8** questions. For each question, output **exactly 4** Mermaid diagrams in array \`diagrams\` (indices 0–3 = A–D), **correctAnswer** (always 0, see below), and:
-${buildQuizHintFieldInstruction('Compare the arrow direction, labels, and missing links before choosing.')}`;
+${buildQuizHintFieldInstruction('Ask what each part needs before it can act.')}`;
   }
 
   /**
@@ -163,7 +177,7 @@ ${buildQuizMathInstruction({ scope: 'question-and-hint' })}`;
         "knowledgeDomainName": "Broader knowledge domain",
         "topicTags": ["specific-topic", "diagram-reasoning"]
       },
-      ${buildQuizHintExampleLine('Trace the direction of the arrows before deciding.')}
+      ${buildQuizHintExampleLine('Think about what must already exist before the last step.')}
     },
     {
       "question": "Which diagram shows the correct stack state?",
@@ -179,7 +193,7 @@ ${buildQuizMathInstruction({ scope: 'question-and-hint' })}`;
         "knowledgeDomainName": "Programming concepts",
         "topicTags": ["stack-frames", "mermaid-diagrams"]
       },
-      ${buildQuizHintExampleLine('Check which stack frame is shown above the other.')}
+      ${buildQuizHintExampleLine('Think about which call has to return first.')}
     }
   ]
 }`;
@@ -294,7 +308,9 @@ For each question provide:
 - Labels have 2 to 4 words and at most ${MAX_VISIBLE_LABEL_CHARS} characters. Longer labels are cut on screen.
 - Ground the keyed option in source facts. If an answer would need outside knowledge, ask about a relationship the source establishes.
 - Use plausible near-misses within the tested concept. State how to read arrows if direction determines the answer. For association questions, change a factual pairing instead of reversing arrows.
-- Never plan a distractor as "missing node/branch" or "extra branch" unless every option keeps the same node count and only the connection/label is wrong.`;
+- Never plan a distractor as "missing node/branch" or "extra branch" unless every option keeps the same node count and only the connection/label is wrong.
+
+${this.getHintRulesExcerpt()}`;
   }
 
   private static formatContentSectionForPlans(
@@ -342,7 +358,7 @@ ${buildQuizMathInstruction({ scope: 'question-and-hint' })}`;
         "knowledgeDomainName": "Broader knowledge domain",
         "topicTags": ["specific-topic", "diagram-reasoning"]
       },
-      ${buildQuizHintExampleLine('Compare arrow direction and labels before choosing.')}
+      ${buildQuizHintExampleLine('Ask what each step needs before it can start.')}
     }
   ]
 }

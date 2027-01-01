@@ -70,6 +70,29 @@ describe('diagram quiz prompts', () => {
       ),
     ],
     [
+      'plan with custom rules',
+      DiagramQuizPromptBuilder.buildDiagramQuizQuestionPlanPrompt(
+        content,
+        'Use sequence diagrams',
+        5,
+      ),
+    ],
+  ])('%s: says how to write hints', (_name, prompt) => {
+    expect(prompt).toContain(
+      DiagramQuizPromptBuilder.getHintRulesExcerpt(),
+    );
+  });
+
+  it.each([
+    ['one-shot', oneShot],
+    [
+      'one-shot with custom rules',
+      DiagramQuizPromptBuilder.buildDiagramQuizPrompt(
+        content,
+        'Use sequence diagrams',
+      ),
+    ],
+    [
       'plan',
       DiagramQuizPromptBuilder.buildDiagramQuizQuestionPlanPrompt(
         content,

@@ -1554,6 +1554,8 @@ ${JSON.stringify(params.draft)}
 
 ${DiagramQuizPromptBuilder.getDiagramSyntaxRulesExcerpt()}
 
+${DiagramQuizPromptBuilder.getHintRulesExcerpt()}
+
 Return ONLY valid JSON with this shape:
 {
   "questions": [
