@@ -44,7 +44,7 @@ Diagram quiz rubric reviewers, against the [golden dataset](../../docs/langsmith
 ```bash
 npx tsx --tsconfig tsconfig.base.json scripts/langsmith-eval/experiments/run-diagram-quiz-reviewers.ts \
   --model nvidia/nemotron-3.5-super-vl:free \
-  --decision-model typesafe/jev-1.16 --decision-model langchain/raven-1:free
+  --decision-model typesafe/jev-1.16 --decision-model langchain/raven-1
 ```
 
 A chat model goes in `--model` and a decision model in `--decision-model`. Both are asked the way the evaluation worker asks them. `--criteria file.json`, such as `{"hint_quality": "..."}`, tries other wording for some checks, `--threshold` moves where a decision model fails a check, and `--out file.json` saves the result for each question. A decision model's probabilities vary between identical runs, so run it several times before choosing between two wordings. `--repeat 5` does that in one command.

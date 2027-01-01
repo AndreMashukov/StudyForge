@@ -75,7 +75,6 @@ export function EvaluationSettings({ settings }: IEvaluationSettingsProps) {
                 label="Blind answer judge"
                 defaultValue={settings.judgeModel}
                 options={[
-                  { value: 'langchain/raven-1:free', label: 'Raven-1 (free)' },
                   { value: 'langchain/raven-1', label: 'Raven-1' },
                 ]}
               />

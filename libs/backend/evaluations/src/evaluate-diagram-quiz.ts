@@ -5,6 +5,7 @@ import { Timestamp } from 'firebase-admin/firestore';
 import { logger } from 'firebase-functions/v2';
 import {
   artifactEvaluationQuizSchema,
+  DEFAULT_ARTIFACT_JUDGE_MODEL,
   DEFAULT_ARTIFACT_RUBRIC_MODEL,
   isDecisionRubricModel,
   serializeArtifactEvaluationQuiz,
@@ -391,7 +392,7 @@ export async function evaluateDiagramQuiz({
   apiKey,
   langsmithKey,
 }: IEvaluationRunOptions): Promise<IArtifactEvaluationResult> {
-  const model = evaluation.model ?? 'langchain/raven-1:free';
+  const model = evaluation.model ?? DEFAULT_ARTIFACT_JUDGE_MODEL;
   const rubricModel = evaluation.rubricModel ?? DEFAULT_ARTIFACT_RUBRIC_MODEL;
   if (!apiKey.trim()) throw new Error('Evaluation provider key is unavailable');
   const result: IArtifactEvaluationResult = {

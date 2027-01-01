@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 export const ARTIFACT_EVALUATION_RUBRIC = 'diagram-quiz-v8';
 export const DEFAULT_ARTIFACT_RUBRIC_MODEL = 'typesafe/jev-1.16';
+export const DEFAULT_ARTIFACT_JUDGE_MODEL = 'langchain/raven-1';
 
 /**
  * Whether the rubric reviewer is a Jev decision model, which is asked yes/no questions through the
@@ -34,6 +35,7 @@ export const ARTIFACT_EVALUATION_SETTINGS_DOCUMENT =
 
 export const artifactEvaluationSettingsSchema = z.object({
   enabled: z.boolean(),
+  // OpenRouter no longer serves `:free`, but rejecting a saved one would turn evaluations off.
   judgeModel: z.string().regex(/^langchain\/raven-1(?::free)?$/),
   rubricModel: rubricModelSchema.default(DEFAULT_ARTIFACT_RUBRIC_MODEL),
   maxDailyRequests: z.number().int().min(3).max(10000),
@@ -45,7 +47,7 @@ export type IArtifactEvaluationSettings = z.infer<
 export const DEFAULT_ARTIFACT_EVALUATION_SETTINGS: IArtifactEvaluationSettings =
   {
     enabled: false,
-    judgeModel: 'langchain/raven-1:free',
+    judgeModel: DEFAULT_ARTIFACT_JUDGE_MODEL,
     rubricModel: DEFAULT_ARTIFACT_RUBRIC_MODEL,
     maxDailyRequests: 100,
     extendTraceRetention: false,
