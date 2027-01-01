@@ -132,7 +132,8 @@ export const diagramQuizRepairStrategy: ArtifactRepairStrategy<IDiagramQuizDraft
           autoRepairFailures,
         });
       } finally {
-        recordDiagramQuizRepairAttempt(artifactDetails, targetKey);
+        // Tracking above replaces `artifactDetails`, so count on the current object.
+        recordDiagramQuizRepairAttempt(ensureArtifactDetails(diagnostics), targetKey);
       }
 
       return draft;
@@ -197,7 +198,8 @@ export const diagramQuizRepairStrategy: ArtifactRepairStrategy<IDiagramQuizDraft
         autoRepairFailures,
       });
     } finally {
-      recordDiagramQuizRepairAttempt(artifactDetails, targetKey);
+      // Tracking above replaces `artifactDetails`, so count on the current object.
+      recordDiagramQuizRepairAttempt(ensureArtifactDetails(diagnostics), targetKey);
     }
 
     return draft;

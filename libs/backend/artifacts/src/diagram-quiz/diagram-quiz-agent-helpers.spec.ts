@@ -367,6 +367,47 @@ describe('diagram quiz duplicate options', () => {
   });
 });
 
+describe('diagram quiz repair attempts', () => {
+  it.each([
+    ['mermaidParse', repair, 'q0:d0'],
+    ['duplicateOptions', rebalance, 'q0:rebalance'],
+  ])('switches to the stronger model after two failed %s repairs', async (gateId, model, targetKey) => {
+    model.mockReset();
+    model.mockRejectedValue(new LlmEmptyResponseError('output truncated'));
+    const candidate = structuredClone(draft);
+    const details = diagnostics();
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      await diagramQuizRepairStrategy.repair(candidate, [{
+        gateId, severity: 'blocker', message: 'Fix diagram',
+        repairTarget: { questionIndex: 0, diagramIndex: 0 },
+      }], context, details);
+    }
+    expect(model.mock.calls.map(([, { routeCapability }]) => routeCapability)).toEqual([
+      'diagramQuizAgent', 'diagramQuizAgent', 'escalation',
+    ]);
+    expect(details.artifactDetails).toMatchObject({
+      repairAttemptsByTarget: { [targetKey]: 3 },
+      autoRepairFailures: [{ questionIndex: 0 }, { questionIndex: 0 }, { questionIndex: 0 }],
+    });
+  });
+
+  it('also counts repairs that returned diagrams but did not solve the problem', async () => {
+    rebalance.mockReset();
+    rebalance.mockResolvedValue(draft.questions[0].diagrams);
+    const candidate = structuredClone(draft);
+    const details = diagnostics();
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      await diagramQuizRepairStrategy.repair(candidate, [{
+        gateId: 'duplicateOptions', severity: 'blocker', message: 'Fix diagram',
+        repairTarget: { questionIndex: 0, diagramIndex: 0 },
+      }], context, details);
+    }
+    expect(rebalance.mock.calls.map(([, { routeCapability }]) => routeCapability)).toEqual([
+      'diagramQuizAgent', 'diagramQuizAgent', 'escalation',
+    ]);
+  });
+});
+
 describe('diagram quiz model edits', () => {
   const longLabel = 'Graph memory follows relationships across source passages';
   const fullDiagram = `flowchart TD\nA["${longLabel}"] --> B[Done]`;
