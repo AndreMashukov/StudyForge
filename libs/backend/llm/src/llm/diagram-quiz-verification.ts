@@ -25,7 +25,7 @@ const responseSchema = z.object({
       inference: z.string().nullish(),
       distractorIssues: z.array(z.object({
         option: z.enum(LETTERS),
-        excerpt: z.string().trim().min(3).max(400),
+        excerpt: z.string(),
         reason: z.string().trim().min(1),
       })).max(4),
       issue: z.string().nullish(),
@@ -120,7 +120,8 @@ export function verifyDiagramQuizCriticResponse(
         const diagram = questions[itemIndex].diagrams[LETTERS.indexOf(option)];
         const citedText = normalizeQuote(excerpt);
         if (citedText.length < 3 || !normalizeQuote(diagram).includes(citedText)) {
-          throw new Error('Critic cited text outside the flagged diagram');
+          // Drop only this finding, so one bad quote does not discard the whole review.
+          continue;
         }
         issues.push(`Option ${option} gives away the answer or is an implausible distractor. ${Array.from(reason).slice(0, 240).join('')}`);
       }

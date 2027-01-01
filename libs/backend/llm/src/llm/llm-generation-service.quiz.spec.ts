@@ -1,12 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ScrapedContent } from '@shared-types';
 
-const { resolveTextRouteMock, generateExternalProviderTextMock, geminiGenerateQuizMock } =
-  vi.hoisted(() => ({
-    resolveTextRouteMock: vi.fn(),
-    generateExternalProviderTextMock: vi.fn(),
-    geminiGenerateQuizMock: vi.fn(),
-  }));
+const {
+  resolveTextRouteMock,
+  generateExternalProviderTextMock,
+  geminiGenerateQuizMock,
+  mergeDiagramQuizRefinementMock,
+} = vi.hoisted(() => ({
+  resolveTextRouteMock: vi.fn(),
+  generateExternalProviderTextMock: vi.fn(),
+  geminiGenerateQuizMock: vi.fn(),
+  mergeDiagramQuizRefinementMock: vi.fn(),
+}));
 
 vi.mock('firebase-functions', () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
@@ -21,7 +26,10 @@ vi.mock('../gemini', async () => {
   const actual = await vi.importActual<typeof import('../gemini')>('../gemini');
   return {
     ...actual,
-    GeminiService: { generateQuiz: geminiGenerateQuizMock },
+    GeminiService: {
+      generateQuiz: geminiGenerateQuizMock,
+      mergeDiagramQuizRefinement: mergeDiagramQuizRefinementMock,
+    },
   };
 });
 
@@ -34,6 +42,7 @@ vi.mock('@study-forge/backend-artifacts/diagram-quiz/diagram-quiz-chunked-genera
 }));
 
 import { LlmGenerationService } from './llm-generation-service';
+import type { GeminiDiagramQuizResponse } from '../gemini';
 
 const content: ScrapedContent = {
   title: 'Resilient coordinator',
@@ -153,6 +162,49 @@ describe('diagram quiz source excerpts', () => {
     expect(prompt).toContain('"questionId":"quiz_item_1"');
     expect(prompt).not.toContain('correctAnswer');
     expect(prompt).not.toContain('Do not show this hint');
+  });
+
+  describe('distractors that contradict the question', () => {
+    const draft: GeminiDiagramQuizResponse = {
+      title: 'Diagram quiz',
+      questions: [{
+        question: 'A request is denied. Which diagram shows what happens next?',
+        diagrams: ['A', 'B', 'C', 'D'],
+        correctAnswer: 0,
+        hint: 'Hint',
+      }],
+    };
+
+    it('asks the critic to report them and gives no sample verdicts to copy', async () => {
+      generateExternalProviderTextMock.mockResolvedValue('{"items":[]}');
+
+      await LlmGenerationService.runDiagramQuizCritic('user-1', { sourceContent: content, draft });
+
+      const prompt: string = generateExternalProviderTextMock.mock.calls[0][1];
+      expect(prompt).toContain('it contradicts a condition that the question itself states');
+      expect(prompt).not.toContain('Most questions have no giveaways');
+      expect(prompt).toContain('"options":{"A":"<verdict>","B":"<verdict>","C":"<verdict>","D":"<verdict>"}');
+      expect(prompt).not.toMatch(/"[A-D]":"(?:supported|contradicted|unclear)"/);
+      expect(prompt).toContain('Replace every <verdict> with "supported", "contradicted" or "unclear".');
+    });
+
+    it('tells the refiner to rewrite the option and keep the condition', async () => {
+      generateExternalProviderTextMock.mockResolvedValue('{"questions":[]}');
+
+      await LlmGenerationService.refineDiagramQuiz('user-1', {
+        sourceContent: content,
+        draft,
+        criticResult: {
+          overallVerdict: 'revise',
+          items: [{ itemIndex: 0, severity: 'blocker', issues: ['Option B contradicts the question.'] }],
+        },
+        failingQuestionIndexes: [0],
+      });
+
+      const prompt: string = generateExternalProviderTextMock.mock.calls[0][1];
+      expect(prompt).toContain('When an option contradicts a condition that the question states, rewrite that option');
+      expect(prompt).toContain('Keep the condition in the question');
+    });
   });
 
   it('does not split a Unicode character at the diagram rebalance excerpt limit', async () => {

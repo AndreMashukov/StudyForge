@@ -79,11 +79,24 @@ describe('diagram quiz verification', () => {
     });
   });
 
-  it('does not refine on an invented distractor excerpt', () => {
-    expect(() => verify({
-      ...response,
-      distractorIssues: [{ option: 'B', excerpt: 'FIN', reason: 'Irrelevant operation.' }],
-    })).toThrow('outside the flagged diagram');
+  it.each([
+    ['is not in the diagram', 'FIN'],
+    ['is too short to check', '33'],
+    ['is empty', ''],
+    ['is very long', 'FIN '.repeat(200)],
+  ])('drops only the distractor finding whose excerpt %s', (_case, excerpt) => {
+    const invented = { option: 'B', excerpt, reason: 'Irrelevant operation.' };
+    expect(verify({ ...response, distractorIssues: [invented] })).toMatchObject({
+      overallVerdict: 'pass',
+      items: [{ severity: 'ok', issues: [] }],
+    });
+
+    const quoted = { option: 'C', excerpt: '480 tokens', reason: 'Contradicts the question.' };
+    const result = verify({ ...response, distractorIssues: [invented, quoted] });
+    expect(result.overallVerdict).toBe('revise');
+    expect(result.items[0].issues).toEqual([
+      expect.stringMatching(/^Option C .*Contradicts the question/),
+    ]);
   });
 
   it('ignores stray backslashes in a distractor excerpt', () => {
