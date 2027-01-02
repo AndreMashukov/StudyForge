@@ -12,6 +12,8 @@ import {
   SelectValue,
 } from '../../components/ui/Select';
 import { Textarea } from '../../components/ui/Textarea';
+import { SupportAttachmentPicker } from './SupportAttachments';
+import { validateSupportImages } from './supportAttachmentStorage';
 import { useAuth } from '../../contexts/AuthContext';
 import { Badge } from '../../components/ui/Badge';
 import {
@@ -72,6 +74,7 @@ export const SupportHub: React.FC<SupportHubProps> = ({
   const [category, setCategory] = useState<SupportCategory>('how_it_works');
   const [queryText, setQueryText] = useState('');
   const [url, setUrl] = useState('');
+  const [files, setFiles] = useState<File[]>([]);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const {
@@ -120,6 +123,7 @@ export const SupportHub: React.FC<SupportHubProps> = ({
       const ticketId = await submitCreateTicket({
         userId: user.uid,
         userEmail: user.email,
+        files,
         payload: {
           category,
           query: text,
@@ -128,6 +132,7 @@ export const SupportHub: React.FC<SupportHubProps> = ({
       });
       setQueryText('');
       setUrl('');
+      setFiles([]);
       navigate(`/support/${ticketId}`, { state: { justCreated: true } });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not submit');
@@ -150,12 +155,43 @@ export const SupportHub: React.FC<SupportHubProps> = ({
             </p>
           </div>
 
-          <form className="space-y-4" onSubmit={onSubmit}>
+          <form
+            className="space-y-4"
+            onSubmit={onSubmit}
+            onPaste={(event) => {
+              if (
+                category === 'how_it_works' ||
+                pending ||
+                !event.clipboardData.files.length
+              )
+                return;
+              event.preventDefault();
+              try {
+                const next = [
+                  ...files,
+                  ...Array.from(event.clipboardData.files),
+                ];
+                validateSupportImages(next);
+                setFiles(next);
+                setError(null);
+              } catch (err) {
+                setError(
+                  err instanceof Error
+                    ? err.message
+                    : 'Could not attach images.',
+                );
+              }
+            }}
+          >
             <div className="space-y-2">
               <Label htmlFor="support-category">Category</Label>
               <Select
                 value={category}
-                onValueChange={(value) => setCategory(value as SupportCategory)}
+                disabled={pending}
+                onValueChange={(value) => {
+                  setCategory(value as SupportCategory);
+                  if (value === 'how_it_works') setFiles([]);
+                }}
               >
                 <SelectTrigger
                   id="support-category"
@@ -191,13 +227,25 @@ export const SupportHub: React.FC<SupportHubProps> = ({
                 />
               </div>
             ) : null}
+            {category !== 'how_it_works' && (
+              <SupportAttachmentPicker
+                files={files}
+                onChange={setFiles}
+                disabled={pending}
+                billing={category === 'billing'}
+              />
+            )}
             {error ? <p className="text-sm text-destructive">{error}</p> : null}
             <Button
               type="submit"
               disabled={pending}
               data-testid="support-submit"
             >
-              {category === 'how_it_works' ? 'Ask' : 'Create ticket'}
+              {pending
+                ? 'Submitting…'
+                : category === 'how_it_works'
+                  ? 'Ask'
+                  : 'Create ticket'}
             </Button>
           </form>
 

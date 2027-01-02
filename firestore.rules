@@ -420,11 +420,17 @@ service cloud.firestore {
           == 'AskHowItWorks';
     }
 
-    function supportCreateTicketFromClientAllowed() {
+    function supportCreateTicketFromClientAllowed(commandId) {
       return request.resource.data.type != 'CreateTicket'
         || (
-          request.resource.data.payload.category != 'how_it_works'
+          request.resource.data.payload.category in ['bug', 'billing']
           && !request.resource.data.payload.keys().hasAny(['askCommandId'])
+          && (!('attachmentCount' in request.resource.data.payload)
+            || (request.resource.data.payload.attachmentCount is int
+              && request.resource.data.payload.attachmentCount >= 0
+              && request.resource.data.payload.attachmentCount <= 3
+              && (request.resource.data.payload.attachmentCount == 0
+                || commandId.matches('[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'))))
         );
     }
 
@@ -432,7 +438,7 @@ service cloud.firestore {
       allow create: if isAuthenticated()
         && request.resource.data.userId == request.auth.uid
         && request.resource.data.keys().hasAll(['type', 'userId', 'write_id'])
-        && supportCreateTicketFromClientAllowed()
+        && supportCreateTicketFromClientAllowed(commandId)
         && (
           (
             request.resource.data.type != 'MarkAskResolved'
@@ -470,9 +476,9 @@ service cloud.firestore {
       allow create: if isAuthenticated()
         && request.resource.data.userId == request.auth.uid
         && request.resource.data.keys().hasAll(['userId', 'status', 'title', 'category'])
-        && get(/databases/$(database)/documents/supportCommands/$(ticketId)).data.userId
+        && getAfter(/databases/$(database)/documents/supportCommands/$(ticketId)).data.userId
           == request.auth.uid
-        && get(/databases/$(database)/documents/supportCommands/$(ticketId)).data.type
+        && getAfter(/databases/$(database)/documents/supportCommands/$(ticketId)).data.type
           == 'CreateTicket';
       allow update, delete: if false;
 

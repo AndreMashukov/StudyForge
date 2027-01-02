@@ -151,7 +151,15 @@
         },
         "payload": {
           "description": "The command payload as the web client wrote it. Firestore rules constrain it per command type.",
-          "type": "object"
+          "type": "object",
+          "properties": {
+            "attachmentCount": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 3
+            }
+          },
+          "additionalProperties": true
         },
         "billing_evidence": {
           "$ref": "#/$defs/billingEvidence"
@@ -564,6 +572,32 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/ticketMessage"
+          }
+        },
+        "attachments": {
+          "type": "array",
+          "maxItems": 3,
+          "items": {
+            "type": "object",
+            "required": [
+              "slot",
+              "status"
+            ],
+            "properties": {
+              "slot": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 2
+              },
+              "status": {
+                "enum": [
+                  "pending",
+                  "ready",
+                  "rejected",
+                  "expired"
+                ]
+              }
+            }
           }
         }
       }

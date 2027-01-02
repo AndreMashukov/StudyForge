@@ -60,6 +60,28 @@ service firebase.storage {
       allow write: if false; // Versions created via Functions only
     }
     
+    // Temporary support uploads are immutable and inaccessible to other users.
+    match /support-uploads/{userId}/{ticketId}/{slot} {
+      allow create: if resource == null
+        && request.auth != null
+        && request.auth.uid == userId
+        && request.auth.token.firebase.sign_in_provider != 'anonymous'
+        && ticketId.matches('[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}')
+        && slot in ['0', '1', '2']
+        && request.resource.size > 0
+        && request.resource.size <= 10 * 1024 * 1024
+        && request.resource.contentType in ['image/png', 'image/jpeg', 'image/webp'];
+      allow delete: if request.auth != null && request.auth.uid == userId;
+    }
+
+    // Only the SFS service writes validated attachments. Read with Firebase auth.
+    match /support-attachments/{userId}/{ticketId}/{fileName} {
+      allow get: if request.auth != null
+        && request.auth.uid == userId
+        && request.auth.token.firebase.sign_in_provider != 'anonymous'
+        && fileName in ['0.png', '1.png', '2.png'];
+    }
+
     // Deny all other paths
     match /{allPaths=**} {
       allow read, write: if false;

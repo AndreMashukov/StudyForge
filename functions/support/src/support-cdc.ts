@@ -360,6 +360,9 @@ export async function projectTicketUpdated(payload: JsonMap): Promise<void> {
         closedBy: payload.closed_by ?? null,
         updatedAt: activity.updatedAt,
         lastMessagePreview,
+        attachments: Array.isArray(payload.attachments)
+          ? payload.attachments
+          : [],
         write_id: writeId,
       });
     } else {

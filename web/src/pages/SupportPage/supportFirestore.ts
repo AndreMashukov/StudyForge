@@ -7,8 +7,10 @@ import {
   query,
   setDoc,
   where,
+  writeBatch,
   type Unsubscribe,
 } from 'firebase/firestore';
+import { uploadSupportAttachments } from './supportAttachmentStorage';
 import { db } from '../../config/firebase';
 import { ticketSortTimestamp } from './supportFormat';
 import {
@@ -43,7 +45,13 @@ export interface SupportAskHistoryItem {
   enoughContext: boolean;
 }
 
+export type SupportAttachment = {
+  slot: number;
+  status: 'pending' | 'ready' | 'rejected' | 'expired';
+};
+
 export interface SupportTicket {
+  attachments?: SupportAttachment[];
   id: string;
   title: string;
   category: string;
@@ -85,6 +93,7 @@ export async function submitCreateTicket(input: {
   userId: string;
   userEmail: string;
   payload: Record<string, unknown>;
+  files?: File[];
 }): Promise<string> {
   const commandId = crypto.randomUUID();
   const write_id = writeId();
@@ -95,16 +104,22 @@ export async function submitCreateTicket(input: {
   const url =
     urlRaw != null && String(urlRaw).trim() ? String(urlRaw).trim() : null;
 
-  await setDoc(doc(db, 'supportCommands', commandId), {
+  const files = input.files ?? [];
+  await uploadSupportAttachments(input.userId, commandId, files);
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'supportCommands', commandId), {
     type: 'CreateTicket',
     userId: input.userId,
     userEmail: input.userEmail,
     write_id,
-    payload: input.payload,
+    payload: {
+      ...input.payload,
+      ...(files.length ? { attachmentCount: files.length } : {}),
+    },
     createdAt: now,
   });
 
-  await setDoc(doc(db, 'supportTickets', commandId), {
+  batch.set(doc(db, 'supportTickets', commandId), {
     userId: input.userId,
     userEmail: input.userEmail,
     category,
@@ -114,9 +129,13 @@ export async function submitCreateTicket(input: {
     createdAt: now,
     updatedAt: now,
     lastMessagePreview: ticketPreviewFromQuery(queryText),
+    ...(files.length
+      ? { attachments: files.map((_, slot) => ({ slot, status: 'pending' })) }
+      : {}),
     write_id,
   });
 
+  await batch.commit();
   return commandId;
 }
 
@@ -192,7 +211,9 @@ export function listenAskResult(
       onNext({
         enoughContext: Boolean(data.enoughContext),
         answer: (data.answer as string | null) ?? null,
-        citations: Array.isArray(data.citations) ? (data.citations as string[]) : [],
+        citations: Array.isArray(data.citations)
+          ? (data.citations as string[])
+          : [],
         noAnswerReason: (data.noAnswerReason as string | null) ?? null,
         query: String(data.query ?? ''),
         status: String(data.status ?? ''),
@@ -220,6 +241,16 @@ function mapSupportTicketDoc(
     createdAt: (data.createdAt as string | null) ?? null,
     updatedAt: (data.updatedAt as string | null) ?? null,
     lastMessagePreview: (data.lastMessagePreview as string | null) ?? null,
+    attachments: Array.isArray(data.attachments)
+      ? data.attachments.filter(
+          (item): item is SupportAttachment =>
+            item != null &&
+            Number.isInteger(item.slot) &&
+            item.slot >= 0 &&
+            item.slot < 3 &&
+            ['pending', 'ready', 'rejected', 'expired'].includes(item.status),
+        )
+      : [],
   };
 }
 
@@ -245,7 +276,9 @@ function mapSupportAskHistoryItem(
   };
 }
 
-function sortAskHistory(items: SupportAskHistoryItem[]): SupportAskHistoryItem[] {
+function sortAskHistory(
+  items: SupportAskHistoryItem[],
+): SupportAskHistoryItem[] {
   return [...items].sort((left, right) =>
     String(right.createdAt ?? '').localeCompare(String(left.createdAt ?? '')),
   );
@@ -265,11 +298,13 @@ export function listenMyAskHistory(
     (snap) => {
       const items = snap.docs
         .map((item) =>
-          mapSupportAskHistoryItem(item.id, item.data() as Record<string, unknown>),
+          mapSupportAskHistoryItem(
+            item.id,
+            item.data() as Record<string, unknown>,
+          ),
         )
         .filter(
-          (item) =>
-            item.resolution !== 'escalated' && item.ticketId == null,
+          (item) => item.resolution !== 'escalated' && item.ticketId == null,
         );
       onNext(sortAskHistory(items));
     },

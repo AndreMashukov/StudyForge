@@ -1100,6 +1100,32 @@ describe('firestore.rules client write hardening', () => {
   });
 
   describe('support commands and lean tickets', () => {
+    it('atomically creates a ticket and its attachment command', async () => {
+      const owner = testEnv.authenticatedContext(OWNER_UID);
+      const db = owner.firestore();
+      const batch = writeBatch(db);
+      const ticketId = randomUUID();
+      batch.set(doc(db, 'supportCommands', ticketId), {
+        type: 'CreateTicket', userId: OWNER_UID, write_id: 'w1',
+        payload: { category: 'bug', query: 'Failed', attachmentCount: 3 },
+      });
+      batch.set(doc(db, 'supportTickets', ticketId), {
+        userId: OWNER_UID, category: 'bug', status: 'open', title: 'Failed',
+        attachments: [{ slot: 0, status: 'pending' }],
+      });
+      await assertSucceeds(batch.commit());
+    });
+
+    it('rejects out-of-range attachment counts', async () => {
+      const owner = testEnv.authenticatedContext(OWNER_UID);
+      for (const count of [4, -1, 1.5, '1']) {
+        await assertFails(setDoc(doc(owner.firestore(), 'supportCommands', randomUUID()), {
+          type: 'CreateTicket', userId: OWNER_UID, write_id: 'w2',
+          payload: { category: 'billing', query: 'Failed', attachmentCount: count },
+        }));
+      }
+    });
+
     it('allows owner create of supportCommands', async () => {
       const owner = testEnv.authenticatedContext(OWNER_UID);
       await assertSucceeds(

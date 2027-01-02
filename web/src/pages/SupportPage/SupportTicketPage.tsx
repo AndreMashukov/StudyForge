@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useLocation, useParams } from 'react-router-dom';
+import { SupportTicketAttachments } from './SupportAttachments';
 import { SupportHub } from './SupportHub';
 import { MarkdownRenderer } from '../../components/MarkdownRenderer';
 import { Badge } from '../../components/ui/Badge';
@@ -309,6 +310,14 @@ export const SupportTicketPage: React.FC = () => {
               ))
             )}
           </ol>
+        )}
+
+        {ticket && user && ticketId && (
+          <SupportTicketAttachments
+            userId={user.uid}
+            ticketId={ticketId}
+            attachments={ticket.attachments ?? []}
+          />
         )}
 
         {ticket && !isOpen ? (
